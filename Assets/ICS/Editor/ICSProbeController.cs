@@ -1,0 +1,178 @@
+using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using UnityEngine;
+
+namespace Basanos.ICS.Editor {
+    /// <summary>
+    /// Handles probe input processing and updates the overlay drawer.
+    /// Converts user input to Triangle/Vertex and manages error handling.
+    /// </summary>
+    public class ICSProbeController {
+        private ICSProbeData _data;
+        private string _lastError;
+
+        public ICSProbeController(ICSProbeData data) {
+            _data = data;
+        }
+
+        /// <summary>
+        /// Gets the last error message.
+        /// </summary>
+        public string GetLastError() => _lastError;
+
+        /// <summary>
+        /// Checks if there was an error in the last operation.
+        /// </summary>
+        public bool HasError() => !string.IsNullOrEmpty(_lastError);
+
+        /// <summary>
+        /// Clears the last error.
+        /// </summary>
+        public void ClearError() => _lastError = null;
+
+        /// <summary>
+        /// Updates the probe based on current data and mode.
+        /// </summary>
+        public bool UpdateProbe(bool jumpToCell = false) {
+            ClearError();
+            _data.ClearProbe();
+
+            try {
+                if (_data.CellType == ICSProbeData.CellTypeEnum.Dual) {
+                    return UpdateDualProbe(jumpToCell);
+                } else {
+                    return UpdatePrimalProbe(jumpToCell);
+                }
+            } catch (System.Exception e) {
+                SetError($"Failed to probe: {e.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Updates the dual (vertex) probe.
+        /// </summary>
+        private bool UpdateDualProbe(bool jumpToCell) {
+            Vertex vertex;
+            string error;
+
+            switch (_data.ProbeMode) {
+                case ICSProbeData.ProbeModeEnum.LatLon:
+                    if (!ICSCoordinateConverter.TryLatLonToVertex(_data.ProbeLat, _data.ProbeLon, _data.Resolution, out vertex, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case ICSProbeData.ProbeModeEnum.PackedIndex:
+                    if (!ICSCoordinateConverter.TryPackedIndexToVertex(_data.PackedIndexInput, _data.Resolution, out vertex, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case ICSProbeData.ProbeModeEnum.Address:
+                    if (!ICSCoordinateConverter.TryAddressToVertex(_data.Resolution, _data.AddressFace, _data.AddressI, _data.AddressJ, out vertex, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                default:
+                    SetError("Unknown probe mode");
+                    return false;
+            }
+
+            _data.ProbedVertex = vertex;
+            _data.HasValidProbe = true;
+
+            ICSOverlayDrawer.SetProbeVertex(_data.Resolution, _data.Radius, vertex);
+
+            if (jumpToCell) JumpToVertex(vertex);
+
+            Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * _data.Radius).ToVector3();
+            Debug.Log($"ICS: Set dual probe R{vertex.Resolution}:F{vertex.Face} ({vertex.i}, {vertex.j}) at ({center.x:F2}, {center.y:F2}, {center.z:F2})");
+
+            return true;
+        }
+
+        /// <summary>
+        /// Updates the primal (triangle) probe.
+        /// </summary>
+        private bool UpdatePrimalProbe(bool jumpToCell) {
+            Triangle triangle;
+            string error;
+
+            switch (_data.ProbeMode) {
+                case ICSProbeData.ProbeModeEnum.LatLon:
+                    if (!ICSCoordinateConverter.TryLatLonToTriangle(_data.ProbeLat, _data.ProbeLon, _data.Resolution, out triangle, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case ICSProbeData.ProbeModeEnum.PackedIndex:
+                    if (!ICSCoordinateConverter.TryPackedIndexToTriangle(_data.PackedIndexInput, _data.Resolution, out triangle, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case ICSProbeData.ProbeModeEnum.Address:
+                    if (!ICSCoordinateConverter.TryAddressToTriangle(_data.Resolution, _data.AddressFace, _data.AddressI, _data.AddressJ, _data.AddressSubIndex, out triangle, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                default:
+                    SetError("Unknown probe mode");
+                    return false;
+            }
+
+            _data.ProbedTriangle = triangle;
+            _data.HasValidProbe = true;
+
+            ICSOverlayDrawer.SetProbeTriangle(_data.Resolution, _data.Radius, triangle);
+
+            if (jumpToCell) JumpToTriangle(triangle);
+
+            // Vector3 centroid = SubdividedIcosahedron.GetCentroid(triangle, _data.Radius).ToVector3();
+            // Debug.Log($"ICS: Set primal probe R{triangle.Resolution}:F{triangle.Face} ({triangle.i}, {triangle.j}){triangle.r} at ({centroid.x:F2}, {centroid.y:F2}, {centroid.z:F2})");
+
+            return true;
+        }
+
+        /// <summary>
+        /// Jumps the scene view to the vertex position.
+        /// </summary>
+        private void JumpToVertex(Vertex vertex) {
+            if (UnityEditor.SceneView.lastActiveSceneView == null) return;
+
+            Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * _data.Radius).ToVector3();
+            UnityEditor.SceneView.lastActiveSceneView.pivot = center;
+            UnityEditor.SceneView.lastActiveSceneView.size = _data.Radius * 0.1f;
+            UnityEditor.SceneView.lastActiveSceneView.Repaint();
+        }
+
+        /// <summary>
+        /// Jumps the scene view to the triangle centroid.
+        /// </summary>
+        private void JumpToTriangle(Triangle triangle) {
+            if (UnityEditor.SceneView.lastActiveSceneView == null) return;
+
+            Vector3 centroid = SubdividedIcosahedron.GetCentroid(triangle, _data.Radius).ToVector3();
+            UnityEditor.SceneView.lastActiveSceneView.pivot = centroid;
+            UnityEditor.SceneView.lastActiveSceneView.size = _data.Radius * 0.1f;
+            UnityEditor.SceneView.lastActiveSceneView.Repaint();
+        }
+
+        /// <summary>
+        /// Sets an error message.
+        /// </summary>
+        private void SetError(string message) {
+            _lastError = message;
+            Debug.LogError($"ICS: {message}");
+        }
+    }
+}
+
