@@ -30,6 +30,20 @@ namespace Basanos.ICS.Editor {
         public void ClearError() => _lastError = null;
 
         /// <summary>
+        /// Sets the probe from a world position on the sphere.
+        /// Converts the position to lat/lon and updates the probe.
+        /// </summary>
+        public bool SetProbeFromWorldPosition(Vector3 worldPos, bool jumpToCell = false) {
+            ICSCoordinateConverter.WorldPositionToLatLon(worldPos, _data.Radius, out double lat, out double lon);
+            
+            _data.ProbeMode = ICSProbeData.ProbeModeEnum.LatLon;
+            _data.ProbeLat = lat;
+            _data.ProbeLon = lon;
+            
+            return UpdateProbe(jumpToCell);
+        }
+
+        /// <summary>
         /// Updates the probe based on current data and mode.
         /// </summary>
         public bool UpdateProbe(bool jumpToCell = false) {

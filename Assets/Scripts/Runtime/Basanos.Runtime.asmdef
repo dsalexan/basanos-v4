@@ -1,7 +1,7 @@
 {
     "name": "Basanos.Runtime",
     "rootNamespace": "Basanos",
-    "references": [],
+    "references": ["GUID:446037f7524046fcbcb378caad55895f"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

@@ -26,5 +26,12 @@ namespace Basanos.ICS.Runtime.Sphere {
                 (cosLat * Math.Sin(lon))
             ).normalized;
         }
+        
+        public static (double lat, double lon) DirectionToGeographic(Double3 direction) {
+            double lat = Math.Asin(direction.y);
+            double lon = Math.Atan2(direction.z, direction.x);
+            
+            return (lat * Double3.Rad2Deg, lon * Double3.Rad2Deg);
+        }
     }
 }

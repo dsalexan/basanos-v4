@@ -7,6 +7,16 @@ namespace Basanos.Runtime {
     [CreateAssetMenu(fileName = "PlanetMeshSettings", menuName = "Basanos/Planet Mesh Settings")]
     public class PlanetMeshSettings : ScriptableObject {
         /// <summary>
+        /// Grid mode for mesh generation.
+        /// </summary>
+        public enum GridMode {
+            /// <summary>Triangular grid (subdivided icosahedron).</summary>
+            Triangular,
+            /// <summary>Hexagonal grid (dual subdivided icosahedron).</summary>
+            Hexagonal
+        }
+
+        /// <summary>
         /// Display mode for planet visualization.
         /// </summary>
         public enum DisplayMode {
@@ -17,6 +27,9 @@ namespace Basanos.Runtime {
         }
 
         [Header("Mesh Generation")]
+        [Tooltip("Grid topology for mesh generation.")]
+        public GridMode Mode = GridMode.Triangular;
+
         [Tooltip("Radius of the generated sphere in Unity units.")]
         [Range(100f, 10000f)]
         public float Radius = 100f;
@@ -31,7 +44,7 @@ namespace Basanos.Runtime {
 
         [Header("Display")]
         [Tooltip("Visualization mode for the planet.")]
-        public DisplayMode Mode = DisplayMode.MeshOnly;
+        public DisplayMode Display = DisplayMode.MeshOnly;
 
         [Header("H3 Grid Overlay (Preview)")]
         [Tooltip("Latitude in degrees for H3 grid sample point.")]

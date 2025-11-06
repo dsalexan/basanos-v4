@@ -2,6 +2,9 @@ using UnityEditor;
 using UnityEngine;
 using System.IO;
 using Basanos.Runtime;
+using Basanos.ICS.Runtime.Shared;
+using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 
 namespace Basanos.Editor {
     /// <summary>
@@ -67,10 +70,11 @@ namespace Basanos.Editor {
                 EditorGUI.indentLevel++;
                 EditorGUILayout.Space(5);
 
+                EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Mode"));
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Radius"));
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Subdivisions"));
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("PlanetMaterial"));
-                EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Mode"));
+                EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Display"));
 
                 EditorGUILayout.Space(5);
                 EditorGUILayout.LabelField("ICS Grid Preview", EditorStyles.boldLabel);
@@ -118,9 +122,14 @@ namespace Basanos.Editor {
                 return;
             }
 
-            _generatedMesh = IcosphereGenerator.BuildIcosphere(_settings.Radius, _settings.Subdivisions);
+            // Generate mesh based on grid mode
+            if (_settings.Mode == PlanetMeshSettings.GridMode.Triangular)
+                _generatedMesh = TriangularMeshBuilder.BuildTriangularMesh(_settings.Radius, _settings.Subdivisions);
+            else
+                _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(_settings.Radius, _settings.Subdivisions);
+
             if (_generatedMesh == null) {
-                Debug.LogError("Failed to generate icosphere.");
+                Debug.LogError("Failed to generate mesh.");
                 return;
             }
 
@@ -139,7 +148,8 @@ namespace Basanos.Editor {
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log($"Generated icosphere: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles at {MESH_PATH}");
+            string gridType = _settings.Mode == PlanetMeshSettings.GridMode.Triangular ? "triangular" : "hexagonal";
+            Debug.Log($"Generated {gridType} mesh: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles at {MESH_PATH}");
             Repaint();
         }
 

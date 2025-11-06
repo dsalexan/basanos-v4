@@ -79,35 +79,128 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
             // Project to unit sphere
             return pos.normalized;
         }
-        
-        /// <summary>
-        /// Gets all triangles in the grid quads that touch the given vertex.
-        /// Returns up to 6 triangles for hexagons, 5 for pentagons.
-        /// </summary>
-        public static List<Triangle> GetSurroundingTriangles(Vertex vertex) {
-            List<Triangle> triangles = new List<Triangle>();
-            
-            // Vertex at (i,j) is the corner of these quads and their triangles:
-            var quadsAndTris = new (int i, int j, byte r)[] {
-                (vertex.i,     vertex.j,     0), // This quad's triangle 0: (i,j) -> (i+1,j) -> (i,j+1)
-                (vertex.i - 1, vertex.j,     0), // Left quad's triangle 0: (i-1,j) -> (i,j) -> (i-1,j+1)
-                (vertex.i - 1, vertex.j,     1), // Left quad's triangle 1: (i,j) -> (i,j+1) -> (i-1,j+1)
-                (vertex.i,     vertex.j - 1, 0), // Bottom quad's triangle 0: (i,j-1) -> (i+1,j-1) -> (i,j)
-                (vertex.i,     vertex.j - 1, 1), // Bottom quad's triangle 1: (i+1,j-1) -> (i+1,j) -> (i,j)
-                (vertex.i - 1, vertex.j - 1, 1), // Bottom-left quad's triangle 1: (i,j-1) -> (i,j) -> (i-1,j)
+
+        public static List<Vertex> GetSurroundingVertices(Vertex vertex) {
+            // 1. Prepare the surrounding vertices around vertex
+            var offsets = new List<int2> {
+                new int2(1, 0),
+                //
+                new int2(1, -1), // dk = 2
+                //
+                new int2(0, -1),
+                new int2(-1, 0),
+                //
+                new int2(-1, 1), // dk = 2
+                //   
+                new int2(0, 1),
             };
             
-            int frequency = vertex.Frequency;
-            foreach (var (qi, qj, sub) in quadsAndTris) {
-                int qk = frequency - qi - qj;
-                if (qi >= 0 && qj >= 0 && qk > 0) {
-                    // Check if this triangle actually exists
-                    if (qk > 1 || sub == 0)
-                        triangles.Add(new Triangle(vertex.Resolution, vertex.Face, qi, qj, sub));
+            // 2. Reduce neighbourhood for corner vertex
+            bool isCorner = ((vertex.i == 0 ? 1 : 0) + (vertex.j == 0 ? 1 : 0) + (vertex.k == 0 ? 1 : 0)) == 2;
+            if (isCorner) {
+                // Determine which offset to remove based on which coordinates are 0
+                int indexToRemove = -1;
+                            
+                if (vertex.i == 0 && vertex.j == 0) {
+                    // Can't go in -i and -j direction simultaneously
+                    // Find offset with di < 0 and dj < 0
+                    for (int idx = 0; idx < offsets.Count; idx++) {
+                        var offset = offsets[idx];
+                        if (offset.x <= 0 && offset.y <= 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                } else if (vertex.i == 0 && vertex.k == 0) {
+                    // k = N - i - j, so if i=0 and k=0, then j=N
+                    // Can't go in -i direction when j would exceed N
+                    // Invalid offset: di < 0 and dj >= 0 (moving away from valid region)
+                    for (int idx = 0; idx < offsets.Count; idx++) {
+                        var offset = offsets[idx];
+                        if (offset.x <= 0 && offset.y > 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                } else if (vertex.j == 0 && vertex.k == 0) {
+                    // k = N - i - j, so if j=0 and k=0, then i=N
+                    // Can't go in -j direction when i would exceed N
+                    // Invalid offset: dj < 0 and di >= 0
+                    for (int idx = 0; idx < offsets.Count; idx++) {
+                        var offset = offsets[idx];
+                        if (offset.y <= 0 && offset.x > 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
                 }
+                
+                if (indexToRemove >= 0) offsets.RemoveAt(indexToRemove);
+            }
+            
+            return offsets.ToList().ConvertAll(offset => vertex.Offset(offset));
+        }
+        
+        /// <summary>
+        /// Gets all neighbouring triangles to anchor vertex.
+        /// Returns them as OFFSETS for flexibility (also indicating triangle orientation). Just do vertex.Offset(offset.xy) to get the actual vertex.
+        /// Returns up to 6 triangles for hexagons, 5 for pentagons.
+        /// </summary>
+        public static List<int3> GetNeighbouringTriangles(Vertex vertex) {
+            // 1. Prepare the surrounding vertices around vertex
+            var neighbourhood = new List<int3> {
+                new int3(0, 0, 0),
+                new int3(0, -1, 1),
+                new int3(0, -1, 0),
+                new int3(-1, -1, 1),
+                new int3(-1, 0, 0),
+                new int3(-1, 0, 1),
+            };
+
+            // 2. Reduce neighbourhood for corner vertex
+            bool isCorner = ((vertex.i == 0 ? 1 : 0) + (vertex.j == 0 ? 1 : 0) + (vertex.k == 0 ? 1 : 0)) == 2;
+            if (isCorner) {
+                // Determine which offset to remove based on which coordinates are 0
+                int indexToRemove = -1;
+                            
+                if (vertex.i == 0 && vertex.j == 0) {
+                    // Can't go in -i and -j direction simultaneously
+                    // Find offset with di < 0 and dj < 0
+                    for (int idx = 0; idx < neighbourhood.Count; idx++) {
+                        var offset = neighbourhood[idx];
+                        if (offset.x < 0 && offset.y < 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                } else if (vertex.i == 0 && vertex.k == 0) {
+                    // k = N - i - j, so if i=0 and k=0, then j=N
+                    // Can't go in -i direction when j would exceed N
+                    // Invalid offset: di < 0 and dj > 0 (moving away from valid region)
+                    for (int idx = 0; idx < neighbourhood.Count; idx++) {
+                        var offset = neighbourhood[idx];
+                        if (offset.x < 0 && offset.y >= 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                } else if (vertex.j == 0 && vertex.k == 0) {
+                    // k = N - i - j, so if j=0 and k=0, then i=N
+                    // Can't go in -j direction when i would exceed N
+                    // Invalid offset: dj < 0 and di > 0
+                    for (int idx = 0; idx < neighbourhood.Count; idx++) {
+                        var offset = neighbourhood[idx];
+                        if (offset.y < 0 && offset.x >= 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                }
+                
+                if (indexToRemove >= 0) neighbourhood.RemoveAt(indexToRemove);
             }
 
-            return triangles;
+            return neighbourhood;
         }
         
         // ===============================================================================================

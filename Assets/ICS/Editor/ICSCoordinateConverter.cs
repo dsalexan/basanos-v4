@@ -12,10 +12,20 @@ namespace Basanos.ICS.Editor {
     /// Handles lat/lon, packed indices, and address-based coordinates.
     /// </summary>
     public static class ICSCoordinateConverter {
-        /// <summary>
-        /// Converts latitude/longitude to a Triangle at the specified resolution.
-        /// </summary>
-        public static bool TryLatLonToTriangle(double lat, double lon, int resolution, out Triangle triangle, out string error) {
+    /// <summary>
+    /// Converts a world position on the sphere to latitude/longitude.
+    /// </summary>
+    public static void WorldPositionToLatLon(Vector3 worldPos, float radius, out double lat, out double lon) {
+        Double3 direction = new Double3(worldPos.x, worldPos.y, worldPos.z).normalized;
+        var geographic = Sphere.DirectionToGeographic(direction);
+        lat = geographic.lat;
+        lon = geographic.lon;
+    }
+
+    /// <summary>
+    /// Converts latitude/longitude to a Triangle at the specified resolution.
+    /// </summary>
+    public static bool TryLatLonToTriangle(double lat, double lon, int resolution, out Triangle triangle, out string error) {
             triangle = default;
             error = null;
 

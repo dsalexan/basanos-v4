@@ -25,11 +25,13 @@ namespace Basanos.ICS.Editor {
         private void OnEnable() {
             LoadPreferences();
             ICSOverlayDrawer.SetEnabled(ICSEditorPreferences.EnableOverlay);
+            ICSOverlayDrawer.OnSphereClicked += HandleSphereClick;
         }
 
         private void OnDisable() {
             SavePreferences();
             ICSOverlayDrawer.SetEnabled(false);
+            ICSOverlayDrawer.OnSphereClicked -= HandleSphereClick;
         }
 
         private void OnGUI() {
@@ -231,6 +233,14 @@ namespace Basanos.ICS.Editor {
             ICSEditorPreferences.AddressI = _probeData.AddressI;
             ICSEditorPreferences.AddressJ = _probeData.AddressJ;
             ICSEditorPreferences.AddressSubIndex = _probeData.AddressSubIndex;
+        }
+
+        /// <summary>
+        /// Handles sphere clicks from the overlay drawer.
+        /// </summary>
+        private void HandleSphereClick(Vector3 worldPosition) {
+            _probeController.SetProbeFromWorldPosition(worldPosition, false);
+            Repaint();
         }
     }
 }

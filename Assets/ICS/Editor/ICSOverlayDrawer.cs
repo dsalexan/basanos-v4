@@ -25,6 +25,11 @@ namespace Basanos.ICS.Editor {
         private static Triangle? s_probedTriangle;
         private static List<Triangle> s_triangleNeighbors = new List<Triangle>();
 
+        /// <summary>
+        /// Event fired when a valid sphere position is clicked with Shift held.
+        /// </summary>
+        public static event Action<Vector3> OnSphereClicked;
+
         static ICSOverlayDrawer() {
             SceneView.duringSceneGui -= OnSceneGUI;
             SceneView.duringSceneGui += OnSceneGUI;
@@ -179,7 +184,7 @@ namespace Basanos.ICS.Editor {
                     // DrawTriangleCenter(s_probedTriangle.Value, s_radius, Color.cyan, 0.02f);
                     DrawVertexNeighbourhood(s_probedTriangle.Value.Vertex(), s_radius);
                     DrawFace(s_probedTriangle.Value.Face, s_radius, null);
-                    DrawTriangleBoundary(s_probedTriangle.Value, s_radius, 0.01f);
+                    // DrawTriangleBoundary(s_probedTriangle.Value, s_radius, 0.01f);
                     // DrawTriangleNeighbourhood(s_probedTriangle.Value, s_radius, Color.magenta, 0.02f);
                 } else if (s_probedVertex.HasValue) {
                     DrawVertexCenter(s_probedVertex.Value, s_radius, Color.black, 0.01f);
@@ -192,6 +197,7 @@ namespace Basanos.ICS.Editor {
         
         /// <summary>
         /// Handles mouse clicks in the scene view to detect and log cell information.
+        /// Hold Shift and click to set the probe at the clicked position.
         /// </summary>
         private static void HandleMouseClick() {
             Event e = Event.current;
@@ -200,6 +206,14 @@ namespace Basanos.ICS.Editor {
                 Ray ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
                 
                 if (RaySphereIntersection(ray, Vector3.zero, s_radius, out Vector3 hitPoint)) {
+                    // If Shift is held, invoke the click event to set the probe
+                    if (e.shift) {
+                        OnSphereClicked?.Invoke(hitPoint);
+                        e.Use();
+                        return;
+                    }
+                    
+                    // Otherwise, just log the information
                     Double3 direction = new Double3(hitPoint.x, hitPoint.y, hitPoint.z).normalized;
                     Triangle triangle = SubdividedIcosahedron.DirectionToTriangle(direction, s_resolution);
                     Vertex[] vertices = triangle.GetVertices();
@@ -266,18 +280,63 @@ namespace Basanos.ICS.Editor {
         private static void DrawVertexNeighbourhood(Vertex vertex, float radius) {
             DrawVertex(vertex, radius, Color.black);
             
-            int2[] offsets = new int2[] {
+            var offsets = new List<int2>() {
                 new int2(1, 0),
-                new int2(0, 1),
-                //   
-                new int2(1, -1), // dk = 2
-                new int2(-1, 1), // dk = 2
                 //
-                new int2(-1, 0),
+                new int2(1, -1), // dk = 2
+                //
                 new int2(0, -1),
-                    
+                new int2(-1, 0),
+                //
+                new int2(-1, 1), // dk = 2
+                //   
+                new int2(0, 1),
             };
-            for (int index = 0; index < offsets.Length; index++) {
+            
+            // 2. Reduce neighbourhood for corner vertex
+            bool isCorner = ((vertex.i == 0 ? 1 : 0) + (vertex.j == 0 ? 1 : 0) + (vertex.k == 0 ? 1 : 0)) == 2;
+            if (isCorner) {
+                // Determine which offset to remove based on which coordinates are 0
+                int indexToRemove = -1;
+                            
+                if (vertex.i == 0 && vertex.j == 0) {
+                    // Can't go in -i and -j direction simultaneously
+                    // Find offset with di < 0 and dj < 0
+                    for (int idx = 0; idx < offsets.Count; idx++) {
+                        var offset = offsets[idx];
+                        if (offset.x <= 0 && offset.y <= 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                } else if (vertex.i == 0 && vertex.k == 0) {
+                    // k = N - i - j, so if i=0 and k=0, then j=N
+                    // Can't go in -i direction when j would exceed N
+                    // Invalid offset: di < 0 and dj >= 0 (moving away from valid region)
+                    for (int idx = 0; idx < offsets.Count; idx++) {
+                        var offset = offsets[idx];
+                        if (offset.x <= 0 && offset.y > 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                } else if (vertex.j == 0 && vertex.k == 0) {
+                    // k = N - i - j, so if j=0 and k=0, then i=N
+                    // Can't go in -j direction when i would exceed N
+                    // Invalid offset: dj < 0 and di >= 0
+                    for (int idx = 0; idx < offsets.Count; idx++) {
+                        var offset = offsets[idx];
+                        if (offset.y <= 0 && offset.x > 0) {
+                            indexToRemove = idx;
+                            break;
+                        }
+                    }
+                }
+                
+                if (indexToRemove >= 0) offsets.RemoveAt(indexToRemove);
+            }
+            
+            for (int index = 0; index < offsets.Count; index++) {
                 var offset = offsets[index];
                 var vA = vertex.Offset(offset);
                 DrawVertex(vA, radius, VertexColors[index], $"\n({offset.x}, {offset.y})");
@@ -484,86 +543,43 @@ namespace Basanos.ICS.Editor {
             var mesh = SubdividedIcosahedron.EnsureResolution(s_resolution);
             float discSize = radius * size;
             
-            // Vertex at (i,j) is the corner of these quads and their triangles:
-            var surroundingOffsets = new List<int3> {
-                new int3(0, 0, 0),
-                new int3(0, -1, 1),
-                new int3(0, -1, 0),
-                new int3(-1, -1, 1),
-                new int3(-1, 0, 0),
-                new int3(-1, 0, 1),
-            };
+            var anchorPosition = mesh.Vertices[mesh.GetVertexIndex(anchor.Face, anchor.i, anchor.j)] * radius;
             
-            // Corner vertex has exactly two coordinates at 0
-            bool isCorner = ((anchor.i == 0 ? 1 : 0) + (anchor.j == 0 ? 1 : 0) + (anchor.k == 0 ? 1 : 0)) == 2;
-            if (isCorner) {
-                // Determine which offset to remove based on which coordinates are 0
-                int indexToRemove = -1;
-                            
-                if (anchor.i == 0 && anchor.j == 0) {
-                    // Can't go in -i and -j direction simultaneously
-                    // Find offset with di < 0 and dj < 0
-                    for (int idx = 0; idx < surroundingOffsets.Count; idx++) {
-                        var offset = surroundingOffsets[idx];
-                        if (offset.x < 0 && offset.y < 0) {
-                            indexToRemove = idx;
-                            break;
-                        }
-                    }
-                } else if (anchor.i == 0 && anchor.k == 0) {
-                    // k = N - i - j, so if i=0 and k=0, then j=N
-                    // Can't go in -i direction when j would exceed N
-                    // Invalid offset: di < 0 and dj > 0 (moving away from valid region)
-                    for (int idx = 0; idx < surroundingOffsets.Count; idx++) {
-                        var offset = surroundingOffsets[idx];
-                        if (offset.x < 0 && offset.y >= 0) {
-                            indexToRemove = idx;
-                            break;
-                        }
-                    }
-                } else if (anchor.j == 0 && anchor.k == 0) {
-                    // k = N - i - j, so if j=0 and k=0, then i=N
-                    // Can't go in -j direction when i would exceed N
-                    // Invalid offset: dj < 0 and di > 0
-                    for (int idx = 0; idx < surroundingOffsets.Count; idx++) {
-                        var offset = surroundingOffsets[idx];
-                        if (offset.y < 0 && offset.x >= 0) {
-                            indexToRemove = idx;
-                            break;
-                        }
-                    }
-                }
-                
-                if (indexToRemove >= 0) surroundingOffsets.RemoveAt(indexToRemove);
-            }
+            // 1. Get surrounding vertices
+            var neighbourhood = SubdividedIcosahedron.GetSurroundingVertices(anchor);
+            var positions = neighbourhood.Select(vertex => {
+                var index = mesh.GetVertexIndex(vertex.Face, vertex.i, vertex.j);
+                var position = mesh.Vertices[index] * radius;
+                return position;
+            }).ToList();
+            var centroids = positions.Select((position, index) => {
+                var next = positions[(index + 1) % positions.Count];
+                var centroid = (position + next + anchorPosition) / 3d;
+                return centroid;
+            }).ToList();
             
-            var triangleOffsets = surroundingOffsets.ConvertAll(anchorOffset => Triangle.GetOffsets(anchorOffset.z).ToList().ConvertAll(offset => anchorOffset.xy + offset));
-            var vertices = triangleOffsets.ConvertAll(offsets => offsets.ConvertAll(offset => anchor.Offset(offset)));
-            var indices = vertices.ConvertAll(offsetVertices => offsetVertices.ConvertAll(vertex => mesh.GetVertexIndex(vertex.Face, vertex.i, vertex.j)));
-            var vectors = indices.ConvertAll(offsetIndices => offsetIndices.ConvertAll(index => (mesh.Vertices[index] * radius).ToVector3()));
-            var centroids = vectors.ConvertAll(offsetVectors => (offsetVectors[0] + offsetVectors[1] + offsetVectors[2]) / 3f);
-
-            for (int i = 0; i < surroundingOffsets.Count; i++) {
+            for (int i = 0; i < neighbourhood.Count; i++) {
                 Handles.color = VertexColors[i];
+
+                var neighbour = neighbourhood[i];
                 
-                var anchorOffset = surroundingOffsets[i];
+                // 1. Draw vertex
+                // Handles.color = Color.Lerp(VertexColors[i], Color.black, 0.5f);
+                // DrawVertex(neighbour, radius, Handles.color, "", null);
                 
-                // 1. Draw Triangle
-                // var triangleOffsets = Triangle.GetOffsets(anchorOffset.z).ToList();
-                // var offsets = triangleOffsets.ConvertAll(offset => anchorOffset.xy + offset);
-                var offsets = triangleOffsets[i];
+                // 2. Connect neighbours
+                // var current = positions[i];
+                // var next = positions[(i + 1) % positions.Count];
+                //
+                // Handles.color = Color.Lerp(VertexColors[i], Color.black, 0.5f);
+                // Handles.DrawLine(current.ToVector3(), next.ToVector3());
                 
-                // DrawTriangle(anchor, offsets, radius, VertexColors[i], size);
-    
-                // 2. Draw centroid
-                // var vertices = offsets.ConvertAll(offset => anchor.Offset(offset));
-                // var indices = vertices.ConvertAll(vertex => mesh.GetVertexIndex(vertex.Face, vertex.i, vertex.j));
-                // var vectors = indices.ConvertAll(index => (mesh.Vertices[index] * radius).ToVector3());
-                // var centroid = (vectors[0] + vectors[1] + vectors[2]) / 3f;
-                
+                // 3. Draw centroid vertex
+                // Handles.color = VertexColors[i];
+                // var centroid = centroids[i];
                 // Handles.Label(
-                //     centroid,
-                //     $"t{i}\n({anchorOffset.x}, {anchorOffset.y}){anchorOffset.z}",
+                //     centroid.ToVector3(),
+                //     $"#{i}",
                 //     new GUIStyle(GUI.skin.label) {
                 //         normal = { textColor = Handles.color },
                 //         fontSize = 9,
@@ -571,25 +587,12 @@ namespace Basanos.ICS.Editor {
                 //     }
                 // );
                 
-                // 3. Draw edge
-                var current = centroids[i];
-                var next = centroids[(i + 1) % surroundingOffsets.Count];
-                
-                Handles.DrawLine(current, next);
-            }
+                // 4. Draw centroid-based edges
+                var nextCentroid = centroids[(i + 1) % centroids.Count];
 
-            // List<Double3> boundary = DualSubdividedIcosahedron.GetBoundary(vertex);
-            // float discSize = radius * size;
-            //
-            // Handles.color = color;
-            // for (int i = 0; i < boundary.Count; i++) {
-            //     Vector3 v0 = (boundary[i] * radius).ToVector3();
-            //     Vector3 v1 = (boundary[(i + 1) % boundary.Count] * radius).ToVector3();
-            //     
-            //     Handles.color = VertexColors[i % VertexColors.Length];
-            //     Handles.DrawSolidDisc(v0, v0.normalized, discSize);
-            //     Handles.DrawLine(v0, v1);
-            // }
+                Handles.color = VertexColors[i];
+                Handles.DrawLine(centroids[i].ToVector3(), nextCentroid.ToVector3());
+            }
         }
 
         private static readonly Color[] VertexColors = new[] {
