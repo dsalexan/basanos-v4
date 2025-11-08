@@ -37,13 +37,13 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
             // return triangles.Select(triangle => SubdividedIcosahedron.SubdividedIcosahedron.GetCentroid(triangle, 1d)).ToList();
 
             var mesh = SubdividedIcosahedronBuilder.GetOrBuild(anchor.Resolution);
-            var anchorPosition = mesh.GetVertex(anchor.Face, anchor.i, anchor.j);
+            var anchorPosition = mesh.GetVertex(anchor);
             
-            var neighbourhood = SubdividedIcosahedron.SubdividedIcosahedron.GetSurroundingVertices(anchor);
-            var positions = neighbourhood.Select(vertex => mesh.GetVertex(vertex.Face, vertex.i, vertex.j)).ToList();
+            var neighbourhood = SubdividedIcosahedron.SubdividedIcosahedron.GetNeighbourhood(anchor);
+            var positions = neighbourhood.Select(vertex => mesh.GetVertex(vertex)).ToList();
             var centroids = positions.Select((position, index) => {
                 var next = positions[(index + 1) % positions.Count];
-                return (position + next + anchorPosition) / 3d;
+                return ((position + next + anchorPosition) / 3d).normalized;
             }).ToList();
 
             return centroids;

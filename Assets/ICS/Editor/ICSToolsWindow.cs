@@ -1,7 +1,11 @@
+using System;
+using Basanos.ICS.Editor.Overlay;
 using Basanos.ICS.Editor.UI;
 using Basanos.ICS.Runtime.Base;
+using Basanos.ICS.Runtime.Projection;
 using Basanos.ICS.Runtime.Shared;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -24,14 +28,16 @@ namespace Basanos.ICS.Editor {
 
         private void OnEnable() {
             LoadPreferences();
-            ICSOverlayDrawer.SetEnabled(ICSEditorPreferences.EnableOverlay);
-            ICSOverlayDrawer.OnSphereClicked += HandleSphereClick;
+            OverlayDrawer.SetEnabled(ICSEditorPreferences.EnableOverlay);
+            OverlayDrawer.OnSphereClicked += HandleSphereClick;
+            OverlayDrawer.OnPlaneClicked += HandlePlaneClick;
         }
 
         private void OnDisable() {
             SavePreferences();
-            ICSOverlayDrawer.SetEnabled(false);
-            ICSOverlayDrawer.OnSphereClicked -= HandleSphereClick;
+            OverlayDrawer.SetEnabled(false);
+            OverlayDrawer.OnSphereClicked -= HandleSphereClick;
+            OverlayDrawer.OnPlaneClicked -= HandlePlaneClick;
         }
 
         private void OnGUI() {
@@ -50,7 +56,6 @@ namespace Basanos.ICS.Editor {
             DrawGridSettings();
             DrawVisualizationSettings();
             DrawCellProbeSection();
-            DrawProbedCellInfo();
             DrawErrorMessages();
             DrawIcosahedronSection();
             DrawCacheManagementSection();
@@ -72,7 +77,7 @@ namespace Basanos.ICS.Editor {
             bool newOverlay = ICSToolsWindowUI.DrawVisualizationSettings(ICSEditorPreferences.EnableOverlay);
             if (newOverlay != ICSEditorPreferences.EnableOverlay) {
                 ICSEditorPreferences.EnableOverlay = newOverlay;
-                ICSOverlayDrawer.SetEnabled(newOverlay);
+                OverlayDrawer.SetEnabled(newOverlay);
             }
         }
 
@@ -80,7 +85,7 @@ namespace Basanos.ICS.Editor {
         /// Draws the cell probe section.
         /// </summary>
         private void DrawCellProbeSection() {
-            _probeData.CellType = ICSToolsWindowUI.DrawCellProbeHeader(_probeData.CellType);
+            _probeData.MeshMode = ICSToolsWindowUI.DrawCellProbeHeader(_probeData.MeshMode);
             _probeData.ProbeMode = ICSToolsWindowUI.DrawProbeModeSelector(_probeData.ProbeMode);
             DrawProbeModeInputs();
             DrawProbeButtons();
@@ -102,13 +107,11 @@ namespace Basanos.ICS.Editor {
                     break;
 
                 case ICSProbeData.ProbeModeEnum.Address:
-                    bool showSubIndex = _probeData.CellType == ICSProbeData.CellTypeEnum.Primal;
                     var (face, i, j, subIndex) = ICSToolsWindowUI.DrawAddressInputs(
                         _probeData.AddressFace,
                         _probeData.AddressI,
                         _probeData.AddressJ,
                         _probeData.AddressSubIndex,
-                        showSubIndex,
                         _probeData.Resolution
                     );
                     _probeData.AddressFace = face;
@@ -126,19 +129,6 @@ namespace Basanos.ICS.Editor {
             var (update, jump) = ICSToolsWindowUI.DrawProbeButtons();
             if (update) _probeController.UpdateProbe(false);
             if (jump) _probeController.UpdateProbe(true);
-        }
-
-        /// <summary>
-        /// Draws the probed cell information.
-        /// </summary>
-        private void DrawProbedCellInfo() {
-            if (!_probeData.HasValidProbe) return;
-
-            if (_probeData.CellType == ICSProbeData.CellTypeEnum.Dual && _probeData.ProbedVertex.HasValue) {
-                ICSDualCellRenderer.DrawVertexInfo(_probeData.ProbedVertex.Value, _probeData.Radius);
-            } else if (_probeData.CellType == ICSProbeData.CellTypeEnum.Primal && _probeData.ProbedTriangle.HasValue) {
-                // ICSPrimalTriangleRenderer.DrawTriangleInfo(_probeData.ProbedTriangle.Value, _probeData.Radius);
-            }
         }
 
         /// <summary>
@@ -202,7 +192,7 @@ namespace Basanos.ICS.Editor {
             _probeData = new ICSProbeData {
                 Resolution = ICSEditorPreferences.Resolution,
                 Radius = ICSEditorPreferences.Radius,
-                CellType = (ICSProbeData.CellTypeEnum)ICSEditorPreferences.CellType,
+                MeshMode = (ICSProbeData.MeshModeEnum)ICSEditorPreferences.MeshMode,
                 ProbeMode = (ICSProbeData.ProbeModeEnum)ICSEditorPreferences.ProbeMode,
                 ProbeLat = ICSEditorPreferences.ProbeLat,
                 ProbeLon = ICSEditorPreferences.ProbeLon,
@@ -224,7 +214,7 @@ namespace Basanos.ICS.Editor {
 
             ICSEditorPreferences.Resolution = _probeData.Resolution;
             ICSEditorPreferences.Radius = _probeData.Radius;
-            ICSEditorPreferences.CellType = (int)_probeData.CellType;
+            ICSEditorPreferences.MeshMode = (int)_probeData.MeshMode;
             ICSEditorPreferences.ProbeMode = (int)_probeData.ProbeMode;
             ICSEditorPreferences.ProbeLat = _probeData.ProbeLat;
             ICSEditorPreferences.ProbeLon = _probeData.ProbeLon;
@@ -238,9 +228,55 @@ namespace Basanos.ICS.Editor {
         /// <summary>
         /// Handles sphere clicks from the overlay drawer.
         /// </summary>
-        private void HandleSphereClick(Vector3 worldPosition) {
+        private void HandleSphereClick(Double3 worldPosition) {
             _probeController.SetProbeFromWorldPosition(worldPosition, false);
             Repaint();
+        }
+
+        /// <summary>
+        /// Handles Mollweide 2D mesh clicks from the overlay drawer.
+        /// Converts 2D projection coordinates back to 3D world position.
+        /// </summary>
+        private void HandlePlaneClick(Double3 planePosition) {
+            // Convert from world space to normalized Mollweide coordinates
+            double2 mollweideCoords = new double2(planePosition.x / _probeData.Radius, planePosition.y / _probeData.Radius);
+            
+            // Reverse project from Mollweide to lat/lon (approximate)
+            // For now, we'll use a simple nearest-cell search approach
+            // A more accurate approach would implement the inverse Mollweide projection
+            
+            // Use the coordinates to find the nearest cell by searching the dual mesh
+            try {
+                var dualMesh = Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedronBuilder.GetOrBuild(_probeData.Resolution);
+                
+                double minDistance = double.MaxValue;
+                Vertex closestVertex = default;
+                
+                foreach (var kvp in dualMesh.Cells) {
+                    var cell = kvp.Value;
+                    Vector2 cellProjection = MollweideProjection.Project(cell.Centre);
+                    
+                    double num1 = mollweideCoords.x - cellProjection.x;
+                    double num2 = mollweideCoords.y - cellProjection.y;
+                    double dist = Math.Sqrt((double) num1 * (double) num1 + (double) num2 * (double) num2);
+                    if (dist < minDistance) {
+                        minDistance = dist;
+                        closestVertex = new Vertex(kvp.Key.face, new Unity.Mathematics.int2(kvp.Key.i, kvp.Key.j), _probeData.Resolution);
+                    }
+                }
+                
+                if (minDistance < double.MaxValue) {
+                    _probeData.ProbeMode = ICSProbeData.ProbeModeEnum.Address;
+                    _probeData.AddressFace = closestVertex.Face;
+                    _probeData.AddressI = closestVertex.i;
+                    _probeData.AddressJ = closestVertex.j;
+                    
+                    _probeController.UpdateProbe(false);
+                    Repaint();
+                }
+            } catch (System.Exception e) {
+                Debug.LogError($"ICS: Failed to handle Mollweide click: {e.Message}");
+            }
         }
     }
 }

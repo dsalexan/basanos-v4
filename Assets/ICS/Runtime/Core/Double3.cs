@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using UnityEngine; // for interop only; remove if you don't want implicit/explicit conversions
@@ -330,6 +331,12 @@ namespace Basanos.ICS.Runtime.Base {
             return new Vector3((float)x, (float)y, (float)z);
         }
 
+        public static Double3 Sum(List<Double3> list) {
+            Double3 sum = new Double3(0, 0, 0);
+            foreach(var point in list) { sum += point; }
+            return sum;
+        }
+
         // --- Operators
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Double3 operator +(Double3 a, Double3 b) => new Double3(a.x + b.x, a.y + b.y, a.z + b.z);
@@ -396,5 +403,43 @@ namespace Basanos.ICS.Runtime.Base {
 
         public const double Deg2Rad = Math.PI / 180.0;
         public const double Rad2Deg = 180.0 / Math.PI;
+
+        /// <summary>
+        /// Calculates the intersection point between a ray and a sphere.
+        /// </summary>
+        public static bool RaySphereIntersection(Ray ray, Double3 centre, double radius, out Double3 hit) {
+            hit = Double3.zero;
+            
+            Double3 oc = ray.origin - centre;
+            double a = Double3.Dot(ray.direction, ray.direction);
+            double b = 2.0f * Double3.Dot(oc, ray.direction);
+            double c = Double3.Dot(oc, oc) - radius * radius;
+            double discriminant = b * b - 4 * a * c;
+            
+            if (discriminant < 0) return false;
+            
+            double t = (-b - Math.Sqrt(discriminant)) / (2.0f * a);
+            if (t < 0) t = (-b + Math.Sqrt(discriminant)) / (2.0f * a);
+            if (t < 0) return false;
+            
+            hit = ray.origin + (Double3)(ray.direction) * t;
+            return true;
+        }
+
+        /// <summary>
+        /// Calculates the intersection point between a ray and a plane.
+        /// </summary>
+        public static bool RayPlaneIntersection(Ray ray, Double3 planePoint, Double3 planeNormal, out Double3 hit) {
+            hit = Double3.zero;
+            
+            double denom = Double3.Dot(planeNormal, ray.direction);
+            if (Math.Abs(denom) < 0.0001f) return false; // Ray is parallel to plane
+            
+            double t = Double3.Dot(planePoint - ray.origin, planeNormal) / denom;
+            if (t < 0) return false; // Plane is behind ray
+            
+            hit = ray.origin + (Double3)(ray.direction) * t;
+            return true;
+        }
     }
 }

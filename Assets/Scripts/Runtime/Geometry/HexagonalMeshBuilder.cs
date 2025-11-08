@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Basanos.ICS.Runtime.Base;
 using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
+using Basanos.ICS.Runtime.Projection;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -33,6 +34,19 @@ namespace Basanos.Runtime {
 
                 // Generate unique color per cell based on cell index
                 Color cellColor = GenerateCellColor(cellIndex);
+                
+                // Project center and boundary to Mollweide coordinates
+                Vector2 projectedCenter = MollweideProjection.Project(cell.Centre);
+                var projectedBoundary = cell.Boundary.Select(MollweideProjection.Project).ToList();
+
+                // Check if cell crosses the antimeridian (±180° longitude)
+                if (MollweideProjectionMeshBuilder.CrossesAntimeridian(projectedBoundary, out var crossingData)) {
+                    // Split cell into multiple polygons to handle wrapping
+                    // CreateSplitCellPolygons(cell, projectedCenter, projectedBoundary, crossingData, cellColor, scale, ref vertices, ref triangles, ref normals, ref colors);
+                    // cellIndex++;
+                    // continue;
+                    cellColor = Color.red;
+                }
 
                 // Sort boundary vertices in consistent angular order around the cell center
                 var sortedBoundary = SortBoundaryVertices(cell.Centre, cell.Boundary);
@@ -40,15 +54,15 @@ namespace Basanos.Runtime {
                 // Add center vertex
                 int centerIndex = vertices.Count;
                 vertices.Add((cell.Centre * radius).ToVector3());
-                normals.Add(cell.Centre.normalized.ToVector3());
+                normals.Add(cell.Centre.ToVector3());
                 colors.Add(cellColor);
 
                 // Add boundary vertices
                 int boundaryStart = vertices.Count;
                 foreach (var boundaryPoint in sortedBoundary) {
                     vertices.Add((boundaryPoint * radius).ToVector3());
-                    // normals.Add(boundaryPoint.normalized.ToVector3());
-                    normals.Add(cell.Centre.ToVector3().normalized);
+                    // normals.Add(boundaryPoint.ToVector3());
+                    normals.Add(cell.Centre.ToVector3());
                     colors.Add(cellColor);
                 }
 

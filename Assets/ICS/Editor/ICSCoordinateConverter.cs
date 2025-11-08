@@ -15,7 +15,7 @@ namespace Basanos.ICS.Editor {
     /// <summary>
     /// Converts a world position on the sphere to latitude/longitude.
     /// </summary>
-    public static void WorldPositionToLatLon(Vector3 worldPos, float radius, out double lat, out double lon) {
+    public static void WorldPositionToLatLon(Double3 worldPos, float radius, out double lat, out double lon) {
         Double3 direction = new Double3(worldPos.x, worldPos.y, worldPos.z).normalized;
         var geographic = Sphere.DirectionToGeographic(direction);
         lat = geographic.lat;

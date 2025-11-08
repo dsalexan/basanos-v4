@@ -33,6 +33,8 @@ namespace Basanos.ICS.Runtime.Base {
             SignedDistanceFromOrigin = Double3.Dot(Normal, A);
         }
 
+        public Double3 this[int idx] => idx == 0 ? A : (idx == 1 ? B : C);
+
         public EdgeMapping[] EdgeMappings() {
             return new EdgeMapping[] { E0, E1, E2 };
         }

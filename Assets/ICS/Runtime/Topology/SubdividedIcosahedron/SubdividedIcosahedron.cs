@@ -80,7 +80,7 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
             return pos.normalized;
         }
 
-        public static List<Vertex> GetSurroundingVertices(Vertex vertex) {
+        public static List<int2> GetNeighbourhoodOffsets(Vertex vertex) {
             // 1. Prepare the surrounding vertices around vertex
             var offsets = new List<int2> {
                 new int2(1, 0),
@@ -137,8 +137,13 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
                 
                 if (indexToRemove >= 0) offsets.RemoveAt(indexToRemove);
             }
-            
-            return offsets.ToList().ConvertAll(offset => vertex.Offset(offset));
+
+            return offsets;
+        }
+
+        public static List<Vertex> GetNeighbourhood(Vertex vertex) {
+            var offsets = GetNeighbourhoodOffsets(vertex);
+            return offsets.ConvertAll(offset => vertex.Offset(offset));
         }
         
         /// <summary>
@@ -231,7 +236,7 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
         /// </summary>
         public static Double3 GetCentroid(Triangle triangle, double radius) => GetNormal(triangle) * radius;
 
-        public static List<Triangle> GetNeighbourhood(Triangle triangle) {
+        public static List<Triangle> GetTriangleNeighbourhood(Triangle triangle) {
             List<Triangle> triangles = new List<Triangle>();
 
             if (triangle.Resolution == 0) {

@@ -18,6 +18,7 @@ namespace Basanos.ICS.Editor {
         private static int s_resolution = 3;
         private static float s_radius = 1000f;
         private static bool s_hasTriangle = false;
+        private static bool s_isMollweideMode = false;
         
         private static Vertex? s_probedVertex;
         private static List<Vertex> s_vertexNeighbors = new List<Vertex>();
@@ -29,6 +30,11 @@ namespace Basanos.ICS.Editor {
         /// Event fired when a valid sphere position is clicked with Shift held.
         /// </summary>
         public static event Action<Vector3> OnSphereClicked;
+
+        /// <summary>
+        /// Event fired when a 2D Mollweide mesh is clicked with Shift held.
+        /// </summary>
+        public static event Action<Vector3> OnMollweideClicked;
 
         static ICSOverlayDrawer() {
             SceneView.duringSceneGui -= OnSceneGUI;
@@ -54,12 +60,13 @@ namespace Basanos.ICS.Editor {
         /// <summary>
         /// Sets the vertex (dual cell) to probe and display.
         /// </summary>
-        public static void SetProbeVertex(int resolution, float radius, Vertex vertex) {
+        public static void SetProbeVertex(int resolution, float radius, Vertex vertex, bool mollweideMode = false) {
             Reset();
             
             s_resolution = resolution;
             s_radius = radius;
             s_hasTriangle = false;
+            s_isMollweideMode = mollweideMode;
             s_probedVertex = vertex;
             
             try {
@@ -187,8 +194,14 @@ namespace Basanos.ICS.Editor {
                     // DrawTriangleBoundary(s_probedTriangle.Value, s_radius, 0.01f);
                     // DrawTriangleNeighbourhood(s_probedTriangle.Value, s_radius, Color.magenta, 0.02f);
                 } else if (s_probedVertex.HasValue) {
-                    DrawVertexCenter(s_probedVertex.Value, s_radius, Color.black, 0.01f);
-                    DrawVertexBoundary(s_probedVertex.Value, s_radius, Color.yellow, 0.01f);
+                    if (s_isMollweideMode) {
+                        // Draw Mollweide 2D overlay
+                        DrawMollweideVertexOverlay(s_probedVertex.Value, s_resolution, s_radius);
+                    } else {
+                        // Draw standard 3D overlay
+                        DrawVertexCenter(s_probedVertex.Value, s_radius, Color.black, 0.01f);
+                        DrawVertexBoundary(s_probedVertex.Value, s_radius, Color.yellow, 0.01f);
+                    }
                 }
             } catch (System.Exception e) {
                  Debug.LogWarning($"ICS Overlay: {e.Message}");
@@ -205,6 +218,22 @@ namespace Basanos.ICS.Editor {
             if (e.type == EventType.MouseDown && e.button == 0 && !e.alt) {
                 Ray ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
                 
+                // First try to detect clicks on 2D Mollweide mesh (XY plane at z=0)
+                if (RayPlaneIntersection(ray, Vector3.zero, Vector3.forward, out Vector3 planeHitPoint)) {
+                    // Check if hit point is within reasonable Mollweide bounds
+                    const float maxX = 2.828f * 1.1f; // Mollweide x-limit with tolerance
+                    const float maxY = 1.414f * 1.1f; // Mollweide y-limit with tolerance
+                    
+                    if (Mathf.Abs(planeHitPoint.x) <= maxX * s_radius && Mathf.Abs(planeHitPoint.y) <= maxY * s_radius) {
+                        if (e.shift) {
+                            OnMollweideClicked?.Invoke(planeHitPoint);
+                            e.Use();
+                            return;
+                        }
+                    }
+                }
+                
+                // Then try sphere intersection
                 if (RaySphereIntersection(ray, Vector3.zero, s_radius, out Vector3 hitPoint)) {
                     // If Shift is held, invoke the click event to set the probe
                     if (e.shift) {
@@ -247,6 +276,22 @@ namespace Basanos.ICS.Editor {
             float t = (-b - Mathf.Sqrt(discriminant)) / (2.0f * a);
             if (t < 0) t = (-b + Mathf.Sqrt(discriminant)) / (2.0f * a);
             if (t < 0) return false;
+            
+            hitPoint = ray.origin + ray.direction * t;
+            return true;
+        }
+
+        /// <summary>
+        /// Calculates the intersection point between a ray and a plane.
+        /// </summary>
+        private static bool RayPlaneIntersection(Ray ray, Vector3 planePoint, Vector3 planeNormal, out Vector3 hitPoint) {
+            hitPoint = Vector3.zero;
+            
+            float denom = Vector3.Dot(planeNormal, ray.direction);
+            if (Mathf.Abs(denom) < 0.0001f) return false; // Ray is parallel to plane
+            
+            float t = Vector3.Dot(planePoint - ray.origin, planeNormal) / denom;
+            if (t < 0) return false; // Plane is behind ray
             
             hitPoint = ray.origin + ray.direction * t;
             return true;
@@ -502,7 +547,7 @@ namespace Basanos.ICS.Editor {
         /// Draws the neighboring triangles.
         /// </summary>
         private static void DrawTriangleNeighbourhood(Triangle triangle, float radius, Color color, float size) {
-            List<Triangle> neighbours = SubdividedIcosahedron.GetNeighbourhood(triangle);
+            List<Triangle> neighbours = SubdividedIcosahedron.GetTriangleNeighbourhood(triangle);
             float discSize = radius * size;
             
             Handles.color = color;
@@ -543,19 +588,19 @@ namespace Basanos.ICS.Editor {
             var mesh = SubdividedIcosahedron.EnsureResolution(s_resolution);
             float discSize = radius * size;
             
-            var anchorPosition = mesh.Vertices[mesh.GetVertexIndex(anchor.Face, anchor.i, anchor.j)] * radius;
+            var anchorPosition = mesh.Vertices[mesh.GetVertexIndex(anchor.Face, anchor.i, anchor.j)];
             
             // 1. Get surrounding vertices
-            var neighbourhood = SubdividedIcosahedron.GetSurroundingVertices(anchor);
+            var neighbourhood = SubdividedIcosahedron.GetNeighbourhood(anchor);
             var positions = neighbourhood.Select(vertex => {
                 var index = mesh.GetVertexIndex(vertex.Face, vertex.i, vertex.j);
-                var position = mesh.Vertices[index] * radius;
+                var position = mesh.Vertices[index];
                 return position;
             }).ToList();
             var centroids = positions.Select((position, index) => {
                 var next = positions[(index + 1) % positions.Count];
                 var centroid = (position + next + anchorPosition) / 3d;
-                return centroid;
+                return centroid.normalized * radius;
             }).ToList();
             
             for (int i = 0; i < neighbourhood.Count; i++) {
@@ -592,6 +637,17 @@ namespace Basanos.ICS.Editor {
 
                 Handles.color = VertexColors[i];
                 Handles.DrawLine(centroids[i].ToVector3(), nextCentroid.ToVector3());
+            }
+        }
+
+        /// <summary>
+        /// Draws a Mollweide overlay for a vertex in Scene View.
+        /// </summary>
+        private static void DrawMollweideVertexOverlay(Vertex vertex, int resolution, float scale) {
+            try {
+                UI.ICSMollweideRenderer.DrawMollweideOverlay(vertex, resolution, scale);
+            } catch (System.Exception e) {
+                Debug.LogWarning($"ICS: Failed to draw Mollweide overlay: {e.Message}");
             }
         }
 

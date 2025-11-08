@@ -4,15 +4,15 @@ using Unity.Mathematics;
 
 namespace Basanos.ICS.Editor {
     /// <summary>
-    /// Encapsulates probe state for both dual (Vertex) and primal (Triangle) cells.
+    /// Encapsulates probe state for mesh generation modes (Triangular, Hexagonal, Mollweide).
     /// </summary>
     public class ICSProbeData {
-        public enum CellTypeEnum { Dual, Primal }
+        public enum MeshModeEnum { Vertex, Triangular, Hexagonal, Mollweide }
         public enum ProbeModeEnum { LatLon, PackedIndex, Address }
 
         public int Resolution { get; set; }
         public float Radius { get; set; }
-        public CellTypeEnum CellType { get; set; }
+        public MeshModeEnum MeshMode { get; set; }
         public ProbeModeEnum ProbeMode { get; set; }
 
         // Probe mode inputs
@@ -32,7 +32,7 @@ namespace Basanos.ICS.Editor {
         public ICSProbeData() {
             Resolution = 3;
             Radius = 1000f;
-            CellType = CellTypeEnum.Dual;
+            MeshMode = MeshModeEnum.Hexagonal;
             ProbeMode = ProbeModeEnum.LatLon;
             ProbeLat = 37.775;
             ProbeLon = -122.418;
@@ -45,11 +45,12 @@ namespace Basanos.ICS.Editor {
         }
 
         /// <summary>
-        /// Checks if the probe data is valid for the current cell type.
+        /// Checks if the probe data is valid for the current mesh mode.
         /// </summary>
         public bool IsValid() {
-            if (CellType == CellTypeEnum.Dual) return ProbedVertex.HasValue;
-            if (CellType == CellTypeEnum.Primal) return ProbedTriangle.HasValue;
+            if (MeshMode == MeshModeEnum.Triangular) return ProbedTriangle.HasValue;
+            if (MeshMode == MeshModeEnum.Hexagonal) return ProbedVertex.HasValue;
+            if (MeshMode == MeshModeEnum.Mollweide) return ProbedVertex.HasValue;
             return false;
         }
 

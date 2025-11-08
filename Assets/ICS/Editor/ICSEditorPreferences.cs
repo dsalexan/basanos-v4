@@ -44,10 +44,10 @@ namespace Basanos.ICS.Editor {
         }
 
         /// <summary>
-        /// Gets or sets the cell type (0 = Dual, 1 = Primal).
+        /// Gets or sets the mesh mode (0 = Triangular, 1 = Hexagonal, 2 = Mollweide).
         /// </summary>
-        public static int CellType {
-            get => EditorPrefs.GetInt(PREF_CELL_TYPE, 0);
+        public static int MeshMode {
+            get => EditorPrefs.GetInt(PREF_CELL_TYPE, 1);
             set => EditorPrefs.SetInt(PREF_CELL_TYPE, value);
         }
 

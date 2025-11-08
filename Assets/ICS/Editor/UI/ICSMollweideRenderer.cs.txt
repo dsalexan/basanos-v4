@@ -1,0 +1,173 @@
+using Basanos.ICS.Runtime;
+using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
+using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using Basanos.Runtime;
+using UnityEditor;
+using UnityEngine;
+
+namespace Basanos.ICS.Editor.UI {
+    /// <summary>
+    /// Renders Mollweide projection dual cell information and visualization overlays.
+    /// </summary>
+    public static class ICSMollweideRenderer {
+        /// <summary>
+        /// Draws a Mollweide projection overlay in Scene View for the given vertex.
+        /// </summary>
+        public static void DrawMollweideOverlay(Vertex vertex, int resolution, float scale) {
+            var cell = DualSubdividedIcosahedron.GetCell(vertex);
+            if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) return;
+
+            // Project center and boundary
+            Vector2 center2D = MollweideProjectionMeshBuilder.ProjectToMollweide(cell.Centre);
+            var projectedBoundary = new System.Collections.Generic.List<Vector2>();
+            foreach (var point in cell.Boundary) {
+                projectedBoundary.Add(MollweideProjectionMeshBuilder.ProjectToMollweide(point));
+            }
+
+            // Check if cell crosses antimeridian
+            bool crossesAntimeridian = MollweideProjectionMeshBuilder.CrossesAntimeridian(projectedBoundary, out var crossingData);
+
+            Handles.color = new Color(1f, 0.5f, 0f, 0.8f);
+
+            if (crossesAntimeridian) {
+                // Handle split cells
+                DrawSplitCellOverlay(cell, center2D, projectedBoundary, crossingData, scale);
+            } else {
+                // Draw simple polygon
+                DrawSimpleCellOverlay(center2D, projectedBoundary, scale);
+            }
+        }
+
+        /// <summary>
+        /// Draws a simple (non-split) cell overlay.
+        /// </summary>
+        static void DrawSimpleCellOverlay(Vector2 center2D, System.Collections.Generic.List<Vector2> projectedBoundary, float scale) {
+            // Draw boundary
+            for (int i = 0; i < projectedBoundary.Count; i++) {
+                int next = (i + 1) % projectedBoundary.Count;
+                Vector3 p1 = new Vector3(projectedBoundary[i].x * scale, projectedBoundary[i].y * scale, 0);
+                Vector3 p2 = new Vector3(projectedBoundary[next].x * scale, projectedBoundary[next].y * scale, 0);
+                Handles.DrawLine(p1, p2, 3f);
+            }
+
+            // Draw center point
+            Vector3 centerPos = new Vector3(center2D.x * scale, center2D.y * scale, 0);
+            Handles.DrawSolidDisc(centerPos, Vector3.forward, scale * 0.02f);
+        }
+
+        /// <summary>
+        /// Draws a split cell overlay for cells that cross the antimeridian.
+        /// </summary>
+        static void DrawSplitCellOverlay(Cell cell, Vector2 center2D, System.Collections.Generic.List<Vector2> projectedBoundary, MollweideProjectionMeshBuilder.AntimeridianCrossing crossingData, float scale) {
+            const float edgeX = 2.828f;
+            const float leftEdgeX = -edgeX;
+            const float rightEdgeX = edgeX;
+
+            var leftBoundary = new System.Collections.Generic.List<Vector2>();
+            var rightBoundary = new System.Collections.Generic.List<Vector2>();
+
+            // Separate vertices and add intersections (same logic as CreateSplitCellPolygons)
+            for (int i = 0; i < projectedBoundary.Count; i++) {
+                int next = (i + 1) % projectedBoundary.Count;
+                Vector2 current = projectedBoundary[i];
+                Vector2 nextPoint = projectedBoundary[next];
+
+                bool currentIsLeft = current.x < 0;
+                bool nextIsLeft = nextPoint.x < 0;
+
+                if (currentIsLeft) leftBoundary.Add(current);
+                else rightBoundary.Add(current);
+
+                if (crossingData.CrossingEdges.Contains(i)) {
+                    // This edge crosses - calculate intersections
+                    Vector2 leftIntersection = InterpolateAndProject(cell.Boundary[i], cell.Boundary[next], leftEdgeX);
+                    Vector2 rightIntersection = InterpolateAndProject(cell.Boundary[i], cell.Boundary[next], rightEdgeX);
+
+                    if (currentIsLeft) {
+                        leftBoundary.Add(leftIntersection);
+                        rightBoundary.Insert(0, rightIntersection);
+                    } else {
+                        rightBoundary.Add(rightIntersection);
+                        leftBoundary.Insert(0, leftIntersection);
+                    }
+                }
+            }
+
+            // Draw left polygon
+            if (leftBoundary.Count >= 3) {
+                for (int i = 0; i < leftBoundary.Count; i++) {
+                    int next = (i + 1) % leftBoundary.Count;
+                    Vector3 p1 = new Vector3(leftBoundary[i].x * scale, leftBoundary[i].y * scale, 0);
+                    Vector3 p2 = new Vector3(leftBoundary[next].x * scale, leftBoundary[next].y * scale, 0);
+                    Handles.DrawLine(p1, p2, 3f);
+                }
+            }
+
+            // Draw right polygon
+            if (rightBoundary.Count >= 3) {
+                for (int i = 0; i < rightBoundary.Count; i++) {
+                    int next = (i + 1) % rightBoundary.Count;
+                    Vector3 p1 = new Vector3(rightBoundary[i].x * scale, rightBoundary[i].y * scale, 0);
+                    Vector3 p2 = new Vector3(rightBoundary[next].x * scale, rightBoundary[next].y * scale, 0);
+                    Handles.DrawLine(p1, p2, 3f);
+                }
+            }
+
+            // Draw center(s)
+            if (leftBoundary.Count >= 3) {
+                Vector2 leftCenter = ClampCenterToEdge(center2D, true);
+                Vector3 centerPos = new Vector3(leftCenter.x * scale, leftCenter.y * scale, 0);
+                Handles.DrawSolidDisc(centerPos, Vector3.forward, scale * 0.02f);
+            }
+            if (rightBoundary.Count >= 3) {
+                Vector2 rightCenter = ClampCenterToEdge(center2D, false);
+                Vector3 centerPos = new Vector3(rightCenter.x * scale, rightCenter.y * scale, 0);
+                Handles.DrawSolidDisc(centerPos, Vector3.forward, scale * 0.02f);
+            }
+        }
+
+        /// <summary>
+        /// Interpolates between two 3D sphere points to find the point that projects to a target x-coordinate.
+        /// </summary>
+        static Vector2 InterpolateAndProject(Basanos.ICS.Runtime.Base.Double3 point1, Basanos.ICS.Runtime.Base.Double3 point2, float targetX) {
+            const int maxIterations = 20;
+            const double tolerance = 0.001;
+
+            double t = 0.5;
+            double tMin = 0.0;
+            double tMax = 1.0;
+
+            for (int i = 0; i < maxIterations; i++) {
+                var interpolated = Basanos.ICS.Runtime.Base.Double3.Slerp(point1, point2, t);
+                Vector2 projected = MollweideProjectionMeshBuilder.ProjectToMollweide(interpolated);
+
+                double error = projected.x - targetX;
+                if (System.Math.Abs(error) < tolerance) return projected;
+
+                if (error > 0) tMax = t;
+                else tMin = t;
+
+                t = (tMin + tMax) * 0.5;
+            }
+
+            var finalInterpolated = Basanos.ICS.Runtime.Base.Double3.Slerp(point1, point2, t);
+            return MollweideProjectionMeshBuilder.ProjectToMollweide(finalInterpolated);
+        }
+
+        /// <summary>
+        /// Clamps the center point's x-coordinate to stay within the specified side of the map.
+        /// </summary>
+        static Vector2 ClampCenterToEdge(Vector2 center, bool isLeftSide) {
+            const float edgeX = 2.828f;
+
+            if (isLeftSide) {
+                if (center.x > 0) return new Vector2(-edgeX * 0.5f, center.y);
+            } else {
+                if (center.x < 0) return new Vector2(edgeX * 0.5f, center.y);
+            }
+
+            return center;
+        }
+    }
+}
+

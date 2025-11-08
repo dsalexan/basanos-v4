@@ -30,7 +30,7 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
         
         public int GetVertexIndex(int face, int i, int j) => CoordinatesToVertex.GetValueOrDefault((face, i, j), -1);
         public (int i, int j) GetVertexCoordinates(int face, int index) => VertexToCoordinates.GetValueOrDefault((face, index), (-1, -1));
-        public Double3 GetVertex(int face, int i, int j) => Vertices[GetVertexIndex(face, i, j)];
+        public Double3 GetVertex(Vertex vertex) => Vertices[GetVertexIndex(vertex.Face, vertex.i, vertex.j)];
         
         
         internal void SetMeshData(Double3[] vertices, int[] triangles, List<int> corners, Dictionary<(int, int, int), int> vertexLookup, Dictionary<(int, int), (int, int)> reverseVertexLookup, Dictionary<int, List<int>> faceLookup) {

@@ -1,3 +1,5 @@
+using Basanos.ICS.Editor.Overlay;
+using Basanos.ICS.Runtime.Base;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using UnityEngine;
 
@@ -33,7 +35,7 @@ namespace Basanos.ICS.Editor {
         /// Sets the probe from a world position on the sphere.
         /// Converts the position to lat/lon and updates the probe.
         /// </summary>
-        public bool SetProbeFromWorldPosition(Vector3 worldPos, bool jumpToCell = false) {
+        public bool SetProbeFromWorldPosition(Double3 worldPos, bool jumpToCell = false) {
             ICSCoordinateConverter.WorldPositionToLatLon(worldPos, _data.Radius, out double lat, out double lon);
             
             _data.ProbeMode = ICSProbeData.ProbeModeEnum.LatLon;
@@ -51,10 +53,11 @@ namespace Basanos.ICS.Editor {
             _data.ClearProbe();
 
             try {
-                if (_data.CellType == ICSProbeData.CellTypeEnum.Dual) {
-                    return UpdateDualProbe(jumpToCell);
-                } else {
+                if (_data.MeshMode == ICSProbeData.MeshModeEnum.Triangular) {
                     return UpdatePrimalProbe(jumpToCell);
+                } else {
+                    // Both Hexagonal and Mollweide use dual (vertex) probing
+                    return UpdateDualProbe(jumpToCell);
                 }
             } catch (System.Exception e) {
                 SetError($"Failed to probe: {e.Message}");
@@ -99,7 +102,7 @@ namespace Basanos.ICS.Editor {
             _data.ProbedVertex = vertex;
             _data.HasValidProbe = true;
 
-            ICSOverlayDrawer.SetProbeVertex(_data.Resolution, _data.Radius, vertex);
+            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.MeshMode, vertex, null);
 
             if (jumpToCell) JumpToVertex(vertex);
 
@@ -146,7 +149,7 @@ namespace Basanos.ICS.Editor {
             _data.ProbedTriangle = triangle;
             _data.HasValidProbe = true;
 
-            ICSOverlayDrawer.SetProbeTriangle(_data.Resolution, _data.Radius, triangle);
+            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.MeshMode, _data.ProbedTriangle.Value.Vertex(), _data.ProbedTriangle.Value.r);
 
             if (jumpToCell) JumpToTriangle(triangle);
 

@@ -48,8 +48,9 @@ namespace Basanos.Editor {
             EditorGUILayout.LabelField("Planet Mesh Generation", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
 
-            // Generate Icosphere button
-            if (GUILayout.Button("Generate Icosphere", GUILayout.Height(30))) GenerateIcosphere();
+            // Generate Mesh button (context-aware label)
+            string buttonLabel = _settings.Mode == PlanetMeshSettings.GridMode.Mollweide ? "Generate Mollweide Map" : "Generate Icosphere";
+            if (GUILayout.Button(buttonLabel, GUILayout.Height(30))) GenerateIcosphere();
 
             EditorGUILayout.Space(5);
 
@@ -71,6 +72,12 @@ namespace Basanos.Editor {
                 EditorGUILayout.Space(5);
 
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Mode"));
+                
+                // Show context-aware info for Mollweide mode
+                if (_settings.Mode == PlanetMeshSettings.GridMode.Mollweide) {
+                    EditorGUILayout.HelpBox("Mollweide mode creates a 2D flat map. Radius acts as scale factor for the projection.", MessageType.Info);
+                }
+                
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Radius"));
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Subdivisions"));
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("PlanetMaterial"));
@@ -125,8 +132,10 @@ namespace Basanos.Editor {
             // Generate mesh based on grid mode
             if (_settings.Mode == PlanetMeshSettings.GridMode.Triangular)
                 _generatedMesh = TriangularMeshBuilder.BuildTriangularMesh(_settings.Radius, _settings.Subdivisions);
-            else
+            else if (_settings.Mode == PlanetMeshSettings.GridMode.Hexagonal)
                 _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(_settings.Radius, _settings.Subdivisions);
+            else if (_settings.Mode == PlanetMeshSettings.GridMode.Mollweide)
+                _generatedMesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(_settings.Radius, _settings.Subdivisions);
 
             if (_generatedMesh == null) {
                 Debug.LogError("Failed to generate mesh.");
@@ -148,7 +157,12 @@ namespace Basanos.Editor {
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            string gridType = _settings.Mode == PlanetMeshSettings.GridMode.Triangular ? "triangular" : "hexagonal";
+            string gridType = _settings.Mode switch {
+                PlanetMeshSettings.GridMode.Triangular => "triangular",
+                PlanetMeshSettings.GridMode.Hexagonal => "hexagonal",
+                PlanetMeshSettings.GridMode.Mollweide => "Mollweide projection",
+                _ => "unknown"
+            };
             Debug.Log($"Generated {gridType} mesh: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles at {MESH_PATH}");
             Repaint();
         }

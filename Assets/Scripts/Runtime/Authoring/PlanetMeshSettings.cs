@@ -13,7 +13,9 @@ namespace Basanos.Runtime {
             /// <summary>Triangular grid (subdivided icosahedron).</summary>
             Triangular,
             /// <summary>Hexagonal grid (dual subdivided icosahedron).</summary>
-            Hexagonal
+            Hexagonal,
+            /// <summary>Mollweide projection (2D equal-area map).</summary>
+            Mollweide
         }
 
         /// <summary>

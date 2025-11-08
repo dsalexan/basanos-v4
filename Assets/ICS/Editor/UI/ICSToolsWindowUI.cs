@@ -37,14 +37,14 @@ namespace Basanos.ICS.Editor.UI {
         }
 
         /// <summary>
-        /// Draws the cell probe section header and type selector.
+        /// Draws the cell probe section header and mesh mode selector.
         /// </summary>
-        public static ICSProbeData.CellTypeEnum DrawCellProbeHeader(ICSProbeData.CellTypeEnum cellType) {
+        public static ICSProbeData.MeshModeEnum DrawCellProbeHeader(ICSProbeData.MeshModeEnum meshMode) {
             EditorGUILayout.LabelField("Cell Probe", EditorStyles.boldLabel);
-            var newCellType = (ICSProbeData.CellTypeEnum)EditorGUILayout.EnumPopup("Cell Type", cellType);
-            DrawCellTypeHelpBox(newCellType);
+            var newMeshMode = (ICSProbeData.MeshModeEnum)EditorGUILayout.EnumPopup("Mesh Mode", meshMode);
+            DrawMeshModeHelpBox(newMeshMode);
             EditorGUILayout.Space(5);
-            return newCellType;
+            return newMeshMode;
         }
 
         /// <summary>
@@ -78,16 +78,13 @@ namespace Basanos.ICS.Editor.UI {
         /// <summary>
         /// Draws address input fields.
         /// </summary>
-        public static (int face, int i, int j, byte subIndex) DrawAddressInputs(int face, int i, int j, byte subIndex, bool showSubIndex, int resolution) {
+        public static (int face, int i, int j, byte subIndex) DrawAddressInputs(int face, int i, int j, byte subIndex, int resolution) {
             int newFace = EditorGUILayout.IntSlider("Face", face, 0, 19);
             int newI = EditorGUILayout.IntField("I Coordinate", i);
             int newJ = EditorGUILayout.IntField("J Coordinate", j);
-            byte newSubIndex = subIndex;
-
-            if (showSubIndex) newSubIndex = (byte)EditorGUILayout.IntField("Sub-Triangle Index", (int)subIndex);
-
+            
             EditorGUILayout.HelpBox("Enter face-local coordinates directly. Uses resolution from Grid Settings above.", MessageType.Info);
-            return (newFace, newI, newJ, newSubIndex);
+            return (newFace, newI, newJ, subIndex);
         }
 
         /// <summary>
@@ -129,13 +126,15 @@ namespace Basanos.ICS.Editor.UI {
         }
 
         /// <summary>
-        /// Draws the help box explaining cell types.
+        /// Draws the help box explaining mesh modes.
         /// </summary>
-        private static void DrawCellTypeHelpBox(ICSProbeData.CellTypeEnum cellType) {
-            if (cellType == ICSProbeData.CellTypeEnum.Dual) {
-                EditorGUILayout.HelpBox("Dual: Hexagonal/pentagonal cells (vertices of icosphere)", MessageType.None);
-            } else {
-                EditorGUILayout.HelpBox("Primal: Triangular faces of the icosphere", MessageType.None);
+        private static void DrawMeshModeHelpBox(ICSProbeData.MeshModeEnum meshMode) {
+            if (meshMode == ICSProbeData.MeshModeEnum.Triangular) {
+                EditorGUILayout.HelpBox("Triangular: Primal triangular faces of the icosphere", MessageType.None);
+            } else if (meshMode == ICSProbeData.MeshModeEnum.Hexagonal) {
+                EditorGUILayout.HelpBox("Hexagonal: Hexagonal/pentagonal dual cells (vertices of icosphere)", MessageType.None);
+            } else if (meshMode == ICSProbeData.MeshModeEnum.Mollweide) {
+                EditorGUILayout.HelpBox("Mollweide: Hexagonal dual cells on 2D Mollweide projection", MessageType.None);
             }
         }
     }
