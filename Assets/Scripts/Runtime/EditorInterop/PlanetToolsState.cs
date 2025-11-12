@@ -6,11 +6,6 @@ namespace Basanos.Runtime {
     /// </summary>
     public static class PlanetToolsState {
         /// <summary>
-        /// Gets or sets whether the H3 grid overlay is enabled in the scene view.
-        /// </summary>
-        public static bool H3OverlayEnabled { get; set; } = false;
-
-        /// <summary>
         /// Finds the current planet renderer in the scene.
         /// </summary>
         /// <returns>The PlanetRenderer component if found, otherwise null.</returns>
@@ -27,7 +22,19 @@ namespace Basanos.Runtime {
         public static float GetSphereRadius(PlanetMeshSettings settings) {
             var renderer = GetPlanetRenderer();
             if (renderer != null) return renderer.SphereRadius;
-            return settings != null ? settings.Radius : 1000f;
+            return settings != null ? settings.GetRadius() : 1000f;
+        }
+
+        /// <summary>
+        /// Gets the sphere radius from PlanetSettings.
+        /// </summary>
+        /// <param name="fallbackRadius">Fallback radius if PlanetSettings is not available.</param>
+        /// <returns>The sphere radius in Unity units.</returns>
+        public static float GetSphereRadius(float fallbackRadius = 1000f) {
+            var renderer = GetPlanetRenderer();
+            if (renderer != null) return renderer.SphereRadius;
+            var planetSettings = PlanetSettings.GetInstance();
+            return planetSettings != null ? planetSettings.Radius : fallbackRadius;
         }
     }
 }

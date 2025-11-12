@@ -52,7 +52,7 @@ namespace Basanos.Editor {
         /// </summary>
         static void DrawOverlays(PlanetMeshSettings settings) {
             try {
-                float radius = 100f;
+                float radius = settings != null ? settings.GetRadius() : 1000f;
                 var projectionType = OverlayVisualizationState.ProjectionType;
                 
                 if (projectionType == ProjectionType.Orthographic3D) {
@@ -96,7 +96,8 @@ namespace Basanos.Editor {
                         Handles.DrawWireArc(Vector3.zero, axis135West, Vector3.up, -180, radius);
                     }
                 } else if (projectionType == ProjectionType.Mollweide) {
-                    MollweideLineRendererManager.UpdateLineRenderers(radius);
+                    float centralMeridianOffset = settings != null ? settings.CentralMeridianOffset : 0f;
+                    MollweideLineRendererManager.UpdateLineRenderers(radius, centralMeridianOffset);
                 }
             } catch (System.Exception ex) {
                 Debug.LogWarning($"Overlay Visualization error: {ex.Message}");
@@ -187,16 +188,13 @@ namespace Basanos.Editor {
             /// <summary>
             /// Updates all line renderers based on current state and radius.
             /// </summary>
-            public static void UpdateLineRenderers(float radius) {
+            public static void UpdateLineRenderers(float radius, float centralMeridianOffset) {
                 float lineWidth = 5f; // Mathf.Max(0.1f, radius * 0.002f);
                 float mollweideWidth = 2.828f * radius; // 2*sqrt(2)
 
                 // Get camera offset to avoid z-fighting
                 Camera sceneCamera = SceneView.lastActiveSceneView?.camera;
                 Vector3 cameraOffset = sceneCamera != null ? -sceneCamera.transform.forward * 0.5f : Vector3.zero;
-
-                // Get central meridian offset
-                float centralMeridianOffset = OverlayVisualizationState.CentralMeridianOffsetDegrees;
 
                 // Equator (always straight horizontal line)
                 UpdateLine("Equator", OverlayVisualizationState.EquatorEnabled, Color.cyan, lineWidth, 

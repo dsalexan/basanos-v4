@@ -79,22 +79,6 @@ namespace Basanos.ICS.Editor {
                 ICSEditorPreferences.EnableOverlay = newOverlay;
                 OverlayDrawer.SetEnabled(newOverlay);
             }
-            
-            // Central Meridian Offset slider (only for Mollweide mode)
-            if (_probeData.MeshMode == ICSProbeData.MeshModeEnum.Mollweide) {
-                EditorGUI.BeginChangeCheck();
-                float newOffset = EditorGUILayout.Slider(
-                    new GUIContent("Central Meridian Offset", "Rotates the planet around Y-axis before projection. Positive values rotate eastward."),
-                    (float)_probeData.CentralMeridianOffset,
-                    -180f,
-                    180f
-                );
-                if (EditorGUI.EndChangeCheck()) {
-                    _probeData.CentralMeridianOffset = newOffset;
-                    SceneView.RepaintAll();
-                    Repaint();
-                }
-            }
         }
 
         /// <summary>

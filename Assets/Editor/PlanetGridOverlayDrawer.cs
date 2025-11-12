@@ -29,14 +29,14 @@ namespace Basanos.Editor {
 
         /// <summary>
         /// Scene GUI callback for drawing ICS grid overlay.
+        /// Note: Currently disabled. Enable manually if needed for debugging.
         /// </summary>
         static void OnSceneGUI(SceneView sceneView) {
-            if (!PlanetToolsState.H3OverlayEnabled) return;
-
-            var settings = GetSettings();
-            if (settings == null) return;
-
-            DrawICSOverlay(settings);
+            // ICS overlay is currently disabled
+            // To enable, uncomment the following lines and implement toggle mechanism
+            // var settings = GetSettings();
+            // if (settings == null) return;
+            // DrawICSOverlay(settings);
         }
 
         /// <summary>
@@ -57,7 +57,7 @@ namespace Basanos.Editor {
                 float overlayRadius = radius + Mathf.Max(radius * 0.01f, 1f);
 
                 // Ensure resolution is built
-                int resolution = Mathf.Clamp(settings.GridSampleRes, 0, 8);
+                int resolution = Mathf.Clamp(settings.Subdivisions, 0, 12);
                 DualSubdividedIcosahedron.EnsureResolution(resolution);
 
                 // Get origin cell from lat/lon

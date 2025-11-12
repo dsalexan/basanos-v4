@@ -47,13 +47,6 @@ namespace Basanos.Runtime {
     public static ProjectionType ProjectionType { get; set; } = ProjectionType.Orthographic3D;
 
     /// <summary>
-    /// Gets or sets the central meridian offset in degrees for Mollweide projection.
-    /// Positive values rotate eastward, negative values rotate westward.
-    /// Range: -180 to 180 degrees.
-    /// </summary>
-    public static float CentralMeridianOffsetDegrees { get; set; } = 0.0f;
-
-    /// <summary>
     /// Gets the radius/scale for overlay rendering based on current planet settings.
     /// </summary>
     /// <param name="settings">Fallback settings if no planet exists.</param>

@@ -43,19 +43,9 @@ namespace Basanos.Editor {
                 SceneView.RepaintAll();
             }
 
-            // Central Meridian Offset (only for Mollweide)
+            // Central Meridian Offset (only for Mollweide) - read-only display
             if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide) {
-                EditorGUI.BeginChangeCheck();
-                float newOffset = EditorGUILayout.Slider(
-                    new GUIContent("Central Meridian Offset", "Rotates the planet around Y-axis before projection. Positive values rotate eastward."),
-                    OverlayVisualizationState.CentralMeridianOffsetDegrees,
-                    -180f,
-                    180f
-                );
-                if (EditorGUI.EndChangeCheck()) {
-                    OverlayVisualizationState.CentralMeridianOffsetDegrees = newOffset;
-                    SceneView.RepaintAll();
-                }
+                EditorGUILayout.HelpBox($"Central Meridian Offset: {_settings.CentralMeridianOffset:F1}° (edit in Planet Settings)", MessageType.Info);
             }
 
             EditorGUILayout.Space(10);
@@ -112,8 +102,8 @@ namespace Basanos.Editor {
             // Info Section
             float radius = OverlayVisualizationState.GetRadius(_settings);
             string projectionInfo = $"Current Radius: {radius:F1} units\nProjection: {OverlayVisualizationState.ProjectionType}";
-            if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide) {
-                projectionInfo += $"\nCentral Meridian: {OverlayVisualizationState.CentralMeridianOffsetDegrees:F1}°";
+            if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide && _settings != null) {
+                projectionInfo += $"\nCentral Meridian: {_settings.CentralMeridianOffset:F1}°";
             }
             EditorGUILayout.HelpBox(projectionInfo, MessageType.Info);
 

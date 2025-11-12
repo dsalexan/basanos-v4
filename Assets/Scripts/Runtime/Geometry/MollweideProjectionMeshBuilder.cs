@@ -18,12 +18,10 @@ namespace Basanos.Runtime {
         /// </summary>
         /// <param name="scale">Scale factor for the projection. The projection will span approximately [-2*scale, 2*scale] in x and [-scale, scale] in y.</param>
         /// <param name="resolution">Resolution level (0-15). Higher values produce more detailed geometry.</param>
+        /// <param name="centralMeridianOffset">Central meridian offset in degrees. Positive values rotate eastward.</param>
         /// <returns>A new Mesh instance representing the Mollweide projection as a flat 2D map.</returns>
-        public static Mesh BuildMollweideProjectionMesh(float scale, int resolution) {
+        public static Mesh BuildMollweideProjectionMesh(float scale, int resolution, float centralMeridianOffset = 0f) {
             var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
-
-            // Get central meridian offset from state
-            double centralMeridianOffset = OverlayVisualizationState.CentralMeridianOffsetDegrees;
 
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
