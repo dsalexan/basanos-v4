@@ -52,7 +52,7 @@ namespace Basanos.ICS.Editor.UI {
 
             // Draw center point
             Vector3 centerPos = new Vector3(center2D.x * scale, center2D.y * scale, 0);
-            Handles.DrawSolidDisc(centerPos, Vector3.forward, scale * 0.02f);
+            Handles.DrawSolidDisc(centerPos, Vector3.back, scale * 0.02f);
         }
 
         /// <summary>
@@ -117,12 +117,12 @@ namespace Basanos.ICS.Editor.UI {
             if (leftBoundary.Count >= 3) {
                 Vector2 leftCenter = ClampCenterToEdge(center2D, true);
                 Vector3 centerPos = new Vector3(leftCenter.x * scale, leftCenter.y * scale, 0);
-                Handles.DrawSolidDisc(centerPos, Vector3.forward, scale * 0.02f);
+                Handles.DrawSolidDisc(centerPos, Vector3.back, scale * 0.02f);
             }
             if (rightBoundary.Count >= 3) {
                 Vector2 rightCenter = ClampCenterToEdge(center2D, false);
                 Vector3 centerPos = new Vector3(rightCenter.x * scale, rightCenter.y * scale, 0);
-                Handles.DrawSolidDisc(centerPos, Vector3.forward, scale * 0.02f);
+                Handles.DrawSolidDisc(centerPos, Vector3.back, scale * 0.02f);
             }
         }
 

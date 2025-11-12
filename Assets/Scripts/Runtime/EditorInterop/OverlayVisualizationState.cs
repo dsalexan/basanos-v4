@@ -1,0 +1,46 @@
+using UnityEngine;
+
+namespace Basanos.Runtime {
+    /// <summary>
+    /// Projection type for overlay visualization.
+    /// </summary>
+    public enum ProjectionType {
+        Orthographic3D,
+        Mollweide
+    }
+
+    /// <summary>
+    /// Shared state for overlay visualization editor tools and scene view overlays.
+    /// </summary>
+    public static class OverlayVisualizationState {
+        /// <summary>
+        /// Gets or sets whether the equator overlay is enabled in the scene view.
+        /// </summary>
+        public static bool EquatorEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Gets or sets whether the antimeridian overlay is enabled in the scene view.
+        /// </summary>
+        public static bool AntimeridianEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Gets or sets the projection type for overlay visualization.
+        /// </summary>
+        public static ProjectionType ProjectionType { get; set; } = ProjectionType.Orthographic3D;
+
+        /// <summary>
+        /// Gets the radius/scale for overlay rendering based on current planet settings.
+        /// </summary>
+        /// <param name="settings">Fallback settings if no planet exists.</param>
+        /// <returns>The radius/scale in Unity units.</returns>
+        public static float GetRadius(PlanetMeshSettings settings = null) {
+            return PlanetToolsState.GetSphereRadius(settings);
+        }
+
+        /// <summary>
+        /// Gets whether any overlay is currently enabled.
+        /// </summary>
+        public static bool IsAnyOverlayEnabled => EquatorEnabled || AntimeridianEnabled;
+    }
+}
+

@@ -2,8 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.ICS.Runtime.Base;
+using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 using Basanos.ICS.Runtime.Projection;
 using Basanos.ICS.Runtime.Shared;
+using Basanos.ICS.Runtime.Sphere;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using JetBrains.Annotations;
 using Unity.Mathematics;
@@ -47,6 +49,33 @@ namespace Basanos.ICS.Editor.Overlay {
             );
         }
         
+        
+        // ============================================================================================================
+        // POLYGONS
+        // ============================================================================================================
+
+        public struct PolygonOptions {
+            public float? Darkness;
+            public bool? ShowVertices;
+        }
+
+        public static void DrawPolygon(float radius, List<Vector2> polygon, PolygonOptions? options = null) {
+            float darkness = options?.Darkness ?? 0;
+            bool showVertices = options?.ShowVertices ?? false;
+            
+            for (int i = 0; i < polygon.Count; i++) {
+                var j = (i + 1) % polygon.Count;
+            
+                var A = polygon[i];
+                var B = polygon[j];
+            
+                Handles.color = darkness > 0 ? Color.Lerp(COLORS[i], Color.black, 0.4f) : COLORS[i];
+                Handles.DrawLine(A * radius, B * radius);
+                
+                if (showVertices) Handles.DrawSolidDisc(A * radius, Vector3.back, radius * 0.03f);
+            }
+        }
+        
         // ============================================================================================================
         // VERTICES
         // ============================================================================================================
@@ -77,12 +106,15 @@ namespace Basanos.ICS.Editor.Overlay {
         /// Draw vertex (both point marker and info label)
         /// </summary>
         public static void DrawVertex(float radius, Vertex vertex, VertexOptions? options = null) {
+            var mesh = SubdividedIcosahedronBuilder.GetOrBuild(vertex.Resolution);
+            var vertexIndex = mesh.GetVertexIndex(vertex.Face, vertex.i, vertex.j);
+            
             Vector3 position = (SubdividedIcosahedron.GetCartesianSafe(vertex) * radius).ToVector3();
             
             Handles.color = options?.Style?.Color ?? Color.black;
             Handles.DrawSolidDisc(position, (position - Vector3.zero).normalized, radius * 0.01f);
             
-            DrawLabel(position, $"R{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})", new () {
+            DrawLabel(position, $"V{vertexIndex}\nR{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})", new () {
                 Color = options?.Style?.Color ?? Color.black,
                 Size = options?.Style?.Size ?? 9,
                 FontStyle = options?.Style?.FontStyle ?? FontStyle.Normal,
@@ -196,7 +228,7 @@ namespace Basanos.ICS.Editor.Overlay {
         // HEXAGONS
         // ============================================================================================================
 
-        public static void DrawHexagon(float radius, Vertex anchor) {
+        public static void DrawHexagon(float radius, Vertex anchor, bool showVertices = false) {
             var anchorPosition = SubdividedIcosahedron.GetCartesianSafe(anchor);
             
             var neighbourhood = SubdividedIcosahedron.GetNeighbourhood(anchor);
@@ -205,13 +237,16 @@ namespace Basanos.ICS.Editor.Overlay {
                 var next = positions[(index + 1) % positions.Count];
                 return ((position + next + anchorPosition) / 3d).normalized;
             }).ToList();
+
+            var boundary = DualSubdividedIcosahedron.GetBoundary(anchor);
             
-            for (int i = 0; i < neighbourhood.Count; i++) {
-                var nextI = (i + 1) % neighbourhood.Count;
+            for (int i = 0; i < boundary.Count; i++) {
+                var nextI = (i + 1) % boundary.Count;
                 
                 Handles.color = COLORS[i];
                 
-                Handles.DrawLine(centroids[i].ToVector3() * radius, centroids[nextI].ToVector3() * radius);
+                if (showVertices) Handles.DrawSolidDisc(boundary[i].ToVector3() * radius, Vector3.back, radius * 0.03f);
+                Handles.DrawLine(boundary[i].ToVector3() * radius, boundary[nextI].ToVector3() * radius);
             }
         }
         
@@ -256,120 +291,83 @@ namespace Basanos.ICS.Editor.Overlay {
         }
         
         // ============================================================================================================
+        // 3D ORTHOGRAPHIC
+        // ============================================================================================================
+
+        public struct CircleOptions {
+            public Color? Color;
+            public int? Segments;
+        }
+        
+        public static void DrawSemiCircle(float radius, Double3 posA, Double3 posB, CircleOptions? options = null) {
+            int segments = options?.Segments ?? 64;
+            Color color = options?.Color ?? Handles.color;
+            
+            Handles.color = color;
+            for (int k = 0; k < segments; k++) {
+                double t1 = (double)k / segments;
+                double t2 = (double)(k + 1) / segments;
+                
+                var p1 = Double3.Slerp(posA, posB, t1);
+                var p2 = Double3.Slerp(posA, posB, t2);
+                
+                Handles.DrawLine(p1.ToVector3() * radius, p2.ToVector3() * radius);
+            }
+        }
+        
+        // ============================================================================================================
         // MOLLWEIDE
         // ============================================================================================================
 
         public static void DrawHexagonMollweide(float radius, Vertex anchor) {
-            var _anchorPosition = SubdividedIcosahedron.GetCartesianSafe(anchor);
-            var anchorPosition = MollweideProjection.Project(_anchorPosition);
+            var centre = SubdividedIcosahedron.GetCartesianSafe(anchor);
+            var boundary = DualSubdividedIcosahedron.GetBoundary(anchor);
             
-            var neighbourhood = SubdividedIcosahedron.GetNeighbourhood(anchor);
-            var positions = neighbourhood.ConvertAll(SubdividedIcosahedron.GetCartesianSafe);
-            var centroids = positions.Select((position, index) => {
-                var next = positions[(index + 1) % positions.Count];
-                return ((position + next + _anchorPosition) / 3d).normalized;
-            }).ToList();
-            var boundary = centroids.ConvertAll(MollweideProjection.Project);
-            
-            // Check if cell crosses antimeridian
-            bool crossesAntimeridian = MollweideProjection.CrossesAntimeridian(boundary, out var crossingData);
-            
-            // _DrawHexagonMollweide(radius, boundary);
-            // return;
-            
-            Handles.color = Color.black;
-            Handles.DrawSolidDisc((Vector3)(anchorPosition * radius) - (Vector3.back * 0.05f), Vector3.forward, radius * 0.03f);
-            DrawLabel(anchorPosition * radius, $"C");
-            
-            
-            if (!crossesAntimeridian) _DrawHexagonMollweide(radius, boundary);
-            else {
-                _DrawHexagonMollweide(radius, boundary);
-                _DrawSplitHexagonMollweide(radius, anchor, crossingData);
-            }
-        }
+            bool crossesAntimeridian = MollweideProjection.AntimeridianCrossing.CrossesAntimeridian(boundary, out var crossingData);
 
-        private static void _DrawHexagonMollweide(float radius, List<Vector2> boundary) {
-            var projectionCenter = new Vector2(0, 0);
-            foreach(var projection in boundary) projectionCenter += projection;
-            projectionCenter /= boundary.Count;
-            Vector2 transform(Vector2 position) => Vector2.Lerp(projectionCenter, position, 0.85f);
-            
-            for (int i = 0; i < boundary.Count; i++) {
-                var nextI = (i + 1) % boundary.Count;
-                
-                Handles.color = Color.Lerp(COLORS[i], Color.black, 0.4f);
-                
-                Handles.DrawSolidDisc((Vector3)(boundary[i] * radius) - (Vector3.back * 0.05f), Vector3.forward, radius * 0.03f);
-                DrawLabel(boundary[i] * radius, $"#{i}");
-                Handles.DrawLine(transform(boundary[i])  * radius, transform(boundary[nextI]) * radius);
+            if (!crossesAntimeridian) {
+                DrawPolygon(radius, MollweideProjection.ProjectSimplePolygon(boundary), new (){ ShowVertices = true });
+                return;
             }
-        }
+            
+            var (left, right, seams) = MollweideProjection.AntimeridianCrossing.SplitPolygonAtAntimeridian(boundary, crossingData);
 
-        private static void _DrawSplitHexagonMollweide(float radius, Vertex anchor, MollweideProjection.AntimeridianCrossing crossingData) {
-            var _anchorPosition = SubdividedIcosahedron.GetCartesianSafe(anchor);
-            var anchorPosition = MollweideProjection.Project(_anchorPosition);
+            foreach (var seam in seams) {
+                Handles.color = Color.white;
+                Handles.DrawSolidDisc(seam.ToVector3() * radius, Vector3.back, radius * 0.02f);
+            }
             
-            var neighbourhood = SubdividedIcosahedron.GetNeighbourhood(anchor);
-            var positions = neighbourhood.ConvertAll(SubdividedIcosahedron.GetCartesianSafe);
-            var centroids = positions.Select((position, index) => {
-                var next = positions[(index + 1) % positions.Count];
-                return ((position + next + _anchorPosition) / 3d).normalized;
-            }).ToList();
-            var projections = centroids.ConvertAll(MollweideProjection.Project);
+            Double3 GetPosition(int index) => index == 0 ? centre : index < 0 ? seams[(index * -1) - 1] : boundary[index - 1];
+            Vector2 Project(Double3 A, double quadrant) {
+                bool isOnSeam = Sphere.IsOnAntimeridian(A, 1e-9);
+                return isOnSeam ? MollweideProjection.Project(A, quadrant) : MollweideProjection.Project(A);
+            }
             
-            //
-            //
-            //
-            //
+            var lists = new[] { left, right };
             
-            const float edgeX = 2.828f;
-            const float leftEdgeX = -edgeX;
-            const float rightEdgeX = edgeX;
-            
-            var positive = new List<Vector2>();
-            var negative = new List<Vector2>();
-            
-            // Separate vertices and add intersections (same logic as CreateSplitCellPolygons)
-            for (int i = 0; i < centroids.Count; i++) {
-                var centroid = centroids[i];
+            for (int l = 0; l < 2; l++) {
+                // if (l != 0) continue;
                 
-                Vector2 current = MollweideProjection.Project(centroid);
-                bool isNegative = current.x < 0;
+                var list = lists[l];
+                double quadrant = l == 1 ? Math.PI : -Math.PI;
                 
-                if (isNegative) negative.Add(current);
-                else positive.Add(current);
-                
-                //
-                
-                if (crossingData.CrossingEdges.Contains(i)) {
-                    int next = (i + 1) % centroids.Count;
-                    
-                    // This edge crosses - calculate intersections
-                    Vector2 negativeIntersection = MollweideProjection.InterpolateAndProject(centroids[i], centroids[next], leftEdgeX);
-                    Vector2 positiveIntersection = MollweideProjection.InterpolateAndProject(centroids[i], centroids[next], rightEdgeX);
-                
-                    if (isNegative) {
-                        negative.Add(negativeIntersection);
-                        positive.Insert(0, positiveIntersection);
-                    } else {
-                        positive.Add(positiveIntersection);
-                        negative.Insert(0, negativeIntersection);
-                    }
+                for (int index = 0; index < list.Count; index++) {
+                    int previousI = list[(index + list.Count - 1) % list.Count];
+                    int i = list[index];
+                    int j = list[(index + 1) % list.Count];
+
+                    var A = GetPosition(i);
+                    var B = GetPosition(j);
+
+                    var projectedA = Project(A, quadrant);
+                    var projectedB = Project(B, quadrant);
+
+                    Handles.color = i == 0 ? Color.black : i < 0 ? Color.white : COLORS[i-1];
+                    Handles.DrawSolidDisc(projectedA * radius, Vector3.back, radius * 0.03f);
+
+                    Handles.color = Color.Lerp(COLORS[index % list.Count], Color.black, 0.4f);
+                    Handles.DrawLine(projectedA * radius, projectedB * radius);
                 }
-
-                break;
-            }
-            
-            var boundary = positive.Concat(negative).ToList();
-            for (int i = 0; i < boundary.Count; i++) {
-                var nextI = (i + 1) % boundary.Count;
-                
-                Handles.color = COLORS[boundary[i].x < 0 ? 0 : 1];
-                // Handles.color = COLORS[i];
-                
-                Handles.DrawSolidDisc(boundary[i] * radius, Vector3.forward, radius * 0.01f);
-                Handles.DrawLine(boundary[i] * radius, boundary[nextI] * radius);
             }
         }
     }

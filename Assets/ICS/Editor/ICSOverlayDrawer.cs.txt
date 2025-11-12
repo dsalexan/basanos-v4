@@ -219,7 +219,7 @@ namespace Basanos.ICS.Editor {
                 Ray ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
                 
                 // First try to detect clicks on 2D Mollweide mesh (XY plane at z=0)
-                if (RayPlaneIntersection(ray, Vector3.zero, Vector3.forward, out Vector3 planeHitPoint)) {
+                if (RayPlaneIntersection(ray, Vector3.zero, Vector3.back, out Vector3 planeHitPoint)) {
                     // Check if hit point is within reasonable Mollweide bounds
                     const float maxX = 2.828f * 1.1f; // Mollweide x-limit with tolerance
                     const float maxY = 1.414f * 1.1f; // Mollweide y-limit with tolerance

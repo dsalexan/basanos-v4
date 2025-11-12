@@ -27,26 +27,25 @@ namespace Basanos.Runtime {
             var colors = new List<Color>();
 
             // Iterate through all cells and create polygon faces
-            int cellIndex = 0;
-            foreach (var kvp in dualMesh.Cells) {
-                var cell = kvp.Value;
-                if (cell.Boundary == null || cell.Boundary.Count < 3) continue;
+            for (int cellIndex = 0; cellIndex < dualMesh.Cells.Length; cellIndex++) {
+                var cell = dualMesh.Cells[cellIndex];
+                if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
 
                 // Generate unique color per cell based on cell index
                 Color cellColor = GenerateCellColor(cellIndex);
                 
                 // Project center and boundary to Mollweide coordinates
-                Vector2 projectedCenter = MollweideProjection.Project(cell.Centre);
-                var projectedBoundary = cell.Boundary.Select(MollweideProjection.Project).ToList();
+                // Vector2 projectedCenter = MollweideProjection.Project(cell.Centre);
+                // var projectedBoundary = cell.Boundary.Select(MollweideProjection.Project).ToList();
 
                 // Check if cell crosses the antimeridian (±180° longitude)
-                if (MollweideProjectionMeshBuilder.CrossesAntimeridian(projectedBoundary, out var crossingData)) {
-                    // Split cell into multiple polygons to handle wrapping
-                    // CreateSplitCellPolygons(cell, projectedCenter, projectedBoundary, crossingData, cellColor, scale, ref vertices, ref triangles, ref normals, ref colors);
-                    // cellIndex++;
-                    // continue;
-                    cellColor = Color.red;
-                }
+                // if (MollweideProjectionMeshBuilder.CrossesAntimeridian(projectedBoundary, out var crossingData)) {
+                //     // Split cell into multiple polygons to handle wrapping
+                //     // CreateSplitCellPolygons(cell, projectedCenter, projectedBoundary, crossingData, cellColor, scale, ref vertices, ref triangles, ref normals, ref colors);
+                //     // cellIndex++;
+                //     // continue;
+                //     cellColor = Color.red;
+                // }
 
                 // Sort boundary vertices in consistent angular order around the cell center
                 var sortedBoundary = SortBoundaryVertices(cell.Centre, cell.Boundary);
@@ -77,8 +76,6 @@ namespace Basanos.Runtime {
                     triangles.Add(current);
                     triangles.Add(next);
                 }
-
-                cellIndex++;
             }
 
             // Create Unity mesh

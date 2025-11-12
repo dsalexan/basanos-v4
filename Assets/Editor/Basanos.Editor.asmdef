@@ -3,7 +3,8 @@
     "rootNamespace": "Basanos",
     "references": [
         "Basanos.Runtime",
-        "Basanos.ICS.Runtime"
+        "Basanos.ICS.Runtime",
+        "Basanos.ICS.Editor"
     ],
     "includePlatforms": [
         "Editor"

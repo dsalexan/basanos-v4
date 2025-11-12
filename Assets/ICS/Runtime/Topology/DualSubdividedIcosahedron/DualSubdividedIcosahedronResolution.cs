@@ -8,25 +8,29 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
         public int Resolution => Primal.Resolution;
         public int Frequency => Primal.Frequency;
         
-        // Internal: Maps (face, i, j) to cell data
-        //           Looks like a map vertex -> cell (which makes sense, since every vertex in a icosahedron maps to a face here)
-        public readonly Dictionary<(int face, int i, int j), Cell> Cells;
+        /// <summary>
+        /// Array of cells indexed by primal vertex index.
+        /// Each primal vertex corresponds to exactly one dual cell.
+        /// </summary>
+        public readonly Cell[] Cells;
 
         public DualSubdividedIcosahedronResolution(MeshResolution primal) {
             Primal = primal;
-            Cells = new Dictionary<(int, int, int), Cell>();
+            Cells = new Cell[primal.Vertices.Length];
         }
 
         /// <summary>
-        /// Gets or creates cell data for the specified face and coordinates.
+        /// Gets the cell corresponding to the specified primal vertex index.
         /// </summary>
-        public Cell GetOrCreateCell(int face, int i, int j) {
-            var key = (face, i, j);
-            if (Cells.TryGetValue(key, out var cell)) return cell;
-            
-            cell = new Cell();
-            Cells[key] = cell;
-            return cell;
+        public Cell GetCell(int vertexIndex) => Cells[vertexIndex];
+
+        /// <summary>
+        /// Gets the cell at the specified face coordinates by looking up the vertex index first.
+        /// </summary>
+        public Cell GetCellByCoordinates(int face, int i, int j) {
+            int vertexIndex = Primal.GetVertexIndex(face, i, j);
+            if (vertexIndex == -1) return null;
+            return Cells[vertexIndex];
         }
     }
 }

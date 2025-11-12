@@ -85,8 +85,11 @@ namespace Basanos.ICS.Editor.Overlay {
                     DrawerHelper.DrawTriangleNeighbourhood(Radius, probedVertex, ProbedOrientation ?? 0);
                 } else if (MeshMode == ICSProbeData.MeshModeEnum.Hexagonal) {
                     DrawerHelper.DrawVertex(Radius, probedVertex);
-                    DrawerHelper.DrawHexagon(Radius, probedVertex);
+                    DrawerHelper.DrawHexagon(Radius, probedVertex, true);
+                    
+                    DrawerHelper.DrawHexagonMollweide(Radius, probedVertex);
                 } else if (MeshMode == ICSProbeData.MeshModeEnum.Mollweide) {
+                    DrawerHelper.DrawHexagon(Radius, probedVertex, true);
                     DrawerHelper.DrawHexagonMollweide(Radius, probedVertex);
                 }
             } catch (System.Exception e) {

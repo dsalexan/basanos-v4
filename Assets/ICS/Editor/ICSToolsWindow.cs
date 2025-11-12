@@ -250,10 +250,12 @@ namespace Basanos.ICS.Editor {
                 var dualMesh = Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedronBuilder.GetOrBuild(_probeData.Resolution);
                 
                 double minDistance = double.MaxValue;
-                Vertex closestVertex = default;
+                int closestVertexIndex = -1;
                 
-                foreach (var kvp in dualMesh.Cells) {
-                    var cell = kvp.Value;
+                for (int vertexIndex = 0; vertexIndex < dualMesh.Cells.Length; vertexIndex++) {
+                    var cell = dualMesh.Cells[vertexIndex];
+                    if (cell == null) continue;
+                    
                     Vector2 cellProjection = MollweideProjection.Project(cell.Centre);
                     
                     double num1 = mollweideCoords.x - cellProjection.x;
@@ -261,18 +263,29 @@ namespace Basanos.ICS.Editor {
                     double dist = Math.Sqrt((double) num1 * (double) num1 + (double) num2 * (double) num2);
                     if (dist < minDistance) {
                         minDistance = dist;
-                        closestVertex = new Vertex(kvp.Key.face, new Unity.Mathematics.int2(kvp.Key.i, kvp.Key.j), _probeData.Resolution);
+                        closestVertexIndex = vertexIndex;
                     }
                 }
                 
-                if (minDistance < double.MaxValue) {
-                    _probeData.ProbeMode = ICSProbeData.ProbeModeEnum.Address;
-                    _probeData.AddressFace = closestVertex.Face;
-                    _probeData.AddressI = closestVertex.i;
-                    _probeData.AddressJ = closestVertex.j;
+                if (closestVertexIndex != -1) {
+                    // Look up the face coordinates for this vertex index
+                    // We need to find any face that contains this vertex
+                    bool found = false;
+                    foreach (var kvp in dualMesh.Primal.VertexToCoordinates) {
+                        if (kvp.Key.index == closestVertexIndex) {
+                            _probeData.ProbeMode = ICSProbeData.ProbeModeEnum.Address;
+                            _probeData.AddressFace = kvp.Key.face;
+                            _probeData.AddressI = kvp.Value.i;
+                            _probeData.AddressJ = kvp.Value.j;
+                            
+                            _probeController.UpdateProbe(false);
+                            Repaint();
+                            found = true;
+                            break;
+                        }
+                    }
                     
-                    _probeController.UpdateProbe(false);
-                    Repaint();
+                    if (!found) Debug.LogWarning($"ICS: Could not find face coordinates for vertex index {closestVertexIndex}");
                 }
             } catch (System.Exception e) {
                 Debug.LogError($"ICS: Failed to handle Mollweide click: {e.Message}");
