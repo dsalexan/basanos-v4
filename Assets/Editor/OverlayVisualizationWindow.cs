@@ -14,7 +14,7 @@ namespace Basanos.Editor {
         [MenuItem("Tools/Planet/Overlay Visualization")]
         static void OpenWindow() {
             var window = GetWindow<OverlayVisualizationWindow>("Overlay Visualization");
-            window.minSize = new Vector2(300, 200);
+            window.minSize = new Vector2(300, 280);
             window.Show();
         }
 
@@ -43,6 +43,21 @@ namespace Basanos.Editor {
                 SceneView.RepaintAll();
             }
 
+            // Central Meridian Offset (only for Mollweide)
+            if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide) {
+                EditorGUI.BeginChangeCheck();
+                float newOffset = EditorGUILayout.Slider(
+                    new GUIContent("Central Meridian Offset", "Rotates the planet around Y-axis before projection. Positive values rotate eastward."),
+                    OverlayVisualizationState.CentralMeridianOffsetDegrees,
+                    -180f,
+                    180f
+                );
+                if (EditorGUI.EndChangeCheck()) {
+                    OverlayVisualizationState.CentralMeridianOffsetDegrees = newOffset;
+                    SceneView.RepaintAll();
+                }
+            }
+
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Overlays", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
@@ -65,11 +80,42 @@ namespace Basanos.Editor {
                 Debug.Log($"Antimeridian Overlay: {(antimeridianEnabled ? "Enabled" : "Disabled")}");
             }
 
+            // 45° Meridians Toggle
+            EditorGUI.BeginChangeCheck();
+            bool meridians45Enabled = EditorGUILayout.Toggle("45° Meridians", OverlayVisualizationState.Meridians45Enabled);
+            if (EditorGUI.EndChangeCheck()) {
+                OverlayVisualizationState.Meridians45Enabled = meridians45Enabled;
+                SceneView.RepaintAll();
+                Debug.Log($"45° Meridians Overlay: {(meridians45Enabled ? "Enabled" : "Disabled")}");
+            }
+
+            // 90° Meridians Toggle
+            EditorGUI.BeginChangeCheck();
+            bool meridians90Enabled = EditorGUILayout.Toggle("90° Meridians", OverlayVisualizationState.Meridians90Enabled);
+            if (EditorGUI.EndChangeCheck()) {
+                OverlayVisualizationState.Meridians90Enabled = meridians90Enabled;
+                SceneView.RepaintAll();
+                Debug.Log($"90° Meridians Overlay: {(meridians90Enabled ? "Enabled" : "Disabled")}");
+            }
+
+            // 135° Meridians Toggle
+            EditorGUI.BeginChangeCheck();
+            bool meridians135Enabled = EditorGUILayout.Toggle("135° Meridians", OverlayVisualizationState.Meridians135Enabled);
+            if (EditorGUI.EndChangeCheck()) {
+                OverlayVisualizationState.Meridians135Enabled = meridians135Enabled;
+                SceneView.RepaintAll();
+                Debug.Log($"135° Meridians Overlay: {(meridians135Enabled ? "Enabled" : "Disabled")}");
+            }
+
             EditorGUILayout.Space(10);
 
             // Info Section
             float radius = OverlayVisualizationState.GetRadius(_settings);
-            EditorGUILayout.HelpBox($"Current Radius: {radius:F1} units\nProjection: {OverlayVisualizationState.ProjectionType}", MessageType.Info);
+            string projectionInfo = $"Current Radius: {radius:F1} units\nProjection: {OverlayVisualizationState.ProjectionType}";
+            if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide) {
+                projectionInfo += $"\nCentral Meridian: {OverlayVisualizationState.CentralMeridianOffsetDegrees:F1}°";
+            }
+            EditorGUILayout.HelpBox(projectionInfo, MessageType.Info);
 
             EditorGUILayout.Space(5);
 
@@ -77,6 +123,9 @@ namespace Basanos.Editor {
             if (GUILayout.Button("Enable All Overlays")) {
                 OverlayVisualizationState.EquatorEnabled = true;
                 OverlayVisualizationState.AntimeridianEnabled = true;
+                OverlayVisualizationState.Meridians45Enabled = true;
+                OverlayVisualizationState.Meridians90Enabled = true;
+                OverlayVisualizationState.Meridians135Enabled = true;
                 SceneView.RepaintAll();
                 Debug.Log("All overlays enabled");
             }
@@ -84,6 +133,9 @@ namespace Basanos.Editor {
             if (GUILayout.Button("Disable All Overlays")) {
                 OverlayVisualizationState.EquatorEnabled = false;
                 OverlayVisualizationState.AntimeridianEnabled = false;
+                OverlayVisualizationState.Meridians45Enabled = false;
+                OverlayVisualizationState.Meridians90Enabled = false;
+                OverlayVisualizationState.Meridians135Enabled = false;
                 SceneView.RepaintAll();
                 Debug.Log("All overlays disabled");
             }

@@ -76,6 +76,19 @@ namespace Basanos.Editor {
                 // Show context-aware info for Mollweide mode
                 if (_settings.Mode == PlanetMeshSettings.GridMode.Mollweide) {
                     EditorGUILayout.HelpBox("Mollweide mode creates a 2D flat map. Radius acts as scale factor for the projection.", MessageType.Info);
+                    
+                    // Central Meridian Offset slider
+                    EditorGUI.BeginChangeCheck();
+                    float newOffset = EditorGUILayout.Slider(
+                        new GUIContent("Central Meridian Offset", "Rotates the planet around Y-axis before projection. Regenerate mesh to apply."),
+                        OverlayVisualizationState.CentralMeridianOffsetDegrees,
+                        -180f,
+                        180f
+                    );
+                    if (EditorGUI.EndChangeCheck()) {
+                        OverlayVisualizationState.CentralMeridianOffsetDegrees = newOffset;
+                        SceneView.RepaintAll();
+                    }
                 }
                 
                 EditorGUILayout.PropertyField(_serializedSettings.FindProperty("Radius"));

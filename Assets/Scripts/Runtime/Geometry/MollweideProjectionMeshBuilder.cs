@@ -22,6 +22,9 @@ namespace Basanos.Runtime {
         public static Mesh BuildMollweideProjectionMesh(float scale, int resolution) {
             var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
 
+            // Get central meridian offset from state
+            double centralMeridianOffset = OverlayVisualizationState.CentralMeridianOffsetDegrees;
+
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             var normals = new List<Vector3>();
@@ -34,11 +37,13 @@ namespace Basanos.Runtime {
 
                 // Generate unique color per cell based on cell index
                 Color cellColor = GenerateCellColor(cellIndex);
+                if (cell.Centre is { x: 0, y: 0, z: -1f }) cellColor = Color.red;
+                // if (cellIndex == 425) cellColor = Color.red;
 
                 // if (cellIndex != 31) continue;
 
                 // Use ProjectPolygon which handles both simple and split polygons
-                var projectedPolygons = MollweideProjection.ProjectPolygon(cell.Centre, cell.Boundary);
+                var projectedPolygons = MollweideProjection.ProjectPolygon(cell.Centre, cell.Boundary, centralMeridianOffset);
 
                 // Process each projected polygon (1 for simple cells, 2 for antimeridian-crossing cells)
                 foreach (var projectedBoundary in projectedPolygons) {

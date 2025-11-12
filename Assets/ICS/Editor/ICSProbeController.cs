@@ -102,7 +102,7 @@ namespace Basanos.ICS.Editor {
             _data.ProbedVertex = vertex;
             _data.HasValidProbe = true;
 
-            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.MeshMode, vertex, null);
+            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, vertex, null);
 
             if (jumpToCell) JumpToVertex(vertex);
 
@@ -149,7 +149,7 @@ namespace Basanos.ICS.Editor {
             _data.ProbedTriangle = triangle;
             _data.HasValidProbe = true;
 
-            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.MeshMode, _data.ProbedTriangle.Value.Vertex(), _data.ProbedTriangle.Value.r);
+            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, _data.ProbedTriangle.Value.Vertex(), _data.ProbedTriangle.Value.r);
 
             if (jumpToCell) JumpToTriangle(triangle);
 

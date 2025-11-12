@@ -12,6 +12,7 @@ namespace Basanos.ICS.Editor {
 
         public int Resolution { get; set; }
         public float Radius { get; set; }
+        public double CentralMeridianOffset { get; set; }
         public MeshModeEnum MeshMode { get; set; }
         public ProbeModeEnum ProbeMode { get; set; }
 

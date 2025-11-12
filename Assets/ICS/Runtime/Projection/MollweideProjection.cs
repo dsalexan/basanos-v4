@@ -10,18 +10,49 @@ using UnityEngine;
 namespace Basanos.ICS.Runtime.Projection {
     public static class MollweideProjection {
         /// <summary>
+        /// Rotates a 3D point around the Y-axis by the specified angle.
+        /// </summary>
+        /// <param name="point">Point to rotate.</param>
+        /// <param name="offsetDegrees">Rotation angle in degrees. Positive values rotate eastward.</param>
+        /// <returns>Rotated point.</returns>
+        public static Double3 RotateAroundY(Double3 point, double offsetDegrees) {
+            if (Math.Abs(offsetDegrees) < 1e-9) return point;
+            
+            double angleRad = offsetDegrees * Math.PI / 180.0;
+            double cosAngle = Math.Cos(angleRad);
+            double sinAngle = Math.Sin(angleRad);
+            
+            return new Double3(
+                point.x * cosAngle - point.z * sinAngle,
+                point.y,
+                point.x * sinAngle + point.z * cosAngle
+            );
+        }
+
+        /// <summary>
         /// Projects a 3D sphere point to 2D Mollweide coordinates.
         /// </summary>
-        public static Vector2 Project(Double3 point) => Project(point, null);
+        public static Vector2 Project(Double3 point) => Project(point, null, 0.0);
 
         /// <summary>
         /// Projects a 3D sphere point to 2D Mollweide coordinates with optional longitude override.
         /// </summary>
         /// <param name="point">Point on the sphere to project.</param>
         /// <param name="forceLongitude">Optional longitude in radians [-π, π]. If provided, overrides the calculated longitude for ambiguous points on the antimeridian.</param>
-        public static Vector2 Project(Double3 point, double? forceLongitude) {
+        public static Vector2 Project(Double3 point, double? forceLongitude) => Project(point, forceLongitude, 0.0);
+
+        /// <summary>
+        /// Projects a 3D sphere point to 2D Mollweide coordinates with optional longitude override and central meridian offset.
+        /// </summary>
+        /// <param name="point">Point on the sphere to project.</param>
+        /// <param name="forceLongitude">Optional longitude in radians [-π, π]. If provided, overrides the calculated longitude for ambiguous points on the antimeridian.</param>
+        /// <param name="centralMeridianOffsetDegrees">Central meridian offset in degrees. Rotates the planet around Y-axis before projection.</param>
+        public static Vector2 Project(Double3 point, double? forceLongitude, double centralMeridianOffsetDegrees) {
+            // Apply central meridian offset by rotating around Y-axis
+            Double3 rotated = RotateAroundY(point, centralMeridianOffsetDegrees);
+            
             // Convert to latitude and longitude
-            Double3 normalized = point.normalized;
+            Double3 normalized = rotated.normalized;
             double lat = Math.Asin(normalized.y); // latitude in radians [-π/2, π/2]
             double lon = forceLongitude ?? Math.Atan2(normalized.x, -normalized.z); // longitude in radians [-π, π]
 
@@ -62,7 +93,13 @@ namespace Basanos.ICS.Runtime.Projection {
         /// Interpolates between two 3D sphere points to find the point that projects to a target x-coordinate.
         /// Uses spherical linear interpolation (slerp) and binary search to find the intersection.
         /// </summary>
-        public static Vector2 InterpolateAndProject(Double3 point1, Double3 point2, float targetX) {
+        public static Vector2 InterpolateAndProject(Double3 point1, Double3 point2, float targetX) => InterpolateAndProject(point1, point2, targetX, 0.0);
+
+        /// <summary>
+        /// Interpolates between two 3D sphere points to find the point that projects to a target x-coordinate with central meridian offset.
+        /// Uses spherical linear interpolation (slerp) and binary search to find the intersection.
+        /// </summary>
+        public static Vector2 InterpolateAndProject(Double3 point1, Double3 point2, float targetX, double centralMeridianOffsetDegrees) {
             const int maxIterations = 20;
             const double tolerance = 0.001;
             
@@ -73,7 +110,7 @@ namespace Basanos.ICS.Runtime.Projection {
             for (int i = 0; i < maxIterations; i++) {
                 // Spherical linear interpolation
                 Double3 interpolated = Double3.Slerp(point1, point2, t);
-                Vector2 projected = Project(interpolated);
+                Vector2 projected = Project(interpolated, null, centralMeridianOffsetDegrees);
                 
                 double error = projected.x - targetX;
                 if (Math.Abs(error) < tolerance) return projected;
@@ -87,7 +124,7 @@ namespace Basanos.ICS.Runtime.Projection {
             
             // Return best approximation
             Double3 finalInterpolated = Double3.Slerp(point1, point2, t);
-            return Project(finalInterpolated);
+            return Project(finalInterpolated, null, centralMeridianOffsetDegrees);
         }
 
         /// <summary>
@@ -95,15 +132,25 @@ namespace Basanos.ICS.Runtime.Projection {
         /// </summary>
         /// <param name="boundary"></param>
         /// <returns></returns>
-        public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary) {
-            double quadrant = boundary.ConvertAll(position => position.x < 0 ? -1 : 1).Average() >= 0 ? Math.PI : -Math.PI;
+        public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary) => ProjectSimplePolygon(boundary, 0.0);
+
+        /// <summary>
+        /// Project an entire polygon to mollweide with central meridian offset
+        /// </summary>
+        /// <param name="boundary"></param>
+        /// <param name="centralMeridianOffsetDegrees">Central meridian offset in degrees.</param>
+        /// <returns></returns>
+        public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary, double centralMeridianOffsetDegrees) {
+            // Apply rotation to all boundary points before determining quadrant
+            List<Double3> rotatedBoundary = boundary.ConvertAll(point => RotateAroundY(point, centralMeridianOffsetDegrees));
+            double quadrant = rotatedBoundary.ConvertAll(position => position.x < 0 ? -1 : 1).Average() >= 0 ? Math.PI : -Math.PI;
 
             List<Vector2> projected = new List<Vector2>();
-            for (int i = 0; i < boundary.Count; i++) {
-                var A = boundary[i];
+            for (int i = 0; i < rotatedBoundary.Count; i++) {
+                var A = rotatedBoundary[i];
 
                 bool isOnSeam = Sphere.Sphere.IsOnAntimeridian(A, 1e-9);
-                Vector2 projectedA = isOnSeam ? Project(A, quadrant) : Project(A);
+                Vector2 projectedA = isOnSeam ? Project(boundary[i], quadrant, centralMeridianOffsetDegrees) : Project(boundary[i], null, centralMeridianOffsetDegrees);
                 projected.Add(projectedA);
             }
 
@@ -113,13 +160,22 @@ namespace Basanos.ICS.Runtime.Projection {
         /// <summary>
         /// Project 3d orthographic shape to split polygons in mollweide
         /// </summary>
-        public static List<List<Vector2>> ProjectSplitPolygons(Double3 centre, List<Double3> boundary, (int index, byte type)[] crossingData) {
-            var (left, right, seams) = MollweideProjection.AntimeridianCrossing.SplitPolygonAtAntimeridian(boundary, crossingData);
+        public static List<List<Vector2>> ProjectSplitPolygons(Double3 centre, List<Double3> boundary, (int index, byte type)[] crossingData) => ProjectSplitPolygons(centre, boundary, crossingData, 0.0);
+
+        /// <summary>
+        /// Project 3d orthographic shape to split polygons in mollweide with central meridian offset
+        /// </summary>
+        public static List<List<Vector2>> ProjectSplitPolygons(Double3 centre, List<Double3> boundary, (int index, byte type)[] crossingData, double centralMeridianOffsetDegrees) {
+            // Apply rotation before splitting
+            List<Double3> rotatedBoundary = boundary.ConvertAll(point => RotateAroundY(point, centralMeridianOffsetDegrees));
+            Double3 rotatedCentre = RotateAroundY(centre, centralMeridianOffsetDegrees);
             
-            Double3 GetPosition(int index) => index == 0 ? centre : index < 0 ? seams[(index * -1) - 1] : boundary[index - 1];
+            var (left, right, seams) = MollweideProjection.AntimeridianCrossing.SplitPolygonAtAntimeridian(rotatedBoundary, crossingData);
+            
+            Double3 GetPosition(int index) => index == 0 ? rotatedCentre : index < 0 ? seams[(index * -1) - 1] : rotatedBoundary[index - 1];
             Vector2 ProjectToQuadrant(Double3 A, double quadrant) {
                 bool isOnSeam = Sphere.Sphere.IsOnAntimeridian(A, 1e-9);
-                return isOnSeam ? MollweideProjection.Project(A, quadrant) : MollweideProjection.Project(A);
+                return isOnSeam ? MollweideProjection.Project(A, quadrant, 0.0) : MollweideProjection.Project(A, null, 0.0);
             }
             
             var projected = new List<List<Vector2>> { new List<Vector2>(), new List<Vector2>() };
@@ -143,12 +199,19 @@ namespace Basanos.ICS.Runtime.Projection {
         /// <summary>
         /// Project polygon to mollweide.
         /// </summary>
-        public static List<List<Vector2>> ProjectPolygon(Double3 centre, List<Double3> boundary) {
-            bool crossesAntimeridian = MollweideProjection.AntimeridianCrossing.CrossesAntimeridian(boundary, out var crossingData);
+        public static List<List<Vector2>> ProjectPolygon(Double3 centre, List<Double3> boundary) => ProjectPolygon(centre, boundary, 0.0);
+
+        /// <summary>
+        /// Project polygon to mollweide with central meridian offset.
+        /// </summary>
+        public static List<List<Vector2>> ProjectPolygon(Double3 centre, List<Double3> boundary, double centralMeridianOffsetDegrees) {
+            // Apply rotation before checking for antimeridian crossing
+            List<Double3> rotatedBoundary = boundary.ConvertAll(point => RotateAroundY(point, centralMeridianOffsetDegrees));
+            bool crossesAntimeridian = MollweideProjection.AntimeridianCrossing.CrossesAntimeridian(rotatedBoundary, out var crossingData);
 
             List<List<Vector2>> polygons = new List<List<Vector2>>();
-            if (!crossesAntimeridian) polygons.Add(ProjectSimplePolygon(boundary));
-            else polygons.AddRange(ProjectSplitPolygons(centre, boundary, crossingData));
+            if (!crossesAntimeridian) polygons.Add(ProjectSimplePolygon(boundary, centralMeridianOffsetDegrees));
+            else polygons.AddRange(ProjectSplitPolygons(centre, boundary, crossingData, centralMeridianOffsetDegrees));
 
             return polygons;
         }

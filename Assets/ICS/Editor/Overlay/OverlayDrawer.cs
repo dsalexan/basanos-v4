@@ -12,6 +12,7 @@ namespace Basanos.ICS.Editor.Overlay {
         private static bool enabled = false;
         public static int Resolution = 3;
         public static float Radius = 1000f;
+        public static double CentralMeridianOffset = 0d;
 
         public static ICSProbeData.MeshModeEnum MeshMode = ICSProbeData.MeshModeEnum.Triangular;
         public static Vertex? ProbedVertex;
@@ -43,9 +44,10 @@ namespace Basanos.ICS.Editor.Overlay {
         /// <summary>
         /// Sets the vertex (dual cell) to probe and display.
         /// </summary>
-        public static void SetProbe(int resolution, float radius, ICSProbeData.MeshModeEnum mode, Vertex vertex, byte? orientation = null) {
+        public static void SetProbe(int resolution, float radius, double centralMeridianOffset, ICSProbeData.MeshModeEnum mode, Vertex vertex, byte? orientation = null) {
             Resolution = resolution;
             Radius = radius;
+            CentralMeridianOffset = centralMeridianOffset;
             MeshMode = mode;
             ProbedVertex = vertex;
             ProbedOrientation = orientation;
@@ -87,10 +89,10 @@ namespace Basanos.ICS.Editor.Overlay {
                     DrawerHelper.DrawVertex(Radius, probedVertex);
                     DrawerHelper.DrawHexagon(Radius, probedVertex, true);
                     
-                    DrawerHelper.DrawHexagonMollweide(Radius, probedVertex);
+                    DrawerHelper.DrawHexagonMollweide(Radius, CentralMeridianOffset, probedVertex);
                 } else if (MeshMode == ICSProbeData.MeshModeEnum.Mollweide) {
                     DrawerHelper.DrawHexagon(Radius, probedVertex, true);
-                    DrawerHelper.DrawHexagonMollweide(Radius, probedVertex);
+                    DrawerHelper.DrawHexagonMollweide(Radius, CentralMeridianOffset, probedVertex);
                 }
             } catch (System.Exception e) {
                 Debug.LogWarning($"[Overlay] {e.Message}");

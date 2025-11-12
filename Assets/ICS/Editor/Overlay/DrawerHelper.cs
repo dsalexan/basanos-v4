@@ -319,9 +319,12 @@ namespace Basanos.ICS.Editor.Overlay {
         // MOLLWEIDE
         // ============================================================================================================
 
-        public static void DrawHexagonMollweide(float radius, Vertex anchor) {
+        public static void DrawHexagonMollweide(float radius, double centralMeridianOffset, Vertex anchor) {
+            // Get central meridian offset from state
+            
             var centre = SubdividedIcosahedron.GetCartesianSafe(anchor);
-            var boundary = DualSubdividedIcosahedron.GetBoundary(anchor);
+            var originalBoundary = DualSubdividedIcosahedron.GetBoundary(anchor);
+            var boundary = originalBoundary.ConvertAll(position => MollweideProjection.RotateAroundY(position, centralMeridianOffset));
             
             bool crossesAntimeridian = MollweideProjection.AntimeridianCrossing.CrossesAntimeridian(boundary, out var crossingData);
 
