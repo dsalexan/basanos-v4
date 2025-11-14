@@ -14,9 +14,12 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
         /// </summary>
         public readonly Cell[] Cells;
 
+        public readonly int[][] Neighbourhood;
+
         public DualSubdividedIcosahedronResolution(MeshResolution primal) {
             Primal = primal;
             Cells = new Cell[primal.Vertices.Length];
+            Neighbourhood = new int[primal.Vertices.Length][];
         }
 
         /// <summary>
@@ -32,5 +35,7 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
             if (vertexIndex == -1) return null;
             return Cells[vertexIndex];
         }
+        
+        public Cell GetCellByVertex(Vertex vertex) => GetCellByCoordinates(vertex.Face, vertex.i, vertex.j);
     }
 }

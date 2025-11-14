@@ -98,6 +98,29 @@ namespace Basanos.ICS.Editor.UI {
         }
 
         /// <summary>
+        /// Draws growth parameter sliders.
+        /// </summary>
+        public static (double randomness, int radius) DrawGrowthSettings(double randomness, int radius) {
+            EditorGUILayout.Space(5);
+            EditorGUILayout.LabelField("Probed Growth", EditorStyles.boldLabel);
+            double newRandomness = EditorGUILayout.Slider("Randomness", (float)randomness, 0f, 1f);
+            int newRadius = EditorGUILayout.IntSlider("Radius", radius, 0, 100);
+            return (newRandomness, newRadius);
+        }
+
+        /// <summary>
+        /// Draws brush settings.
+        /// </summary>
+        public static (bool showBrush, int brushRadius) DrawBrushSettings(bool showBrush, int brushRadius) {
+            EditorGUILayout.Space(5);
+            EditorGUILayout.LabelField("Brush Preview", EditorStyles.boldLabel);
+            bool newShowBrush = EditorGUILayout.Toggle("Show Brush", showBrush);
+            int newBrushRadius = EditorGUILayout.IntSlider("Brush Radius", brushRadius, 1, 50);
+            EditorGUILayout.HelpBox("Hover over the mesh to preview the brush area", MessageType.Info);
+            return (newShowBrush, newBrushRadius);
+        }
+
+        /// <summary>
         /// Draws error messages.
         /// </summary>
         public static void DrawErrorMessage(string errorMessage) {

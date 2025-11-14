@@ -81,8 +81,12 @@ namespace Basanos.ICS.Editor.Overlay {
         // ============================================================================================================
 
         public struct VertexOptions {
+            public bool? ShowText;
+            public bool? ShowVertex;
             public Style? Style;
+            public float? Size;
             [CanBeNull] public string Text;
+            [CanBeNull] public string AppendText;
             [CanBeNull] public Func<Vector3, Vector3> Transform;
         }
         
@@ -106,20 +110,28 @@ namespace Basanos.ICS.Editor.Overlay {
         /// Draw vertex (both point marker and info label)
         /// </summary>
         public static void DrawVertex(float radius, Vertex vertex, VertexOptions? options = null) {
+            bool showText = options?.ShowText ?? true;
+            bool showVertex = options?.ShowVertex ?? false;
+            float size = options?.Size ?? 1f;
+            
             var mesh = SubdividedIcosahedronBuilder.GetOrBuild(vertex.Resolution);
             var vertexIndex = mesh.GetVertexIndex(vertex.Face, vertex.i, vertex.j);
             
             Vector3 position = (SubdividedIcosahedron.GetCartesianSafe(vertex) * radius).ToVector3();
             
             Handles.color = options?.Style?.Color ?? Color.black;
-            Handles.DrawSolidDisc(position, (position - Vector3.zero).normalized, radius * 0.01f);
-            
-            DrawLabel(position, $"V{vertexIndex}\nR{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})", new () {
-                Color = options?.Style?.Color ?? Color.black,
-                Size = options?.Style?.Size ?? 9,
-                FontStyle = options?.Style?.FontStyle ?? FontStyle.Normal,
-                Alignment = options?.Style?.Alignment ?? TextAnchor.MiddleCenter,
-            });
+            if (showVertex) Handles.DrawSolidDisc(position, (position - Vector3.zero).normalized, radius * 0.01f * size);
+
+            if (showText) {
+                string baseText = options?.Text ?? $"V{vertexIndex}\nR{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})";
+                string text = $"{baseText}{options?.AppendText ?? ""}";
+                DrawLabel(position, text, new() {
+                    Color = options?.Style?.Color ?? Color.black,
+                    Size = options?.Style?.Size ?? 9,
+                    FontStyle = options?.Style?.FontStyle ?? FontStyle.Normal,
+                    Alignment = options?.Style?.Alignment ?? TextAnchor.MiddleCenter,
+                });
+            }
         }
 
         /// <summary>
@@ -228,7 +240,15 @@ namespace Basanos.ICS.Editor.Overlay {
         // HEXAGONS
         // ============================================================================================================
 
-        public static void DrawHexagon(float radius, Vertex anchor, bool showVertices = false) {
+        public struct HexagonOptions {
+            public bool? ShowVertices;
+            public Color? Color;
+        }
+        
+        public static void DrawHexagon(float radius, Vertex anchor, HexagonOptions? options = null) {
+            bool showVertices = options?.ShowVertices ?? false;
+            Color? color = options?.Color ?? null; 
+            
             var anchorPosition = SubdividedIcosahedron.GetCartesianSafe(anchor);
             
             var neighbourhood = SubdividedIcosahedron.GetNeighbourhood(anchor);
@@ -243,9 +263,9 @@ namespace Basanos.ICS.Editor.Overlay {
             for (int i = 0; i < boundary.Count; i++) {
                 var nextI = (i + 1) % boundary.Count;
                 
-                Handles.color = COLORS[i];
+                Handles.color = color ?? COLORS[i];
                 
-                if (showVertices) Handles.DrawSolidDisc(boundary[i].ToVector3() * radius, Vector3.back, radius * 0.03f);
+                if (showVertices) Handles.DrawSolidDisc(boundary[i].ToVector3() * radius, Vector3.back, radius * 0.01f);
                 Handles.DrawLine(boundary[i].ToVector3() * radius, boundary[nextI].ToVector3() * radius);
             }
         }
@@ -373,6 +393,13 @@ namespace Basanos.ICS.Editor.Overlay {
                     Handles.DrawLine(projectedA * radius, projectedB * radius);
                 }
             }
+            
+            var mesh = SubdividedIcosahedronBuilder.GetOrBuild(anchor.Resolution);
+            var vertexIndex = mesh.GetVertexIndex(anchor.Face, anchor.i, anchor.j);
+            
+            Vector3 position = (SubdividedIcosahedron.GetCartesianSafe(anchor) * radius).ToVector3();
+            
+            DrawLabel(position, $"V{vertexIndex}\nR{anchor.Resolution}:F{anchor.Face}\n({anchor.i},{anchor.j},{anchor.k})", new () { });
         }
     }
 }

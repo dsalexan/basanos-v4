@@ -11,10 +11,12 @@ namespace Basanos.Runtime.Features {
         private static FeaturesManager _instance;
 
         [SerializeField]
+        private float Radius = 100f;
+        
+        [SerializeField]
         private List<Feature> _features = new();
 
         private Dictionary<string, GameObject> _activeFeatureObjects = new();
-        private float _sphereRadius = 1000f;
 
         /// <summary>
         /// Gets the singleton instance of FeaturesManager.
@@ -37,17 +39,6 @@ namespace Basanos.Runtime.Features {
         /// </summary>
         public IReadOnlyList<Feature> Features => _features;
 
-        /// <summary>
-        /// Gets or sets the sphere radius for feature visualization.
-        /// </summary>
-        public float SphereRadius {
-            get => _sphereRadius;
-            set {
-                _sphereRadius = value;
-                RefreshAllFeatures();
-            }
-        }
-
         void Awake() {
             if (_instance != null && _instance != this) {
                 Destroy(gameObject);
@@ -57,7 +48,35 @@ namespace Basanos.Runtime.Features {
 
             // Load sphere radius from PlanetSettings if available
             var planetSettings = PlanetSettings.GetInstance();
-            if (planetSettings != null) _sphereRadius = planetSettings.Radius;
+            if (planetSettings != null) Radius = planetSettings.Radius;
+
+            // Rebuild dictionary from existing child GameObjects (after Unity reload)
+            RebuildActiveFeatureObjectsDict();
+        }
+
+        /// <summary>
+        /// Rebuilds the _activeFeatureObjects dictionary from child GameObjects.
+        /// This is necessary after Unity reload since the dictionary is not serialized.
+        /// Also cleans up any orphaned GameObjects that don't have a corresponding Feature.
+        /// </summary>
+        void RebuildActiveFeatureObjectsDict() {
+            _activeFeatureObjects.Clear();
+            
+            var featureObjects = GetComponentsInChildren<FeatureObject>();
+            var validFeatureIDs = new HashSet<string>(_features.Select(f => f.ID));
+            
+            foreach (var featureObject in featureObjects) {
+                if (string.IsNullOrEmpty(featureObject.FeatureID)) {
+                    // Orphaned GameObject with no feature ID, destroy it
+                    DestroyImmediate(featureObject.gameObject);
+                } else if (!validFeatureIDs.Contains(featureObject.FeatureID)) {
+                    // GameObject exists but feature was deleted, clean up
+                    DestroyImmediate(featureObject.gameObject);
+                } else {
+                    // Valid feature, add to dictionary
+                    _activeFeatureObjects[featureObject.FeatureID] = featureObject.gameObject;
+                }
+            }
         }
 
         void OnEnable() {
@@ -110,21 +129,35 @@ namespace Basanos.Runtime.Features {
         /// </summary>
         void CreateFeatureObject(Feature feature) {
             var go = new GameObject();
-            go.transform.SetParent(transform);
+            go.transform.SetParent(transform, worldPositionStays: false);
+            go.transform.localScale = Vector3.one;
             
             var featureObject = go.AddComponent<FeatureObject>();
-            featureObject.Initialize(feature, _sphereRadius);
+            featureObject.Initialize(feature, Radius);
             
             _activeFeatureObjects[feature.ID] = go;
         }
 
         /// <summary>
         /// Destroys the GameObject for the given feature ID.
+        /// Searches through child objects if not found in dictionary.
         /// </summary>
         void DestroyFeatureObject(string featureID) {
-            if (_activeFeatureObjects.TryGetValue(featureID, out var go)) {
+            GameObject go = null;
+            
+            // Try to get from dictionary first
+            if (_activeFeatureObjects.TryGetValue(featureID, out go)) {
                 _activeFeatureObjects.Remove(featureID);
-                Destroy(go);
+                if (go != null) DestroyImmediate(go);
+            } else {
+                // Dictionary might be out of sync, search through children
+                var featureObjects = GetComponentsInChildren<FeatureObject>();
+                foreach (var featureObject in featureObjects) {
+                    if (featureObject.FeatureID == featureID) {
+                        DestroyImmediate(featureObject.gameObject);
+                        break;
+                    }
+                }
             }
         }
 
@@ -190,18 +223,26 @@ namespace Basanos.Runtime.Features {
                 var featureObject = kvp.Value.GetComponent<FeatureObject>();
                 if (featureObject != null) {
                     var feature = _features.FirstOrDefault(f => f.ID == kvp.Key);
-                    if (feature != null) featureObject.Initialize(feature, _sphereRadius);
+                    if (feature != null) featureObject.Initialize(feature, Radius);
                 }
             }
         }
 
         /// <summary>
         /// Updates the visualization of a specific feature.
+        /// Creates the GameObject if it doesn't exist yet.
         /// </summary>
         public void UpdateFeatureVisualization(string featureID) {
+            var feature = _features.FirstOrDefault(f => f.ID == featureID);
+            if (feature == null) return;
+
             if (_activeFeatureObjects.TryGetValue(featureID, out var go)) {
+                // Object already exists, just update it
                 var featureObject = go.GetComponent<FeatureObject>();
-                if (featureObject != null) featureObject.UpdateVisualization();
+                if (featureObject != null) featureObject.UpdateVisualization(Radius);
+            } else {
+                // Feature doesn't have a GameObject yet, create it
+                CreateFeatureObject(feature);
             }
         }
     }

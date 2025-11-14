@@ -1,5 +1,6 @@
 using Basanos.ICS.Editor.Overlay;
 using Basanos.ICS.Runtime.Base;
+using Basanos.ICS.Runtime.Sphere;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using UnityEngine;
 
@@ -33,16 +34,49 @@ namespace Basanos.ICS.Editor {
 
         /// <summary>
         /// Sets the probe from a world position on the sphere.
-        /// Converts the position to lat/lon and updates the probe.
+        /// Converts the position to all coordinate representations.
+        /// Maintains the current probe mode.
         /// </summary>
         public bool SetProbeFromWorldPosition(Double3 worldPos, bool jumpToCell = false) {
             ICSCoordinateConverter.WorldPositionToLatLon(worldPos, _data.Radius, out double lat, out double lon);
             
-            _data.ProbeMode = ICSProbeData.ProbeModeEnum.LatLon;
-            _data.ProbeLat = lat;
-            _data.ProbeLon = lon;
-            
-            return UpdateProbe(jumpToCell);
+            // Convert lat/lon to vertex
+            if (!ICSCoordinateConverter.TryLatLonToVertex(lat, lon, _data.Resolution, out Vertex vertex, out string error)) {
+                SetError(error);
+                return false;
+            }
+
+            // Update probe data
+            if (_data.MeshMode == ICSProbeData.MeshModeEnum.Triangular) {
+                // For triangular mode, convert to triangle
+                Double3 direction = Sphere.GeographicToDirection(lat, lon);
+                Triangle triangle = SubdividedIcosahedron.DirectionToTriangle(direction, _data.Resolution);
+                _data.ProbedTriangle = triangle;
+                _data.HasValidProbe = true;
+                
+                SyncAllCoordinatesFromTriangle(triangle);
+                OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, triangle.Vertex(), triangle.r, growth: (_data.GrowthRadius, _data.GrowthRandomness));
+                
+                if (jumpToCell) JumpToTriangle(triangle);
+                
+                Vector3 centroid = SubdividedIcosahedron.GetCentroid(triangle, _data.Radius).ToVector3();
+                // Debug.Log($"ICS: Set primal probe from world position R{triangle.Resolution}:F{triangle.Face} ({triangle.i}, {triangle.j}){triangle.r} at ({centroid.x:F2}, {centroid.y:F2}, {centroid.z:F2})");
+            } else {
+                // For hexagonal/Mollweide modes, use vertex
+                _data.ProbedVertex = vertex;
+                _data.HasValidProbe = true;
+                
+                SyncAllCoordinatesFromVertex(vertex);
+                OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, vertex, null, growth: (_data.GrowthRadius, _data.GrowthRandomness));
+                
+                if (jumpToCell) JumpToVertex(vertex);
+                
+                Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * _data.Radius).ToVector3();
+                // Debug.Log($"ICS: Set dual probe from world position R{vertex.Resolution}:F{vertex.Face} ({vertex.i}, {vertex.j}) at ({center.x:F2}, {center.y:F2}, {center.z:F2})");
+            }
+
+            ClearError();
+            return true;
         }
 
         /// <summary>
@@ -102,12 +136,15 @@ namespace Basanos.ICS.Editor {
             _data.ProbedVertex = vertex;
             _data.HasValidProbe = true;
 
-            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, vertex, null);
+            // Sync all coordinate representations
+            SyncAllCoordinatesFromVertex(vertex);
+
+            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, vertex, null, growth: (_data.GrowthRadius, _data.GrowthRandomness));
 
             if (jumpToCell) JumpToVertex(vertex);
 
             Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * _data.Radius).ToVector3();
-            Debug.Log($"ICS: Set dual probe R{vertex.Resolution}:F{vertex.Face} ({vertex.i}, {vertex.j}) at ({center.x:F2}, {center.y:F2}, {center.z:F2})");
+            // Debug.Log($"ICS: Set dual probe R{vertex.Resolution}:F{vertex.Face} ({vertex.i}, {vertex.j}) at ({center.x:F2}, {center.y:F2}, {center.z:F2})");
 
             return true;
         }
@@ -149,7 +186,10 @@ namespace Basanos.ICS.Editor {
             _data.ProbedTriangle = triangle;
             _data.HasValidProbe = true;
 
-            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, _data.ProbedTriangle.Value.Vertex(), _data.ProbedTriangle.Value.r);
+            // Sync all coordinate representations
+            SyncAllCoordinatesFromTriangle(triangle);
+
+            OverlayDrawer.SetProbe(_data.Resolution, _data.Radius, _data.CentralMeridianOffset, _data.MeshMode, _data.ProbedTriangle.Value.Vertex(), _data.ProbedTriangle.Value.r, growth: (_data.GrowthRadius, _data.GrowthRandomness));
 
             if (jumpToCell) JumpToTriangle(triangle);
 
@@ -181,6 +221,46 @@ namespace Basanos.ICS.Editor {
             UnityEditor.SceneView.lastActiveSceneView.pivot = centroid;
             UnityEditor.SceneView.lastActiveSceneView.size = _data.Radius * 0.1f;
             UnityEditor.SceneView.lastActiveSceneView.Repaint();
+        }
+
+        /// <summary>
+        /// Syncs all coordinate representations from a vertex.
+        /// Updates LatLon, PackedIndex, and Address fields in the probe data.
+        /// </summary>
+        private void SyncAllCoordinatesFromVertex(Vertex vertex) {
+            // Update LatLon
+            ICSCoordinateConverter.VertexToLatLon(vertex, out double lat, out double lon);
+            _data.ProbeLat = lat;
+            _data.ProbeLon = lon;
+
+            // Update PackedIndex
+            _data.PackedIndexInput = ICSCoordinateConverter.VertexToPackedIndex(vertex);
+
+            // Update Address
+            _data.AddressFace = vertex.Face;
+            _data.AddressI = vertex.i;
+            _data.AddressJ = vertex.j;
+            _data.AddressSubIndex = 0; // Vertices don't have sub-indices
+        }
+
+        /// <summary>
+        /// Syncs all coordinate representations from a triangle.
+        /// Updates LatLon, PackedIndex, and Address fields in the probe data.
+        /// </summary>
+        private void SyncAllCoordinatesFromTriangle(Triangle triangle) {
+            // Update LatLon
+            ICSCoordinateConverter.TriangleToLatLon(triangle, out double lat, out double lon);
+            _data.ProbeLat = lat;
+            _data.ProbeLon = lon;
+
+            // Update PackedIndex
+            _data.PackedIndexInput = ICSCoordinateConverter.TriangleToPackedIndex(triangle);
+
+            // Update Address
+            _data.AddressFace = triangle.Face;
+            _data.AddressI = triangle.i;
+            _data.AddressJ = triangle.j;
+            _data.AddressSubIndex = triangle.r;
         }
 
         /// <summary>

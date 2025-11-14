@@ -107,5 +107,23 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
 
             return new Vertex(f, new int2(iRaw, jRaw), N);
         }
+
+        /// <summary>
+        /// Returns vertex for 0N 0E (point at the intersection of the equator and prime meridian)
+        /// </summary>
+        public static Vertex NullIsland(int resolution) => resolution == 0 ? new Vertex(resolution, 12, new int2(0, 1)) : new Vertex(resolution, 12, new int2(0, (int)(Math.Pow(2, resolution - 1))));
+        
+        public static Vertex Pole(int resolution, bool north) {
+            if (resolution == 0) {
+                if (!north) return new Vertex(resolution, 19, new int2(1, 0));
+                return new Vertex(resolution, 16, new int2(0, 0));
+            }
+            
+            int value = (int)Math.Pow(2, resolution - 1);
+            return new Vertex(resolution, north ? 6 : 19, new int2(value, value));
+        }
+        
+        public static Vertex NorthPole(int resolution) => Pole(resolution, true);
+        public static Vertex SouthPole(int resolution) => Pole(resolution, false);
     }
 }

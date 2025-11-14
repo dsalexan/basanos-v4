@@ -6,8 +6,11 @@ This folder contains the geological features system for planet surface visualiza
 
 ### Data Classes (`Data/`)
 - **FeatureType.cs**: Enum defining feature types (Craton, ContinentalCrust, OceanicCrust)
-- **SpherePolygon.cs**: Polygon structure with vertices on sphere surface
-- **Feature.cs**: Feature data with ID, type, polygon, timestamps, and color
+- **Feature.cs**: Feature data with ID, type, BasePolygon (List<Double3>), timestamps, and color
+- **SpherePolygon.cs**: (Deprecated) Legacy polygon structure with cartesian vertices
+
+### Topology (`Topology/`)
+- **BarycentricPolygon.cs**: Computational helper for topology-aware operations on hexagonal mesh
 
 ### Runtime Components
 - **Timeline.cs**: Singleton managing global geological time (in Ma)
@@ -46,7 +49,18 @@ Access via **Tools → Features → Feature Tools**:
 
 ## Technical Notes
 
-- Polygons are stored as normalized Double3 vertices (direction vectors)
+### Architecture
+- **Storage**: Features store `BasePolygon` as `List<Double3>` (normalized cartesian vectors)
+- **Operations**: BasePolygon → BarycentricPolygon → operate on cells → ToCartesian() → update BasePolygon
+- **Rendering**: BasePolygon → BarycentricPolygon → GetMeshVertices() → mesh generation
+
+### BarycentricPolygon Helper
+- Computational helper that stores both cell indices and boundary vertices
+- Created from cartesian points via `FromCartesian(points, resolution)`
+- Enables topology-aware operations like `Grow(cellRadius, randomness)`
+- Converts back to cartesian via `ToCartesian()` or `GetMeshVertices(radius)`
+
+### Other Details
 - Mesh generation uses simple fan triangulation
 - Materials use URP/Lit shader
 - Assembly: Basanos.Runtime (runtime), Basanos.Editor (editor tools)

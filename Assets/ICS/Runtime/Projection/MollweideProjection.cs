@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.ICS.Runtime.Base;
+using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using Unity.Mathematics;
 using UnityEditor;
@@ -27,6 +28,67 @@ namespace Basanos.ICS.Runtime.Projection {
                 point.y,
                 point.x * sinAngle + point.z * cosAngle
             );
+        }
+
+        /// <summary>
+        /// Inverse Mollweide projection: converts from plane position to vertex on the icosphere.
+        /// </summary>
+        /// <param name="dualMesh">The dual mesh resolution to search for the vertex.</param>
+        /// <param name="planePosition">Position in 3D plane space (x, y, z where z is typically 0).</param>
+        /// <param name="radius">The radius used for the projection scale.</param>
+        /// <returns>The nearest vertex on the icosphere, or default if not found.</returns>
+        public static Vertex? FromPlanePosition(DualSubdividedIcosahedronResolution dualMesh, Double3 planePosition, float radius) {
+            // Convert from world space to normalized Mollweide coordinates
+            double x = planePosition.x / radius;
+            double y = planePosition.y / radius;
+
+            // Inverse Mollweide projection
+            // From y = sqrt(2) * sin(theta), solve for theta
+            double sinTheta = y / Math.Sqrt(2.0);
+
+            // Clamp to valid range [-1, 1] for arcsin
+            sinTheta = Math.Max(-1.0, Math.Min(1.0, sinTheta));
+            double theta = Math.Asin(sinTheta);
+
+            // From: 2θ + sin(2θ) = π·sin(lat)
+            // Solve for latitude
+            double target = 2.0 * theta + Math.Sin(2.0 * theta);
+            double sinLat = target / Math.PI;
+
+            // Clamp to valid range [-1, 1] for arcsin
+            sinLat = Math.Max(-1.0, Math.Min(1.0, sinLat));
+            double lat = Math.Asin(sinLat); // latitude in radians
+
+            // From: x = (2*sqrt(2)/π) * lon * cos(theta)
+            // Solve for longitude
+            double cosTheta = Math.Cos(theta);
+            double lon;
+
+            if (Math.Abs(cosTheta) < 1e-9) {
+                // At poles, longitude is undefined; default to 0
+                lon = 0.0;
+            } else {
+                lon = (x * Math.PI) / (2.0 * Math.Sqrt(2.0) * cosTheta);
+                // Clamp longitude to valid range [-π, π]
+                lon = Math.Max(-Math.PI, Math.Min(Math.PI, lon));
+            }
+
+            // Convert geographic coordinates (lat/lon in radians) to 3D direction
+            Double3 direction = Sphere.Sphere.GeographicToDirection(lat * Double3.Rad2Deg, lon * Double3.Rad2Deg);
+
+            // Get the face and barycentric coordinates
+            Face face = Icosahedron.PickFace(direction);
+            var barycentric = face.ToBarycentric(direction);
+
+            // Convert to grid coordinates and quantize to nearest vertex
+            int frequency = 1 << dualMesh.Resolution;
+            double uf = barycentric.x * frequency;
+            double vf = barycentric.y * frequency;
+
+            int i = (int)Math.Round(uf);
+            int j = (int)Math.Round(vf);
+
+            return new Vertex(dualMesh.Resolution, face.ID, new int2(i, j));
         }
 
         /// <summary>

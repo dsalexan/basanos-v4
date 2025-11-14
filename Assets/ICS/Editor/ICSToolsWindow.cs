@@ -2,9 +2,11 @@ using System;
 using Basanos.ICS.Editor.Overlay;
 using Basanos.ICS.Editor.UI;
 using Basanos.ICS.Runtime.Base;
+using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 using Basanos.ICS.Runtime.Projection;
 using Basanos.ICS.Runtime.Shared;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using Basanos.Runtime;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -27,14 +29,15 @@ namespace Basanos.ICS.Editor {
         }
 
         private void OnEnable() {
-            LoadPreferences();
+            _probeData = new ICSProbeData();
+            _probeController = new ICSProbeController(_probeData);
+            SyncResolutionWithPlanetSettings();
             OverlayDrawer.SetEnabled(ICSEditorPreferences.EnableOverlay);
             OverlayDrawer.OnSphereClicked += HandleSphereClick;
             OverlayDrawer.OnPlaneClicked += HandlePlaneClick;
         }
 
         private void OnDisable() {
-            SavePreferences();
             OverlayDrawer.SetEnabled(false);
             OverlayDrawer.OnSphereClicked -= HandleSphereClick;
             OverlayDrawer.OnPlaneClicked -= HandlePlaneClick;
@@ -66,8 +69,12 @@ namespace Basanos.ICS.Editor {
         /// </summary>
         private void DrawGridSettings() {
             var (resolution, radius) = ICSToolsWindowUI.DrawGridSettings(_probeData.Resolution, _probeData.Radius);
+            bool resolutionChanged = resolution != _probeData.Resolution;
             _probeData.Resolution = resolution;
             _probeData.Radius = radius;
+            
+            // Sync resolution changes back to PlanetMeshSettings
+            if (resolutionChanged) SyncResolutionToPlanetSettings(resolution);
         }
 
         /// <summary>
@@ -88,6 +95,8 @@ namespace Basanos.ICS.Editor {
             _probeData.MeshMode = ICSToolsWindowUI.DrawCellProbeHeader(_probeData.MeshMode);
             _probeData.ProbeMode = ICSToolsWindowUI.DrawProbeModeSelector(_probeData.ProbeMode);
             DrawProbeModeInputs();
+            DrawGrowthSettings();
+            DrawBrushSettings();
             DrawProbeButtons();
         }
 
@@ -119,6 +128,30 @@ namespace Basanos.ICS.Editor {
                     _probeData.AddressJ = j;
                     _probeData.AddressSubIndex = subIndex;
                     break;
+            }
+        }
+
+        /// <summary>
+        /// Draws the growth settings sliders.
+        /// </summary>
+        private void DrawGrowthSettings() {
+            var (randomness, radius) = ICSToolsWindowUI.DrawGrowthSettings(_probeData.GrowthRandomness, _probeData.GrowthRadius);
+            _probeData.GrowthRandomness = randomness;
+            _probeData.GrowthRadius = radius;
+        }
+
+        /// <summary>
+        /// Draws the brush settings.
+        /// </summary>
+        private void DrawBrushSettings() {
+            var (showBrush, brushRadius) = ICSToolsWindowUI.DrawBrushSettings(_probeData.ShowBrush, _probeData.BrushRadius);
+            bool brushChanged = showBrush != _probeData.ShowBrush || brushRadius != _probeData.BrushRadius;
+            _probeData.ShowBrush = showBrush;
+            _probeData.BrushRadius = brushRadius;
+            
+            // Update overlay drawer with new brush settings
+            if (brushChanged) {
+                OverlayDrawer.SetBrushSettings(showBrush, brushRadius, _probeData.Resolution, _probeData.Radius, _probeData.CentralMeridianOffset, _probeData.MeshMode);
             }
         }
 
@@ -186,46 +219,6 @@ namespace Basanos.ICS.Editor {
         }
 
         /// <summary>
-        /// Loads preferences from EditorPrefs.
-        /// </summary>
-        private void LoadPreferences() {
-            _probeData = new ICSProbeData {
-                Resolution = ICSEditorPreferences.Resolution,
-                Radius = ICSEditorPreferences.Radius,
-                MeshMode = (ICSProbeData.MeshModeEnum)ICSEditorPreferences.MeshMode,
-                ProbeMode = (ICSProbeData.ProbeModeEnum)ICSEditorPreferences.ProbeMode,
-                ProbeLat = ICSEditorPreferences.ProbeLat,
-                ProbeLon = ICSEditorPreferences.ProbeLon,
-                PackedIndexInput = ICSEditorPreferences.PackedIndexInput,
-                AddressFace = ICSEditorPreferences.AddressFace,
-                AddressI = ICSEditorPreferences.AddressI,
-                AddressJ = ICSEditorPreferences.AddressJ,
-                AddressSubIndex = ICSEditorPreferences.AddressSubIndex
-            };
-
-            _probeController = new ICSProbeController(_probeData);
-        }
-
-        /// <summary>
-        /// Saves preferences to EditorPrefs.
-        /// </summary>
-        private void SavePreferences() {
-            if (_probeData == null) return;
-
-            ICSEditorPreferences.Resolution = _probeData.Resolution;
-            ICSEditorPreferences.Radius = _probeData.Radius;
-            ICSEditorPreferences.MeshMode = (int)_probeData.MeshMode;
-            ICSEditorPreferences.ProbeMode = (int)_probeData.ProbeMode;
-            ICSEditorPreferences.ProbeLat = _probeData.ProbeLat;
-            ICSEditorPreferences.ProbeLon = _probeData.ProbeLon;
-            ICSEditorPreferences.PackedIndexInput = _probeData.PackedIndexInput;
-            ICSEditorPreferences.AddressFace = _probeData.AddressFace;
-            ICSEditorPreferences.AddressI = _probeData.AddressI;
-            ICSEditorPreferences.AddressJ = _probeData.AddressJ;
-            ICSEditorPreferences.AddressSubIndex = _probeData.AddressSubIndex;
-        }
-
-        /// <summary>
         /// Handles sphere clicks from the overlay drawer.
         /// </summary>
         private void HandleSphereClick(Double3 worldPosition) {
@@ -238,57 +231,38 @@ namespace Basanos.ICS.Editor {
         /// Converts 2D projection coordinates back to 3D world position.
         /// </summary>
         private void HandlePlaneClick(Double3 planePosition) {
-            // Convert from world space to normalized Mollweide coordinates
-            double2 mollweideCoords = new double2(planePosition.x / _probeData.Radius, planePosition.y / _probeData.Radius);
-            
-            // Reverse project from Mollweide to lat/lon (approximate)
-            // For now, we'll use a simple nearest-cell search approach
-            // A more accurate approach would implement the inverse Mollweide projection
-            
-            // Use the coordinates to find the nearest cell by searching the dual mesh
-            try {
-                var dualMesh = Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedronBuilder.GetOrBuild(_probeData.Resolution);
+            var vertex = MollweideProjection.FromPlanePosition(DualSubdividedIcosahedronBuilder.GetOrBuild(_probeData.Resolution), planePosition, _probeData.Radius);
+            if (!vertex.HasValue) Debug.LogWarning($"ICS: Could not find vertex at position {planePosition} for mollweide");
+            else {
+                _probeData.ProbeMode = ICSProbeData.ProbeModeEnum.Address;
+                _probeData.AddressFace = vertex.Value.Face;
+                _probeData.AddressI = vertex.Value.i;
+                _probeData.AddressJ = vertex.Value.j;
                 
-                double minDistance = double.MaxValue;
-                int closestVertexIndex = -1;
-                
-                for (int vertexIndex = 0; vertexIndex < dualMesh.Cells.Length; vertexIndex++) {
-                    var cell = dualMesh.Cells[vertexIndex];
-                    if (cell == null) continue;
-                    
-                    Vector2 cellProjection = MollweideProjection.Project(cell.Centre);
-                    
-                    double num1 = mollweideCoords.x - cellProjection.x;
-                    double num2 = mollweideCoords.y - cellProjection.y;
-                    double dist = Math.Sqrt((double) num1 * (double) num1 + (double) num2 * (double) num2);
-                    if (dist < minDistance) {
-                        minDistance = dist;
-                        closestVertexIndex = vertexIndex;
-                    }
-                }
-                
-                if (closestVertexIndex != -1) {
-                    // Look up the face coordinates for this vertex index
-                    // We need to find any face that contains this vertex
-                    bool found = false;
-                    foreach (var kvp in dualMesh.Primal.VertexToCoordinates) {
-                        if (kvp.Key.index == closestVertexIndex) {
-                            _probeData.ProbeMode = ICSProbeData.ProbeModeEnum.Address;
-                            _probeData.AddressFace = kvp.Key.face;
-                            _probeData.AddressI = kvp.Value.i;
-                            _probeData.AddressJ = kvp.Value.j;
-                            
-                            _probeController.UpdateProbe(false);
-                            Repaint();
-                            found = true;
-                            break;
-                        }
-                    }
-                    
-                    if (!found) Debug.LogWarning($"ICS: Could not find face coordinates for vertex index {closestVertexIndex}");
-                }
-            } catch (System.Exception e) {
-                Debug.LogError($"ICS: Failed to handle Mollweide click: {e.Message}");
+                _probeController.UpdateProbe(false);
+                Repaint();
+            }
+        }
+
+        /// <summary>
+        /// Synchronizes resolution from PlanetMeshSettings to ICS preferences.
+        /// </summary>
+        private void SyncResolutionWithPlanetSettings() {
+            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
+            if (meshSettings != null && _probeData.Resolution != meshSettings.Subdivisions) {
+                _probeData.Resolution = meshSettings.Subdivisions;
+                ICSEditorPreferences.Resolution = meshSettings.Subdivisions;
+            }
+        }
+
+        /// <summary>
+        /// Synchronizes resolution changes back to PlanetMeshSettings.
+        /// </summary>
+        private void SyncResolutionToPlanetSettings(int resolution) {
+            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
+            if (meshSettings != null && meshSettings.Subdivisions != resolution) {
+                meshSettings.Subdivisions = resolution;
+                EditorUtility.SetDirty(meshSettings);
             }
         }
     }

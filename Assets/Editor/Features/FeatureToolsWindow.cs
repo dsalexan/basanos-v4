@@ -1,4 +1,6 @@
 using System.Linq;
+using Basanos.ICS.Editor;
+using Basanos.Runtime;
 using Basanos.Runtime.Features;
 using UnityEditor;
 using UnityEngine;
@@ -16,6 +18,10 @@ namespace Basanos.Editor.Features {
         private bool _timelineFoldout = true;
         private bool _selectedFeatureFoldout = true;
         private bool _featuresByTypeFoldout = true;
+        
+        // Growth parameters
+        private float _growthRandomness = 0.0f;
+        private int _growthRadius = 5;
 
         [MenuItem("Tools/Features/Feature Tools")]
         public static void ShowWindow() {
@@ -118,15 +124,30 @@ namespace Basanos.Editor.Features {
                 DrawFeatureInspector(_selectedFeature);
                 
                 EditorGUILayout.Space(5);
+                
+                // Growth controls
+                _growthRandomness = EditorGUILayout.Slider(new GUIContent("Growth Randomness", "0 = perfect circle, 1 = random walk up to radius"), _growthRandomness, 0f, 1f);
+                
+                EditorGUILayout.BeginHorizontal();
+                _growthRadius = EditorGUILayout.IntField("Growth Radius (cells)", _growthRadius);
+                if (GUILayout.Button("Grow Feature", GUILayout.Width(120))) GrowFeatureFromProbe();
+                EditorGUILayout.EndHorizontal();
+                
+                EditorGUILayout.Space(5);
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Apply Changes")) {
+                    Undo.RecordObject(featuresManager, "Apply Feature Changes");
                     featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+                    EditorUtility.SetDirty(featuresManager);
                     SceneView.RepaintAll();
+                    Debug.Log($"Applied changes to feature {_selectedFeature.ID}");
                 }
                 if (GUILayout.Button("Delete Feature")) {
                     if (EditorUtility.DisplayDialog("Delete Feature", $"Are you sure you want to delete feature {_selectedFeature.ID}?", "Delete", "Cancel")) {
+                        Undo.RecordObject(featuresManager, "Delete Feature");
                         featuresManager.RemoveFeature(_selectedFeature);
                         _selectedFeature = null;
+                        EditorUtility.SetDirty(featuresManager);
                         SceneView.RepaintAll();
                     }
                 }
@@ -154,7 +175,7 @@ namespace Basanos.Editor.Features {
             }
 
             EditorGUILayout.Space(5);
-            EditorGUILayout.LabelField($"Polygon Vertices: {feature.Polygon?.VertexCount ?? 0}");
+            EditorGUILayout.LabelField($"Polygon Vertices: {feature.BasePolygon?.Count ?? 0}");
             
             bool isActive = feature.IsActiveAtTime(_timelineValue);
             EditorGUILayout.LabelField("Status:", isActive ? "Active" : "Inactive");
@@ -211,44 +232,25 @@ namespace Basanos.Editor.Features {
         /// Creates a new feature with default values.
         /// </summary>
         void CreateNewFeature() {
-            var featuresManager = FeaturesManager.Instance;
-            if (featuresManager == null) return;
-
-            var newFeature = new Feature {
-                Type = _filterType,
-                StartTimestamp = _timelineValue,
-                EndTimestamp = _timelineValue + 100.0,
-                VisualColor = GetDefaultColorForType(_filterType)
-            };
-
-            // Create a simple test polygon (triangle)
-            var polygon = new SpherePolygon();
-            polygon.AddVertex(new Basanos.ICS.Runtime.Base.Double3(1, 0, 0));
-            polygon.AddVertex(new Basanos.ICS.Runtime.Base.Double3(0.866, 0.5, 0));
-            polygon.AddVertex(new Basanos.ICS.Runtime.Base.Double3(0.866, -0.5, 0));
-            newFeature.Polygon = polygon;
-
-            featuresManager.AddFeature(newFeature);
-            _selectedFeature = newFeature;
-            _selectedFeatureFoldout = true;
-
-            Undo.RecordObject(featuresManager, "Create Feature");
-            EditorUtility.SetDirty(featuresManager);
-            SceneView.RepaintAll();
-
-            Debug.Log($"Created new {_filterType} feature with ID: {newFeature.ID}");
+            var newFeature = FeatureOperations.CreateNewFeature(_filterType, _timelineValue);
+            if (newFeature != null) {
+                _selectedFeature = newFeature;
+                _selectedFeatureFoldout = true;
+                SceneView.RepaintAll();
+            }
         }
 
         /// <summary>
-        /// Gets the default color for a feature type.
+        /// Grows the selected feature from the current ICS probe location.
+        /// Uses hexagonal cell expansion with configurable radius and randomness.
         /// </summary>
-        Color GetDefaultColorForType(FeatureType type) {
-            return type switch {
-                FeatureType.Craton => new Color(0.8f, 0.6f, 0.4f),
-                FeatureType.ContinentalCrust => new Color(0.4f, 0.7f, 0.4f),
-                FeatureType.OceanicCrust => new Color(0.3f, 0.5f, 0.8f),
-                _ => Color.gray
-            };
+        void GrowFeatureFromProbe() {
+            // Get current ICS probe vertex from preferences
+            int probeFace = ICSEditorPreferences.AddressFace;
+            int probeI = ICSEditorPreferences.AddressI;
+            int probeJ = ICSEditorPreferences.AddressJ;
+
+            if (FeatureOperations.GrowFeatureFromProbe(_selectedFeature, _growthRadius, _growthRandomness, probeFace, probeI, probeJ)) SceneView.RepaintAll();
         }
     }
 }

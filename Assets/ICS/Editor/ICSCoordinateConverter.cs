@@ -171,6 +171,43 @@ namespace Basanos.ICS.Editor {
                 return false;
             }
         }
+
+        /// <summary>
+        /// Converts a Vertex to latitude/longitude.
+        /// </summary>
+        public static void VertexToLatLon(Vertex vertex, out double lat, out double lon) {
+            Double3 cartesian = SubdividedIcosahedron.GetCartesianSafe(vertex);
+            var geographic = Sphere.DirectionToGeographic(cartesian);
+            lat = geographic.lat;
+            lon = geographic.lon;
+        }
+
+        /// <summary>
+        /// Converts a Vertex to a packed index hex string.
+        /// </summary>
+        public static string VertexToPackedIndex(Vertex vertex) {
+            CellID cellID = CellID.Pack(vertex.Resolution, vertex.Face, vertex.i, vertex.j, false);
+            return cellID.ToHexString();
+        }
+
+        /// <summary>
+        /// Converts a Triangle to latitude/longitude (using its centroid).
+        /// </summary>
+        public static void TriangleToLatLon(Triangle triangle, out double lat, out double lon) {
+            Double3 centroid = SubdividedIcosahedron.GetCentroid(triangle, 1f);
+            var geographic = Sphere.DirectionToGeographic(centroid);
+            lat = geographic.lat;
+            lon = geographic.lon;
+        }
+
+        /// <summary>
+        /// Converts a Triangle to a packed index hex string.
+        /// </summary>
+        public static string TriangleToPackedIndex(Triangle triangle) {
+            // Use isPentagon bit to encode sub-index
+            CellID cellID = CellID.Pack(triangle.Resolution, triangle.Face, triangle.i, triangle.j, triangle.r != 0);
+            return cellID.ToHexString();
+        }
     }
 }
 

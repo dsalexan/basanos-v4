@@ -3,7 +3,8 @@
     "rootNamespace": "Basanos",
     "references": [
       "Basanos.ICS.Runtime",
-      "Unity.Mathematics"
+      "Unity.Mathematics",
+      "Basanos.Runtime"
     ],
     "includePlatforms": [
       "Editor"

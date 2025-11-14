@@ -33,22 +33,10 @@ namespace Basanos.Runtime {
 
                 // Generate unique color per cell based on cell index
                 Color cellColor = GenerateCellColor(cellIndex);
+                if (cell.Centre is { x: 0, y: 0, z: -1f }) cellColor = Color.red;
                 
-                // Project center and boundary to Mollweide coordinates
-                // Vector2 projectedCenter = MollweideProjection.Project(cell.Centre);
-                // var projectedBoundary = cell.Boundary.Select(MollweideProjection.Project).ToList();
-
-                // Check if cell crosses the antimeridian (±180° longitude)
-                // if (MollweideProjectionMeshBuilder.CrossesAntimeridian(projectedBoundary, out var crossingData)) {
-                //     // Split cell into multiple polygons to handle wrapping
-                //     // CreateSplitCellPolygons(cell, projectedCenter, projectedBoundary, crossingData, cellColor, scale, ref vertices, ref triangles, ref normals, ref colors);
-                //     // cellIndex++;
-                //     // continue;
-                //     cellColor = Color.red;
-                // }
-
-                // Sort boundary vertices in consistent angular order around the cell center
-                var sortedBoundary = SortBoundaryVertices(cell.Centre, cell.Boundary);
+                // Invert boundary from CCW to CW for correct triangle winding
+                var sortedBoundary = cell.Boundary.AsEnumerable().Reverse().ToList();
 
                 // Add center vertex
                 int centerIndex = vertices.Count;
@@ -65,13 +53,13 @@ namespace Basanos.Runtime {
                     colors.Add(cellColor);
                 }
 
-                // Create triangles using fan triangulation with CCW winding
+                // Create triangles using fan triangulation with CW winding
                 int boundaryCount = sortedBoundary.Count;
                 for (int i = 0; i < boundaryCount; i++) {
                     int current = boundaryStart + i;
                     int next = boundaryStart + ((i + 1) % boundaryCount);
 
-                    // Triangle: center -> current -> next (CCW when viewed from outside)
+                    // Triangle: center -> current -> next (CW when viewed from outside)
                     triangles.Add(centerIndex);
                     triangles.Add(current);
                     triangles.Add(next);
@@ -97,9 +85,16 @@ namespace Basanos.Runtime {
         /// Uses HSV color space for visually distinct colors.
         /// </summary>
         static Color GenerateCellColor(int cellIndex) {
-            // Use golden ratio for good color distribution
+            // Use golden ratio for good hue distribution
             float hue = (cellIndex * 0.618033988749895f) % 1.0f;
-            return Color.HSVToRGB(hue, 0.7f, 0.9f);
+
+            // Vary saturation between 0.5 and 0.95 using a different irrational number
+            float saturation = 0.5f + 0.45f * ((cellIndex * 0.5443310539518174f) % 1.0f);
+
+            // Vary value/brightness between 0.7 and 0.95 using another irrational offset
+            float value = 0.5f + 0.45f * ((cellIndex * 0.3249196962329063f) % 1.0f);
+
+            return Color.HSVToRGB(hue, saturation, value);
         }
 
         /// <summary>

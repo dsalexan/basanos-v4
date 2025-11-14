@@ -4,7 +4,8 @@
     "references": [
         "Basanos.Runtime",
         "Basanos.ICS.Runtime",
-        "Basanos.ICS.Editor"
+        "Basanos.ICS.Editor",
+        "Unity.Mathematics"
     ],
     "includePlatforms": [
         "Editor"

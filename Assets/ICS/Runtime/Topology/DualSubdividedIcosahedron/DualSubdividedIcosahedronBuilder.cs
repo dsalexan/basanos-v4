@@ -19,8 +19,6 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
             Caches[resolution] = mesh;
             return mesh;
         }
-        
-        //
 
         public static DualSubdividedIcosahedronResolution Build(MeshResolution primal) {
             var mesh = new DualSubdividedIcosahedronResolution(primal);
@@ -34,6 +32,8 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
                 
                 Vertex vertex = new Vertex(face, new int2(i, j), mesh.Frequency);
                 var cell = new Cell {
+                    Index = vertexIndex,
+                    Vertex = vertex,
                     Centre = primal.Vertices[vertexIndex],
                     Boundary = DualSubdividedIcosahedron.GetBoundary(vertex),
                     Neighbourhood = DualSubdividedIcosahedron.GetNeighbourhood(vertex)
@@ -41,6 +41,18 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
                 cell.IsPentagon = cell.Neighbourhood.Count == 5;
                 
                 mesh.Cells[vertexIndex] = cell;
+                mesh.Neighbourhood[vertexIndex] = new int[cell.Neighbourhood.Count];
+            }
+
+            for (int i = 0; i < mesh.Cells.Length; i++) {
+                var neighbourhood = mesh.Cells[i].Neighbourhood;
+                
+                for (int j = 0; j < neighbourhood.Count; j++) {
+                    var vertex = neighbourhood[j];
+                    var cell = mesh.GetCellByVertex(vertex);
+                    var vertexIndex = cell.Index;
+                    mesh.Neighbourhood[i][j] = vertexIndex;
+                }
             }
             
             return mesh;
