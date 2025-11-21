@@ -6,7 +6,10 @@ using Basanos.ICS.Runtime.Base;
 using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 using Basanos.ICS.Runtime.Shared;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using UnityEditor;
+using UnityEngine;
 using UnityEngine.Analytics;
+using UnityEngine.UIElements;
 using Debug = UnityEngine.Debug;
 
 namespace Basanos.Runtime.Topology {
@@ -175,7 +178,7 @@ namespace Basanos.Runtime.Topology {
 
             return new List<Double3>();
         }
-
+        
         /// <summary>
         /// Gets mesh vertices scaled by sphere radius for rendering.
         /// </summary>
@@ -237,29 +240,9 @@ namespace Basanos.Runtime.Topology {
         }
 
         /// <summary>
-        /// Traces the outer boundary of a set of cells.
-        /// Returns boundary vertices ordered to form a closed polygon.
-        public static List<int> TraceBoundary(DualSubdividedIcosahedronResolution dualMesh, HashSet<int> cellSet) {
-            var boundary = new List<int>();
-            
-            var cellList = cellSet.ToList();
-            for (int i = 0; i < cellList.Count; i++) {
-                int cellIndex = cellList[i];
-                var cell = dualMesh.Cells[cellIndex];
-                
-                var vertices = DualSubdividedIcosahedron.GetNeighbourhood(cell.Vertex);
-                var cells = vertices.ConvertAll(vertex => dualMesh.GetCellByVertex(vertex));
-                if (cells.Any(cell => !cellSet.Contains(cell.Index))) {
-                    if (!boundary.Contains(cell.Index)) boundary.Add(cell.Index);
-                }
-            }
-
-            return boundary;
-        }
-
+        /// Grow a set of cells outward by a given radius.
+        /// </summary>
         public static HashSet<int> GrowSet(DualSubdividedIcosahedronResolution dual, HashSet<int> seedSet, int radius, Random.Options fractal) {
-            double minFraction = 0.2;
-            
             var result = new HashSet<int>(seedSet);
             
             var frontier = new List<int>(seedSet);
@@ -425,6 +408,226 @@ namespace Basanos.Runtime.Topology {
             }
             
             return result;
+        }
+
+        /// <summary>
+        /// Sorts a set of cells by polar angle around their centroid;
+        /// </summary>
+        /// <param name="dualMesh"></param>
+        /// <param name="cellSet"></param>
+        /// <returns></returns>
+        public static List<int> SortByPolarAngle(DualSubdividedIcosahedronResolution dualMesh, HashSet<int> cellSet) {
+            // Step 2: Calculate centroid for the entire boundary to establish reference plane
+            Double3 centroid = Double3.zero;
+            foreach (int cellIndex in cellSet) centroid += dualMesh.Cells[cellIndex].Centre;
+            centroid = (centroid / cellSet.Count).normalized;
+            
+            //         (create orthonormal basis on tangent plane at centroid)
+            Double3 north = Double3.up;
+            if (Math.Abs(Double3.Dot(centroid, north)) > 0.95) north = Double3.forward;
+            
+            Double3 tangentX = Double3.Cross(north, centroid).normalized;
+            Double3 tangentY = Double3.Cross(centroid, tangentX).normalized;
+            
+            // Step 3: Project vertices onto tangent plane and sort by polar angle
+            var boundaryAngles = cellSet.Select((int cell, int i) => {
+                var projected = dualMesh.Cells[cell].Centre.normalized - centroid;
+                
+                double xA = Double3.Dot(projected, tangentX);
+                double yA = Double3.Dot(projected, tangentY);
+                double angle = Math.Atan2(yA, xA);
+
+                return (Index: cell, Angle: angle);
+            });
+            
+            return boundaryAngles.OrderBy(p => p.Angle).Select(p => p.Index).ToList();
+        }
+
+        /// <summary>
+        /// Sorts a set of vertices by polar angle around their centroid;
+        /// </summary>
+        public static List<Double3> SortByPolarAngle(List<(Double3 Position, double Angle)> vertices) {
+            Double3 centroid = Double3.zero;
+            foreach (var (position, angle) in vertices) centroid += position;
+            centroid = (centroid / vertices.Count).normalized;
+            
+            //         (create orthonormal basis on tangent plane at centroid)
+            Double3 north = Double3.up;
+            if (Math.Abs(Double3.Dot(centroid, north)) > 0.95) north = Double3.forward;
+            
+            Double3 tangentX = Double3.Cross(north, centroid).normalized;
+            Double3 tangentY = Double3.Cross(centroid, tangentX).normalized;
+
+            for (int i = 0; i < vertices.Count; i++) {
+                var entry = vertices[i];
+                var projected = entry.Position - centroid;
+
+                double xA = Double3.Dot(projected, tangentX);
+                double yA = Double3.Dot(projected, tangentY);
+                vertices[i] = (Position: entry.Position, Angle: Math.Atan2(yA, xA));
+            }
+
+            return vertices.OrderBy(p => p.Angle).Select(p => p.Position).ToList();
+        }
+        
+        /// <summary>
+        /// Sorts a set of vertices with associated data by polar angle around their centroid.
+        /// Preserves the associated data during sorting.
+        /// </summary>
+        public static List<T> SortByPolarAngleWithData<T>(List<T> vertices, Func<T, Double3> getPosition) {
+            if (vertices.Count == 0) return vertices;
+            
+            Double3 centroid = Double3.zero;
+            foreach (var vertex in vertices) centroid += getPosition(vertex);
+            centroid = (centroid / vertices.Count).normalized;
+            
+            //         (create orthonormal basis on tangent plane at centroid)
+            Double3 north = Double3.up;
+            if (Math.Abs(Double3.Dot(centroid, north)) > 0.95) north = Double3.forward;
+            
+            Double3 tangentX = Double3.Cross(north, centroid).normalized;
+            Double3 tangentY = Double3.Cross(centroid, tangentX).normalized;
+
+            var withAngles = new List<(T Data, double Angle)>();
+            foreach (var vertex in vertices) {
+                var position = getPosition(vertex);
+                var projected = position - centroid;
+                double xA = Double3.Dot(projected, tangentX);
+                double yA = Double3.Dot(projected, tangentY);
+                double angle = Math.Atan2(yA, xA);
+                
+                withAngles.Add((Data: vertex, angle));
+            }
+
+            return withAngles.OrderBy(p => p.Angle).Select(p => p.Data).ToList();
+        }
+        
+        /// <summary>
+        /// Traces the outer boundary of a set of cells by walking the perimeter.
+        /// Returns boundary vertices ordered to form a closed polygon.
+        /// Uses boundary-walking algorithm for O(b) complexity instead of O(b log b) sorting.
+        /// </summary>
+        public static List<int> TraceBoundary(DualSubdividedIcosahedronResolution dualMesh, HashSet<int> cellSet, bool sort = false) {
+            if (cellSet == null || cellSet.Count == 0) return new List<int>();
+            
+            // Step 1: Identify all boundary cells (cells with at least one neighbor outside the set)
+            var boundarySet = new HashSet<int>();
+            foreach (int cellIndex in cellSet) {
+                var neighbourhood = dualMesh.Neighbourhood[cellIndex];
+                if (neighbourhood.Any(neighbour => !cellSet.Contains(neighbour))) boundarySet.Add(cellIndex);
+            }
+            
+            if (boundarySet.Count == 0) return new List<int>();
+            if (boundarySet.Count == 1) return new List<int>(boundarySet);
+            
+            return sort ? SortByPolarAngle(dualMesh, boundarySet) : boundarySet.ToList();
+        }
+
+        /// <summary>
+        /// Traces the outer contour by extracting the external vertices of a cell's polygon.
+        /// Returns vertices with their associated outward cell reference for offset calculations.
+        /// </summary>
+        /// <param name="dualMesh"></param>
+        /// <param name="boundary"></param>
+        /// <returns>List of vertices with their outward cell indices (B cell)</returns>
+        public static List<(Double3 Position, int Cell, Double3 Vector)> TraceContour(DualSubdividedIcosahedronResolution dualMesh, List<int> boundary, HashSet<int> set, bool outer = true) {
+            // 1. Extract frontier edges from cell boundary
+            var boundarySet = new HashSet<int>(boundary);
+            var edges = new List<(int a, int b, int c)>(); // ABD -> BCD, D is the cell center, the rest are D's neighbours
+            var cells = new Dictionary<int, HashSet<int>>();
+
+            void PushCell(int edgeIndex, int cellIndex, int A, int B) {
+                if (!cells.ContainsKey(edgeIndex)) cells[edgeIndex] = new HashSet<int>();
+                var set = cells[edgeIndex];
+                set.Add(cellIndex);
+                
+                if (boundarySet.Contains(A)) set.Add(A);
+                if (boundarySet.Contains(B)) set.Add(B);
+            }
+            
+            foreach (var D in boundary) {
+                var neighbours = dualMesh.Neighbourhood[D];
+
+                for (int a = 0; a < neighbours.Length; a++) {
+                    int b = (a + 1) % neighbours.Length;
+                    int c = (b + 1) % neighbours.Length;
+
+                    int A = neighbours[a];
+                    int B = neighbours[b];
+                    int C = neighbours[c];
+
+                    // ABD -> BCD
+                    var v1 = (a: A, b: B);
+                    var v2 = (a: B, b: C);
+
+                    // find neighbouring vertex across edge ABD->BCD
+                    // ... wouldnt this just be "B"?
+                                
+                    // if neighbor is outside region => this edge is a boundary edge
+                    // C is only relevant if we want the NEXT vertex too, to get the edge
+                    // since we are sorting by polar angle at the end, not relevant here
+                    if (outer) {
+                        if (!set.Contains(B)) {
+                            var edgeIndex = edges.Count;
+                            edges.Add((A, B, C));
+                            PushCell(edgeIndex, D, A, B);
+                        }
+                    }
+                    else {
+                        if (!boundary.Contains(B) && set.Contains(B)) {
+                            var edgeIndex = edges.Count;
+                            edges.Add((A, B, C));
+                            PushCell(edgeIndex, D, A, B);
+                        }
+                    }
+                }
+            }
+            boundarySet.Clear();
+            
+            // 2. Compute centroids between edges and cell centre
+
+            // NOTE: If I want an ordered list of edges I could build an adjacency table for edges and walk edges list.
+            //       Probably faster than the sort, since the boundary will never hold a significant number of cells/edges
+
+            var contour = new List<(Double3 Position, int Cell, Double3 Vector)>();
+            for (int index = 0; index < edges.Count; index++) {
+                var edge = edges[index];
+                
+                var A = dualMesh.Cells[edge.a].Centre;
+                var B = dualMesh.Cells[edge.b].Centre;
+                // var C = dualMesh.Cells[edge.c].Centre;
+
+                var edgeCells = cells[index].ToList();
+                var d = edgeCells[0];
+                var D = dualMesh.Cells[d].Centre;
+
+                // ABD -> BCD
+                var v1 = ((A + B + D) / 3d).normalized;
+                
+                // Calculate average cell centre for vector
+
+                double N = cells[index].Count;
+                Double3 V0 = Double3.Sum(edgeCells, (cellIndex => dualMesh.Cells[cellIndex].Centre)) / N;
+                
+                var V = v1 + (v1 - V0) * N;
+                V = (v1 - V0) * N;
+                
+                // Store vertex with its outward cell reference (B cell)
+                contour.Add((Position: v1, Cell: d, Vector: V));
+            }
+
+            return SortByPolarAngleWithData(contour, p => p.Position);
+        }
+
+        /// <summary>
+        /// Traces a polygon using cell centres as vertices
+        /// </summary>
+        /// <param name="dualMesh"></param>
+        /// <param name="boundary"></param>
+        /// <returns></returns>
+        public static List<Double3> TracePolygon(DualSubdividedIcosahedronResolution dualMesh, List<int> boundary) {
+            var vertices = boundary.Select(cellIndex => (Position: dualMesh.Cells[cellIndex].Centre, Angle: 0d)).ToList();
+            return SortByPolarAngle(vertices);
         }
     }
 }

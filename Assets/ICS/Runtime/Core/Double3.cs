@@ -331,9 +331,9 @@ namespace Basanos.ICS.Runtime.Base {
             return new Vector3((float)x, (float)y, (float)z);
         }
 
-        public static Double3 Sum(List<Double3> list) {
+        public static Double3 Sum<T>(List<T> list, Func<T, Double3> getPosition) {
             Double3 sum = new Double3(0, 0, 0);
-            foreach(var point in list) { sum += point; }
+            foreach(var item in list) { sum += getPosition(item); }
             return sum;
         }
 
