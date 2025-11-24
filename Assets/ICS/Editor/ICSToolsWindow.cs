@@ -92,7 +92,12 @@ namespace Basanos.ICS.Editor {
         /// Draws the cell probe section.
         /// </summary>
         private void DrawCellProbeSection() {
+            var previousMeshMode = _probeData.MeshMode;
             _probeData.MeshMode = ICSToolsWindowUI.DrawCellProbeHeader(_probeData.MeshMode);
+            
+            // If mesh mode changed and we have a valid probe, update the probe and mesh colors
+            if (previousMeshMode != _probeData.MeshMode && _probeData.HasValidProbe) _probeController.UpdateProbe(false);
+            
             _probeData.ProbeMode = ICSToolsWindowUI.DrawProbeModeSelector(_probeData.ProbeMode);
             DrawProbeModeInputs();
             DrawGrowthSettings();

@@ -15,30 +15,25 @@ namespace Basanos.Runtime {
     public static class MollweideProjectionMeshBuilder {
         /// <summary>
         /// Builds a 2D Mollweide projection mesh with the specified scale and resolution.
+        /// Returns mesh and cell index array for use with structured buffer in shader.
         /// </summary>
         /// <param name="scale">Scale factor for the projection. The projection will span approximately [-2*scale, 2*scale] in x and [-scale, scale] in y.</param>
         /// <param name="resolution">Resolution level (0-15). Higher values produce more detailed geometry.</param>
         /// <param name="centralMeridianOffset">Central meridian offset in degrees. Positive values rotate eastward.</param>
+        /// <param name="cellIndices">Output array mapping vertex index to cell index.</param>
         /// <returns>A new Mesh instance representing the Mollweide projection as a flat 2D map.</returns>
-        public static Mesh BuildMollweideProjectionMesh(float scale, int resolution, float centralMeridianOffset = 0f) {
+        public static Mesh BuildMollweideProjectionMesh(float scale, int resolution, float centralMeridianOffset, out int[] cellIndices) {
             var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
 
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             var normals = new List<Vector3>();
-            var colors = new List<Color>();
+            var cellIndexList = new List<int>();
 
             // Iterate through all cells and create polygon faces
             for (int cellIndex = 0; cellIndex < dualMesh.Cells.Length; cellIndex++) {
                 var cell = dualMesh.Cells[cellIndex];
                 if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
-
-                // Generate unique color per cell based on cell index
-                Color cellColor = GenerateCellColor(cellIndex);
-                if (cell.Centre is { x: 0, y: 0, z: -1f }) cellColor = Color.red;
-                // if (cellIndex == 425) cellColor = Color.red;
-
-                // if (cellIndex != 31) continue;
 
                 // Use ProjectPolygon which handles both simple and split polygons
                 var projectedPolygons = MollweideProjection.ProjectPolygon(cell.Centre, cell.Boundary, centralMeridianOffset);
@@ -52,8 +47,8 @@ namespace Basanos.Runtime {
                     
                     // Sort boundary and create mesh geometry
                     var sortedBoundary = SortBoundaryVertices2D(projectedCenter, projectedBoundary);
-                    CreatePolygon(projectedCenter, sortedBoundary, cellColor, scale, 
-                                  ref vertices, ref triangles, ref normals, ref colors);
+                    CreatePolygon(projectedCenter, sortedBoundary, cellIndex, scale, 
+                                  ref vertices, ref triangles, ref normals, ref cellIndexList);
                 }
             }
 
@@ -65,9 +60,9 @@ namespace Basanos.Runtime {
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
             mesh.SetNormals(normals);
-            mesh.SetColors(colors);
             mesh.RecalculateBounds();
 
+            cellIndices = cellIndexList.ToArray();
             return mesh;
         }
 
@@ -83,21 +78,21 @@ namespace Basanos.Runtime {
         /// <summary>
         /// Creates a single polygon with center vertex and triangulated boundary.
         /// </summary>
-        static void CreatePolygon(Vector2 center, List<Vector2> boundary, Color color, float scale, ref List<Vector3> vertices, ref List<int> triangles, ref List<Vector3> normals, ref List<Color> colors) {
+        static void CreatePolygon(Vector2 center, List<Vector2> boundary, int cellIndex, float scale, ref List<Vector3> vertices, ref List<int> triangles, ref List<Vector3> normals, ref List<int> cellIndices) {
             if (boundary.Count < 3) return;
             
             // Add center vertex
             int centerIndex = vertices.Count;
             vertices.Add(new Vector3(center.x * scale, center.y * scale, 0));
             normals.Add(Vector3.back);
-            colors.Add(color);
+            cellIndices.Add(cellIndex);
             
             // Add boundary vertices
             int boundaryStart = vertices.Count;
             foreach (var point in boundary) {
                 vertices.Add(new Vector3(point.x * scale, point.y * scale, 0));
                 normals.Add(Vector3.back);
-                colors.Add(color);
+                cellIndices.Add(cellIndex);
             }
             
             // Create triangles using fan triangulation with CCW winding
@@ -130,23 +125,6 @@ namespace Basanos.Runtime {
             anglesAndPoints.Sort((a, b) => a.angle.CompareTo(b.angle));
 
             return anglesAndPoints.Select(ap => ap.point).ToList();
-        }
-
-        /// <summary>
-        /// Generates a unique color for each cell based on its index.
-        /// Uses HSV color space with varied saturation and value for more visual distinction.
-        /// </summary>
-        static Color GenerateCellColor(int cellIndex) {
-            // Use golden ratio for good hue distribution
-            float hue = (cellIndex * 0.618033988749895f) % 1.0f;
-
-            // Vary saturation between 0.5 and 0.95 using a different irrational number
-            float saturation = 0.5f + 0.45f * ((cellIndex * 0.5443310539518174f) % 1.0f);
-
-            // Vary value/brightness between 0.7 and 0.95 using another irrational offset
-            float value = 0.5f + 0.45f * ((cellIndex * 0.3249196962329063f) % 1.0f);
-
-            return Color.HSVToRGB(hue, saturation, value);
         }
     }
 }

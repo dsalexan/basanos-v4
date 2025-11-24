@@ -533,90 +533,205 @@ namespace Basanos.Runtime.Topology {
         public static List<(Double3 Position, int Cell, Double3 Vector)> TraceContour(DualSubdividedIcosahedronResolution dualMesh, List<int> boundary, HashSet<int> set, bool outer = true) {
             // 1. Extract frontier edges from cell boundary
             var boundarySet = new HashSet<int>(boundary);
-            var edges = new List<(int a, int b, int c)>(); // ABD -> BCD, D is the cell center, the rest are D's neighbours
-            var cells = new Dictionary<int, HashSet<int>>();
-
-            void PushCell(int edgeIndex, int cellIndex, int A, int B) {
-                if (!cells.ContainsKey(edgeIndex)) cells[edgeIndex] = new HashSet<int>();
-                var set = cells[edgeIndex];
-                set.Add(cellIndex);
-                
-                if (boundarySet.Contains(A)) set.Add(A);
-                if (boundarySet.Contains(B)) set.Add(B);
-            }
+            var edges = new List<(int a, int b, int d0, int d1)>(); // ABD -> BCD, D is the cell center, the rest are D's neighbours
             
-            foreach (var D in boundary) {
+            var referenceCellToEdges = new Dictionary<int, List<int>>(); // maps each reference cell to the edge index that touches it
+            void RecordEdge(int a, int b, int d, int d1) {
+                int edgeIndex = edges.Count;
+                
+                // int d1 = boundarySet.Contains(d) ? d : -1;
+                // store canonical form
+                edges.Add((a, b, d0: d, d1));
+                
+                if (!referenceCellToEdges.ContainsKey(a)) referenceCellToEdges[a] = new List<int>();
+                referenceCellToEdges[a].Add(edgeIndex);
+
+                if (d1 != -1) {
+                    if (!referenceCellToEdges.ContainsKey(b)) referenceCellToEdges[b] = new List<int>();
+                    referenceCellToEdges[b].Add(edgeIndex);
+                }
+                
+                
+                // if (!referenceCellToEdges.ContainsKey(c)) referenceCellToEdges[c] = new List<int>();
+                // referenceCellToEdges[c].Add(edge);
+            }
+
+            (int index, int offset) previousB = (-1, 0);
+            for (int i = 0; i < boundary.Count; i++) {
+                int D = boundary[i];
                 var neighbours = dualMesh.Neighbourhood[D];
 
-                for (int a = 0; a < neighbours.Length; a++) {
+                // Find starting index: if previousB exists in neighbours, start from there
+                int startIndex = 0;
+                // if (previousB.index != -1) {
+                //     for (int idx = 0; idx < neighbours.Length; idx++) {
+                //         if (neighbours[idx] == previousB.index) {
+                //             startIndex = (idx + previousB.offset + neighbours.Length) % neighbours.Length;
+                //             break;
+                //         }
+                //     }
+                // } else {
+                //     // First cell: find connection to last cell to start between boundary[0] and boundary[^1]
+                //     int lastCell = boundary[^1];
+                //     // var lastNeighbours = dualMesh.Neighbourhood[lastCell];
+                //     
+                //     // Find common neighbor between first and last cell
+                //     for (int idx = 0; idx < neighbours.Length; idx++) {
+                //         int a = neighbours[idx];
+                //         if (a == lastCell) {
+                //             startIndex = idx;
+                //             break;
+                //         }
+                //     }
+                // }
+
+                for (int offset = 0; offset < neighbours.Length; offset++) {
+                    int a = (startIndex + offset) % neighbours.Length;
                     int b = (a + 1) % neighbours.Length;
-                    int c = (b + 1) % neighbours.Length;
 
                     int A = neighbours[a];
                     int B = neighbours[b];
-                    int C = neighbours[c];
-
-                    // ABD -> BCD
-                    var v1 = (a: A, b: B);
-                    var v2 = (a: B, b: C);
 
                     // find neighbouring vertex across edge ABD->BCD
                     // ... wouldnt this just be "B"?
-                                
+
                     // if neighbor is outside region => this edge is a boundary edge
                     // C is only relevant if we want the NEXT vertex too, to get the edge
                     // since we are sorting by polar angle at the end, not relevant here
-                    if (outer) {
-                        if (!set.Contains(B)) {
-                            var edgeIndex = edges.Count;
-                            edges.Add((A, B, C));
-                            PushCell(edgeIndex, D, A, B);
-                        }
-                    }
-                    else {
-                        if (!boundary.Contains(B) && set.Contains(B)) {
-                            var edgeIndex = edges.Count;
-                            edges.Add((A, B, C));
-                            PushCell(edgeIndex, D, A, B);
-                        }
-                    }
+
+                    // counter reference === cell reference "B" to calculate centroid
+                    bool isContourReference = outer ? !set.Contains(B) : (!boundarySet.Contains(B) && set.Contains(B));
+                    if (!isContourReference) continue;
+
+                    // if "A" is part of the boundary, consider it as secondary cell centre for vector calculation
+                    int D1 = boundarySet.Contains(A) ? A : -1;
+                    RecordEdge(A, B, D, D1); // build edge adjacency structure for ordered walking
+
+                    previousB = (B, D1 != -1 ? -1 : 0);
                 }
             }
             boundarySet.Clear();
             
-            // 2. Compute centroids between edges and cell centre
-
-            // NOTE: If I want an ordered list of edges I could build an adjacency table for edges and walk edges list.
-            //       Probably faster than the sort, since the boundary will never hold a significant number of cells/edges
-
             var contour = new List<(Double3 Position, int Cell, Double3 Vector)>();
-            for (int index = 0; index < edges.Count; index++) {
-                var edge = edges[index];
-                
+            void AddToContour((int a, int b, int d0, int d1) edge) {
                 var A = dualMesh.Cells[edge.a].Centre;
                 var B = dualMesh.Cells[edge.b].Centre;
-                // var C = dualMesh.Cells[edge.c].Centre;
-
-                var edgeCells = cells[index].ToList();
-                var d = edgeCells[0];
-                var D = dualMesh.Cells[d].Centre;
-
+                var D = dualMesh.Cells[edge.d0].Centre;
                 // ABD -> BCD
                 var v1 = ((A + B + D) / 3d).normalized;
                 
                 // Calculate average cell centre for vector
-
-                double N = cells[index].Count;
-                Double3 V0 = Double3.Sum(edgeCells, (cellIndex => dualMesh.Cells[cellIndex].Centre)) / N;
-                
-                var V = v1 + (v1 - V0) * N;
-                V = (v1 - V0) * N;
+                Double3 D1 = edge.d1 == -1 ? Double3.zero : dualMesh.Cells[edge.d1].Centre;
+                double N = edge.d1 == -1 ? 1 : 2;
+                Double3 V0 = (D + D1) / N;
+                var V = (v1 - V0) * N;
                 
                 // Store vertex with its outward cell reference (B cell)
-                contour.Add((Position: v1, Cell: d, Vector: V));
+                contour.Add((Position: v1, Cell: edge.d0, Vector: V));
             }
 
-            return SortByPolarAngleWithData(contour, p => p.Position);
+            int iteration = -1;
+            int currentEdge = 0;
+            var visited = new HashSet<int>();
+            while (visited.Count < edges.Count) {
+                iteration++;
+                
+                var edge = edges[currentEdge];
+                if (visited.Add(currentEdge)) AddToContour(edge);
+                
+                // choose next edge
+                int nextReferenceCell = edge.b;
+                int nextEdge = -1;
+                if (referenceCellToEdges.TryGetValue(nextReferenceCell, out List<int> nextEdges)) {
+                    List<int> sameCell = new List<int>();
+                    List<int> differentCell = new List<int>();
+
+                    var _nextEdges = nextEdges.ConvertAll(index => edges[index]);
+                    foreach (var index in nextEdges) {
+                        if (visited.Contains(index)) continue;
+                        if (edges[index].d0 == edge.d0 || edges[index].d1 == edge.d0) sameCell.Add(index);
+                        else differentCell.Add(index);
+                    }
+
+                    var unvisited = new List<int>(sameCell);
+                    unvisited.AddRange(differentCell);
+                    
+                    if (unvisited.Count > 0) nextEdge = unvisited[0];
+                }
+                
+                if (nextEdge == -1) {
+                    if (visited.Count < edges.Count) {
+                        for (int i = 0; i < edges.Count; i++) {
+                            if (visited.Contains(i)) continue;
+                            nextEdge = i;
+                            break;
+                        }
+                    }
+                    
+                    if (nextEdge == -1) break; // All edges visited or no more edges to process
+                }
+                // nextEdge = currentEdge + 1;
+                currentEdge = nextEdge;
+            }
+            
+            return contour;
+            
+            // 2. Walk the boundary edges in order to build ordered contour
+            // while (visited.Count < edges.Count) {
+            //     if (!visited.Add(currentEdge)) break;
+            //
+            //     // Calculate vertex for current edge (keep existing logic)
+            //     var edge = edges[currentEdge];
+            //     var A = dualMesh.Cells[edge.a].Centre;
+            //     var B = dualMesh.Cells[edge.b].Centre;
+            //     var D = dualMesh.Cells[edge.d0].Centre;
+            //     // ABD -> BCD
+            //     var v1 = ((A + B + D) / 3d).normalized;
+            //     
+            //     // Calculate average cell centre for vector
+            //     Double3 D1 = edge.d1 == -1 ? Double3.zero : dualMesh.Cells[edge.d1].Centre;
+            //     double N = edge.d1 == -1 ? 1 : 2;
+            //     Double3 V0 = (D + D1) / N;
+            //     var V = (v1 - V0) * N;
+            //     
+            //     // Store vertex with its outward cell reference (B cell)
+            //     contour.Add((Position: v1, Cell: edge.d0, Vector: V));
+            //     
+            //     // Find next edge: where nextEdge.a == currentEdge.b
+            //     int nextReferenceCell = edge.b;
+            //     int nextEdge = -1;
+            //     if (referenceCellToEdges.TryGetValue(nextReferenceCell, out List<int> nextEdges)) {
+            //         foreach (var candidate in nextEdges) {
+            //             if (!visited.Contains(candidate) && edges[candidate].a == nextReferenceCell) {
+            //                 nextEdge = candidate;
+            //                 break;
+            //             }
+            //         }
+            //     }
+            //
+            //     if (nextEdge == -1) {
+            //         // End of current chain - check if there are unvisited edges
+            //         if (visited.Count < edges.Count) {
+            //             // Find first unvisited edge and continue from there
+            //             for (int i = 0; i < edges.Count; i++) {
+            //                 if (!visited.Contains(i)) {
+            //                     nextEdge = i;
+            //                     break;
+            //                 }
+            //             }
+            //         }
+            //         
+            //         if (nextEdge == -1) break; // All edges visited or no more edges to process
+            //     }
+            //     currentEdge = nextEdge;
+            // }
+
+            if (visited.Count < edges.Count) {
+                throw new Exception("Contour walk failed!");
+            }
+
+            return contour;
+            // return SortByPolarAngleWithData(contour, p => p.Position);
         }
 
         /// <summary>

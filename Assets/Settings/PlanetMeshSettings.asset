@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   Mode: 1
   PlanetSettings: {fileID: 0}
-  Subdivisions: 4
+  Subdivisions: 3
   AutoRegenerateMesh: 1
   CentralMeridianOffset: 0
   PlanetMaterial: {fileID: 2100000, guid: f8da5be1f93d1d04a91e376e67974658, type: 2}

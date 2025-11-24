@@ -128,6 +128,7 @@ Material:
     - _SrcBlendAlpha: 1
     - _Surface: 0
     - _UVSec: 0
+    - _UseCellIndex: 0
     - _UseNormals: 0
     - _WorkflowMode: 1
     - _ZWrite: 1

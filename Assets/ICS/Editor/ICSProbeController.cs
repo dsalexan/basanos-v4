@@ -1,7 +1,11 @@
+using System.Collections.Generic;
 using Basanos.ICS.Editor.Overlay;
 using Basanos.ICS.Runtime.Base;
+using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 using Basanos.ICS.Runtime.Sphere;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using Basanos.Runtime;
+using UnityEditor;
 using UnityEngine;
 
 namespace Basanos.ICS.Editor {
@@ -31,6 +35,12 @@ namespace Basanos.ICS.Editor {
         /// Clears the last error.
         /// </summary>
         public void ClearError() => _lastError = null;
+
+        /// <summary>
+        /// Manually triggers a mesh color update for the current probed vertex.
+        /// Useful when mesh is regenerated or needs to be refreshed.
+        /// </summary>
+        public void RefreshMeshColors() => UpdatePlanetMeshColors();
 
         /// <summary>
         /// Sets the probe from a world position on the sphere.
@@ -73,6 +83,9 @@ namespace Basanos.ICS.Editor {
                 
                 Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * _data.Radius).ToVector3();
                 // Debug.Log($"ICS: Set dual probe from world position R{vertex.Resolution}:F{vertex.Face} ({vertex.i}, {vertex.j}) at ({center.x:F2}, {center.y:F2}, {center.z:F2})");
+                
+                // Update mesh colors if in hexagonal mode
+                UpdatePlanetMeshColors();
             }
 
             ClearError();
@@ -145,6 +158,9 @@ namespace Basanos.ICS.Editor {
 
             Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * _data.Radius).ToVector3();
             // Debug.Log($"ICS: Set dual probe R{vertex.Resolution}:F{vertex.Face} ({vertex.i}, {vertex.j}) at ({center.x:F2}, {center.y:F2}, {center.z:F2})");
+
+            // Update mesh colors if in hexagonal mode
+            UpdatePlanetMeshColors();
 
             return true;
         }
@@ -269,6 +285,32 @@ namespace Basanos.ICS.Editor {
         private void SetError(string message) {
             _lastError = message;
             Debug.LogError($"ICS: {message}");
+        }
+
+        /// <summary>
+        /// Updates the planet mesh colors to highlight the probed vertex.
+        /// Only applies to hexagonal and Mollweide mesh modes.
+        /// </summary>
+        private void UpdatePlanetMeshColors() {
+            // Only update for hexagonal and Mollweide mesh modes
+            if (_data.MeshMode != ICSProbeData.MeshModeEnum.Hexagonal && 
+                _data.MeshMode != ICSProbeData.MeshModeEnum.Mollweide) return;
+
+            // Try to get the renderer from the scene
+            var renderer = PlanetToolsState.GetPlanetRenderer();
+            if (renderer != null) {
+                CellCollection? Probe = null;
+                if (_data.ProbedVertex.HasValue) {
+                    Probe = CellCollection.Single(_data.ProbedVertex.Value);
+                    if (_data.GrowthRadius > 1) {
+                        Probe = CellCollection.Growth(_data.ProbedVertex.Value, _data.GrowthRadius, _data.GrowthRandomness, 1);
+                    }
+                }
+                
+                // Build cell color array based on mode
+                var colors = renderer.ComputeCellsColors(_data.Resolution, Probe);
+                renderer.UpdateCellColors(colors);
+            }
         }
     }
 }

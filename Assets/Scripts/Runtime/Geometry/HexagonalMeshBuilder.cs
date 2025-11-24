@@ -14,27 +14,25 @@ namespace Basanos.Runtime {
     public static class HexagonalMeshBuilder {
         /// <summary>
         /// Builds a hexagonal mesh with the specified radius and resolution.
+        /// Returns mesh and cell index array for use with structured buffer in shader.
         /// </summary>
         /// <param name="radius">Radius of the sphere in Unity units.</param>
         /// <param name="resolution">Resolution level (0-15). Higher values produce more detailed geometry.</param>
+        /// <param name="cellIndices">Output array mapping vertex index to cell index.</param>
         /// <returns>A new Mesh instance representing the hexagonal sphere.</returns>
-        public static Mesh BuildHexagonalMesh(float radius, int resolution) {
+        public static Mesh BuildHexagonalMesh(float radius, int resolution, out int[] cellIndices) {
             var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
 
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             var normals = new List<Vector3>();
-            var colors = new List<Color>();
+            var cellIndexList = new List<int>();
 
             // Iterate through all cells and create polygon faces
             for (int cellIndex = 0; cellIndex < dualMesh.Cells.Length; cellIndex++) {
                 var cell = dualMesh.Cells[cellIndex];
                 if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
 
-                // Generate unique color per cell based on cell index
-                Color cellColor = GenerateCellColor(cellIndex);
-                if (cell.Centre is { x: 0, y: 0, z: -1f }) cellColor = Color.red;
-                
                 // Invert boundary from CCW to CW for correct triangle winding
                 var sortedBoundary = cell.Boundary.AsEnumerable().Reverse().ToList();
 
@@ -42,15 +40,14 @@ namespace Basanos.Runtime {
                 int centerIndex = vertices.Count;
                 vertices.Add((cell.Centre * radius).ToVector3());
                 normals.Add(cell.Centre.ToVector3());
-                colors.Add(cellColor);
+                cellIndexList.Add(cellIndex);
 
                 // Add boundary vertices
                 int boundaryStart = vertices.Count;
                 foreach (var boundaryPoint in sortedBoundary) {
                     vertices.Add((boundaryPoint * radius).ToVector3());
-                    // normals.Add(boundaryPoint.ToVector3());
                     normals.Add(cell.Centre.ToVector3());
-                    colors.Add(cellColor);
+                    cellIndexList.Add(cellIndex);
                 }
 
                 // Create triangles using fan triangulation with CW winding
@@ -74,58 +71,10 @@ namespace Basanos.Runtime {
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
             mesh.SetNormals(normals);
-            mesh.SetColors(colors);
             mesh.RecalculateBounds();
 
+            cellIndices = cellIndexList.ToArray();
             return mesh;
-        }
-
-        /// <summary>
-        /// Generates a unique color for each cell based on its index.
-        /// Uses HSV color space for visually distinct colors.
-        /// </summary>
-        static Color GenerateCellColor(int cellIndex) {
-            // Use golden ratio for good hue distribution
-            float hue = (cellIndex * 0.618033988749895f) % 1.0f;
-
-            // Vary saturation between 0.5 and 0.95 using a different irrational number
-            float saturation = 0.5f + 0.45f * ((cellIndex * 0.5443310539518174f) % 1.0f);
-
-            // Vary value/brightness between 0.7 and 0.95 using another irrational offset
-            float value = 0.5f + 0.45f * ((cellIndex * 0.3249196962329063f) % 1.0f);
-
-            return Color.HSVToRGB(hue, saturation, value);
-        }
-
-        /// <summary>
-        /// Sorts boundary vertices in counter-clockwise order around the cell center.
-        /// </summary>
-        static List<Double3> SortBoundaryVertices(Double3 center, List<Double3> boundary) {
-            if (boundary.Count < 3) return boundary;
-
-            // Create local coordinate system at cell center
-            Double3 normal = center.normalized;
-            
-            // Pick an arbitrary tangent vector perpendicular to normal
-            Double3 tangent = Math.Abs(normal.y) < 0.9 
-                ? Double3.Cross(new Double3(0, 1, 0), normal).normalized
-                : Double3.Cross(new Double3(1, 0, 0), normal).normalized;
-            
-            Double3 bitangent = Double3.Cross(normal, tangent);
-
-            // Compute angle for each boundary point
-            var anglesAndPoints = boundary.Select(point => {
-                Double3 offset = point - center;
-                double x = Double3.Dot(offset, tangent);
-                double y = Double3.Dot(offset, bitangent);
-                double angle = Math.Atan2(y, x);
-                return (angle, point);
-            }).ToList();
-
-            // Sort by angle
-            anglesAndPoints.Sort((a, b) => a.angle.CompareTo(b.angle));
-
-            return anglesAndPoints.Select(ap => ap.point).ToList();
         }
     }
 }

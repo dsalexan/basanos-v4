@@ -3,6 +3,7 @@ Shader "Basanos/HexagonalCell"
     Properties
     {
         [Toggle] _UseNormals ("Use Normals as Color", Float) = 0
+        [Toggle] _UseCellIndex ("Use Cell Index as Color", Float) = 0
     }
 
     SubShader
@@ -25,22 +26,27 @@ Shader "Basanos/HexagonalCell"
             #pragma fragment frag
             #pragma multi_compile_fog
             #pragma shader_feature _USENORMALS_ON
+            #pragma shader_feature _USECELLINDEX_ON
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            StructuredBuffer<int> _CellIndices;
+            StructuredBuffer<float4> _CellColors;
+            int _CellCount;
 
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
-                float4 color : COLOR;
+                uint vertexID : SV_VertexID;
             };
 
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float3 normalWS : TEXCOORD0;
-                float4 color : COLOR;
-                float fogFactor : TEXCOORD1;
+                nointerpolation int cellIndex : TEXCOORD1;
+                float fogFactor : TEXCOORD2;
             };
 
             Varyings vert(Attributes input)
@@ -48,7 +54,7 @@ Shader "Basanos/HexagonalCell"
                 Varyings output;
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
-                output.color = input.color;
+                output.cellIndex = _CellIndices[input.vertexID];
                 output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 return output;
             }
@@ -61,8 +67,13 @@ Shader "Basanos/HexagonalCell"
                     // Convert normals from [-1, 1] to [0, 1] range for color display
                     color.rgb = input.normalWS * 0.5 + 0.5;
                     color.a = 1.0;
+                #elif _USECELLINDEX_ON
+                    // Debug: visualize cellIdx as color
+                    float normalizedIdx = input.cellIndex / (float)_CellCount;
+                    color = float4(normalizedIdx, normalizedIdx, normalizedIdx, 1.0);
                 #else
-                    color = input.color;
+                    // Lookup color from cell color buffer
+                    color = _CellColors[input.cellIndex];                    
                 #endif
 
                 color.rgb = MixFog(color.rgb, input.fogFactor);

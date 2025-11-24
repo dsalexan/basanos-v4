@@ -227,12 +227,14 @@ namespace Basanos.Editor {
 
             // Generate mesh based on grid mode
             float radius = _meshSettings.GetRadius();
+            int[] cellIndices = null;
+            
             if (_meshSettings.Mode == PlanetMeshSettings.GridMode.Triangular)
                 _generatedMesh = TriangularMeshBuilder.BuildTriangularMesh(radius, _meshSettings.Subdivisions);
             else if (_meshSettings.Mode == PlanetMeshSettings.GridMode.Hexagonal)
-                _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(radius, _meshSettings.Subdivisions);
+                _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(radius, _meshSettings.Subdivisions, out cellIndices);
             else if (_meshSettings.Mode == PlanetMeshSettings.GridMode.Mollweide)
-                _generatedMesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(radius, _meshSettings.Subdivisions, _meshSettings.CentralMeridianOffset);
+                _generatedMesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(radius, _meshSettings.Subdivisions, _meshSettings.CentralMeridianOffset, out cellIndices);
 
             if (_generatedMesh == null) {
                 Debug.LogError("Failed to generate mesh.");
@@ -263,7 +265,7 @@ namespace Basanos.Editor {
             Debug.Log($"Generated {gridType} mesh: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles");
 
             // Place in scene
-            PlacePlanetInScene();
+            PlacePlanetInScene(cellIndices);
             
             Repaint();
         }
@@ -271,7 +273,7 @@ namespace Basanos.Editor {
         /// <summary>
         /// Creates or updates the Planet GameObject in the current scene.
         /// </summary>
-        void PlacePlanetInScene() {
+        void PlacePlanetInScene(int[] cellIndices) {
             if (_generatedMesh == null) _generatedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(MESH_PATH);
 
             if (_generatedMesh == null) {
@@ -294,7 +296,11 @@ namespace Basanos.Editor {
             Material material = _meshSettings.PlanetMaterial;
             if (material == null) material = GetOrCreateDefaultMaterial();
 
-            renderer.ApplyMesh(_generatedMesh, material);
+            renderer.ApplyMesh(_generatedMesh, material, cellIndices);
+
+            // Initialize cell colors for hexagonal and Mollweide meshes
+            Color[] cellColors = renderer.ComputeCellsColors(_meshSettings.Subdivisions, null);
+            renderer.UpdateCellColors(cellColors);
 
             Selection.activeGameObject = planetGO;
 

@@ -112,7 +112,7 @@ namespace Basanos.ICS.Editor.Overlay {
             var probedVertex = ProbedVertex.Value;
             var mesh = SubdividedIcosahedron.EnsureResolution(Resolution);
 
-            try {
+            // try {
                 if (MeshMode == ICSProbeData.MeshModeEnum.Vertex) {
                     DrawerHelper.DrawFace(Radius, probedVertex.Face);
                     DrawerHelper.DrawVertex(Radius, probedVertex, new() {
@@ -146,18 +146,10 @@ namespace Basanos.ICS.Editor.Overlay {
                         Color.yellow,
                     });
                     var radius = Radius;
-                    var boundary = cell.Boundary;
-                    for (int i = 0; i < boundary.Count; i++) {
-                        var nextI = (i + 1) % boundary.Count;
-                
-                        Handles.color = COLORS[i];
-                
-                        Handles.DrawSolidDisc(boundary[i].ToVector3() * radius, Vector3.back, radius * 0.0075f);
-                        Handles.DrawLine(boundary[i].ToVector3() * radius, boundary[nextI].ToVector3() * radius);
-                    }
 
                     var neighbourhood = DualSubdividedIcosahedron.GetNeighbourhood(cell.Vertex);
                     for (int i = 0; i < neighbourhood.Count; i++) {
+                        break;
                         var vertex = neighbourhood[i];
                         var vertexIndex = dual.GetCellByVertex(vertex).Index;
                         DrawerHelper.DrawVertex(Radius, vertex, new() {
@@ -170,21 +162,38 @@ namespace Basanos.ICS.Editor.Overlay {
 
                     // Grow cell set from starting cell using BFS to target depth
                     if (ProbedGrowth.HasValue) {
-                        if (probePolygon == null) probePolygon = new CellPolygon(new Color(0f, 0f, 0f, 0.95f), 20f);
+                        if (probePolygon == null) probePolygon = new CellPolygon(new Color(0f, 0f, 0f, 0.95f), 40f);
                         
                         // Grow brush area from center
                         var cellSet = BarycentricPolygon.GrowSet(dual, new() { cell.Index }, ProbedGrowth.Value.radius, new(ProbedGrowth.Value.randomness, 1));
-                        var boundaryList = BarycentricPolygon.TraceBoundary(dual, cellSet);
+                        var boundary = BarycentricPolygon.TraceBoundary(dual, cellSet, true);
+                        
+                        for (int i = 0; i < boundary.Count; i++) {
+                            break;
+                            var j = (i + 1) % boundary.Count;
+                            
+                            var A = dual.Cells[boundary[i]].Centre;
+                            var B = dual.Cells[boundary[j]].Centre;
+                    
+                            Handles.color = COLORS[i % COLORS.Length];
+                    
+                            Handles.DrawSolidDisc(A.ToVector3() * radius, Vector3.back, radius * 0.0025f);
+                            // Handles.DrawLine(A.ToVector3() * radius, B.ToVector3() * radius);
+                            
+                            DrawerHelper.DrawLabel(A.ToVector3() * radius, $"\n\nV{boundary[i]}", new() {
+                                Color = Color.black
+                            });
+                        }
                 
                         // Draw contour using CellPolygon utility
                         var projectionMode = MeshMode == ICSProbeData.MeshModeEnum.Mollweide 
                             ? CellPolygon.ProjectionMode.Mollweide 
                             : CellPolygon.ProjectionMode.Orthographic3D;
                         
-                        probePolygon.Draw(dual, cellSet, boundaryList, Radius, projectionMode, CentralMeridianOffset, 1f);
+                        probePolygon.Draw(dual, cellSet, boundary, Radius, projectionMode, CentralMeridianOffset, 1f);
                         
 
-                        var outerContour = BarycentricPolygon.TraceContour(dual, boundaryList, cellSet, true);
+                        var outerContour = BarycentricPolygon.TraceContour(dual, boundary, cellSet, true);
                         for (int i = 0; i < outerContour.Count; i++) {
                             break;
                             int j = (i + 1) % outerContour.Count;
@@ -201,7 +210,7 @@ namespace Basanos.ICS.Editor.Overlay {
                             
                             // Calculate offset directions using B cell as outward anchor
                             Handles.color = COLORS[i % COLORS.Length];
-                            // Handles.DrawSolidDisc(A.Position.ToVector3() * radius, Vector3.back, radius * 0.0025f);
+                            Handles.DrawSolidDisc(A.Position.ToVector3() * radius, Vector3.back, radius * 0.0025f);
 
                             var offset = -1;
                             Handles.color = Color.white;
@@ -215,6 +224,24 @@ namespace Basanos.ICS.Editor.Overlay {
 
                             // if (i == 1) break;
                         }
+
+                        // var contourSet = new HashSet<int>(outerContour.Select(x => x.Cell));
+                        // var contourNeighbourhood = new HashSet<int>();
+                        // foreach (var entry in outerContour) {
+                        //     var neighbours = dual.Neighbourhood[entry.Cell];
+                        //     foreach (var neighbour in neighbours) {
+                        //         if (contourSet.Contains(neighbour)) continue;
+                        //         contourNeighbourhood.Add(neighbour);
+                        //     }
+                        // }
+                        // foreach (var neighbour in contourNeighbourhood) {
+                        //     var A = dual.GetCell(neighbour);
+                        //     
+                        //     Handles.color = Color.black;
+                        //     DrawerHelper.DrawLabel(A.Centre.ToVector3() * radius, $"V{neighbour}", new() {
+                        //         Color = Color.black
+                        //     });
+                        // }
                     }
 
                     // DrawerHelper.DrawHexagonMollweide(Radius, CentralMeridianOffset, probedVertex);
@@ -222,9 +249,9 @@ namespace Basanos.ICS.Editor.Overlay {
                     // DrawerHelper.DrawHexagon(Radius, probedVertex, true);
                     DrawerHelper.DrawHexagonMollweide(Radius, CentralMeridianOffset, probedVertex);
                 }
-            } catch (System.Exception e) {
-                Debug.LogWarning($"[Overlay] {e.Message}");
-            }
+            // } catch (System.Exception e) {
+            //     Debug.LogWarning($"[Overlay] {e.Message}");
+            // }
         }
         
         /// <summary>
