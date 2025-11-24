@@ -302,7 +302,7 @@ namespace Basanos.ICS.Editor {
                 CellCollection? Probe = null;
                 if (_data.ProbedVertex.HasValue) {
                     Probe = CellCollection.Single(_data.ProbedVertex.Value);
-                    if (_data.GrowthRadius > 1) {
+                    if (_data.GrowthRadius >= 1) {
                         Probe = CellCollection.Growth(_data.ProbedVertex.Value, _data.GrowthRadius, _data.GrowthRandomness, 1);
                     }
                 }
