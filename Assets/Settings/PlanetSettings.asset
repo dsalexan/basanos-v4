@@ -12,4 +12,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b72396953108cc24da2848a84508c814, type: 3}
   m_Name: PlanetSettings
   m_EditorClassIdentifier: 
+  PropagateChanges: 1
   Radius: 100

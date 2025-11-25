@@ -1,17 +1,16 @@
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
+using Basanos.Runtime.Selection;
 using Unity.Mathematics;
 using UnityEditor;
 
 namespace Basanos.ICS.Editor {
     /// <summary>
     /// Centralized management of ICS editor preferences using EditorPrefs.
-    /// Provides type-safe access to all persisted settings.
+    /// Stores only editor-specific UI state (probe inputs, brush settings, overlay toggle).
+    /// For shared settings (Resolution, Radius, etc.), use SelectionState directly.
     /// </summary>
     public static class ICSEditorPreferences {
-        private const string PREF_RESOLUTION = "ICS.Resolution";
-        private const string PREF_RADIUS = "ICS.Radius";
         private const string PREF_OVERLAY = "ICS.EnableOverlay";
-        private const string PREF_CELL_TYPE = "ICS.CellType";
         private const string PREF_PROBE_MODE = "ICS.ProbeMode";
         private const string PREF_LAT = "ICS.ProbeLat";
         private const string PREF_LON = "ICS.ProbeLon";
@@ -20,26 +19,8 @@ namespace Basanos.ICS.Editor {
         private const string PREF_ADDRESS_I = "ICS.AddressI";
         private const string PREF_ADDRESS_J = "ICS.AddressJ";
         private const string PREF_ADDRESS_SUB_INDEX = "ICS.AddressSubIndex";
-        private const string PREF_GROWTH_RANDOMNESS = "ICS.GrowthRandomness";
-        private const string PREF_GROWTH_RADIUS = "ICS.GrowthRadius";
         private const string PREF_SHOW_BRUSH = "ICS.ShowBrush";
         private const string PREF_BRUSH_RADIUS = "ICS.BrushRadius";
-
-        /// <summary>
-        /// Gets or sets the grid resolution (0-8).
-        /// </summary>
-        public static int Resolution {
-            get => EditorPrefs.GetInt(PREF_RESOLUTION, 3);
-            set => EditorPrefs.SetInt(PREF_RESOLUTION, value);
-        }
-
-        /// <summary>
-        /// Gets or sets the sphere radius.
-        /// </summary>
-        public static float Radius {
-            get => EditorPrefs.GetFloat(PREF_RADIUS, 1000f);
-            set => EditorPrefs.SetFloat(PREF_RADIUS, value);
-        }
 
         /// <summary>
         /// Gets or sets whether the overlay is enabled.
@@ -47,14 +28,6 @@ namespace Basanos.ICS.Editor {
         public static bool EnableOverlay {
             get => EditorPrefs.GetBool(PREF_OVERLAY, false);
             set => EditorPrefs.SetBool(PREF_OVERLAY, value);
-        }
-
-        /// <summary>
-        /// Gets or sets the mesh mode (0 = Triangular, 1 = Hexagonal, 2 = Mollweide).
-        /// </summary>
-        public static int MeshMode {
-            get => EditorPrefs.GetInt(PREF_CELL_TYPE, 1);
-            set => EditorPrefs.SetInt(PREF_CELL_TYPE, value);
         }
 
         /// <summary>
@@ -101,7 +74,7 @@ namespace Basanos.ICS.Editor {
                 // Check if coordinates are valid (negative values indicate no probe)
                 if (face < 0 || i < 0 || j < 0) return null;
                 
-                return new Vertex(Resolution, face, new int2(i, j));
+                return new Vertex(SelectionState.Resolution, face, new int2(i, j));
             }
         }
 
@@ -138,30 +111,6 @@ namespace Basanos.ICS.Editor {
         }
 
         /// <summary>
-        /// Gets or sets the central meridian offset for projections.
-        /// </summary>
-        public static double CentralMeridianOffset {
-            get => EditorPrefs.GetFloat("ICS.CentralMeridianOffset", 0f);
-            set => EditorPrefs.SetFloat("ICS.CentralMeridianOffset", (float)value);
-        }
-
-        /// <summary>
-        /// Gets or sets the growth randomness (0-1).
-        /// </summary>
-        public static double GrowthRandomness {
-            get => EditorPrefs.GetFloat(PREF_GROWTH_RANDOMNESS, 0f);
-            set => EditorPrefs.SetFloat(PREF_GROWTH_RANDOMNESS, (float)value);
-        }
-
-        /// <summary>
-        /// Gets or sets the growth radius (0-100).
-        /// </summary>
-        public static int GrowthRadius {
-            get => EditorPrefs.GetInt(PREF_GROWTH_RADIUS, 0);
-            set => EditorPrefs.SetInt(PREF_GROWTH_RADIUS, value);
-        }
-
-        /// <summary>
         /// Gets or sets whether the brush preview is shown.
         /// </summary>
         public static bool ShowBrush {
@@ -178,4 +127,3 @@ namespace Basanos.ICS.Editor {
         }
     }
 }
-

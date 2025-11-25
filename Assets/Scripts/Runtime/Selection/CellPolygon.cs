@@ -6,10 +6,11 @@ using Basanos.ICS.Runtime.Projection;
 using Basanos.Runtime.Topology;
 using UnityEngine;
 
-namespace Basanos.ICS.Editor.Overlay {
+namespace Basanos.Runtime.Selection {
     /// <summary>
     /// Utility for extracting and ordering 3D orthographic vertices from boundary/frontier cells to draw contours.
     /// Can be used as static methods for vertex generation or as an instance to manage mesh rendering.
+    /// Works in both Editor and Runtime.
     /// </summary>
     public class CellPolygon : IDisposable {
         // Instance fields for mesh management
@@ -20,14 +21,6 @@ namespace Basanos.ICS.Editor.Overlay {
         private readonly Color color;
         private readonly float lineWidth;
         private readonly HideFlags hideFlags;
-        
-        /// <summary>
-        /// Projection mode for vertex positioning.
-        /// </summary>
-        public enum ProjectionMode {
-            Orthographic3D,
-            Mollweide
-        }
         
         /// <summary>
         /// Creates a new CellPolygon instance that manages its own mesh renderer.
@@ -46,12 +39,13 @@ namespace Basanos.ICS.Editor.Overlay {
         /// Draws cell contours using the managed mesh renderer.
         /// </summary>
         /// <param name="dual">Dual mesh resolution containing cell data.</param>
+        /// <param name="set">Set of cell indices in the selection.</param>
         /// <param name="boundary">List of boundary cell indices.</param>
         /// <param name="radius">Sphere radius for scaling vertices.</param>
-        /// <param name="projectionMode">Projection mode for vertex positioning.</param>
+        /// <param name="projectionType">Projection type for vertex positioning.</param>
         /// <param name="centralMeridianOffset">Central meridian offset for Mollweide projection.</param>
         /// <param name="offset">Line offset: -1.0 = fully outward, 0.0 = centered, 1.0 = fully inward.</param>
-        public void Draw(DualSubdividedIcosahedronResolution dual, HashSet<int> set, List<int> boundary, float radius, ProjectionMode projectionMode, double centralMeridianOffset = 0d, float offset = 0f) {
+        public void Draw(DualSubdividedIcosahedronResolution dual, HashSet<int> set, List<int> boundary, float radius, ProjectionType projectionType, double centralMeridianOffset = 0d, float offset = 0f) {
             if (meshRenderer == null) EnsureMeshRenderer();
 
             var contour = BarycentricPolygon.TraceContour(dual, boundary, set, true);
@@ -83,7 +77,7 @@ namespace Basanos.ICS.Editor.Overlay {
                 int vertexBase = i * 2;
                 
                 // Apply projection based on mode
-                if (projectionMode == ProjectionMode.Mollweide) {
+                if (projectionType == ProjectionType.Mollweide) {
                     Vector2 a0 = MollweideProjection.Project(CA.Position);
                     Vector2 a1 = MollweideProjection.Project(A);
                     
@@ -157,15 +151,30 @@ namespace Basanos.ICS.Editor.Overlay {
         }
         
         /// <summary>
+        /// Destroys a Unity object using the appropriate method for the current context.
+        /// </summary>
+        private static void SafeDestroy(UnityEngine.Object obj) {
+            if (obj == null) return;
+            
+#if UNITY_EDITOR
+            if (!Application.isPlaying) {
+                GameObject.DestroyImmediate(obj);
+                return;
+            }
+#endif
+            GameObject.Destroy(obj);
+        }
+        
+        /// <summary>
         /// Disposes the managed mesh renderer and GameObject.
         /// </summary>
         public void Dispose() {
             if (mesh != null) {
-                GameObject.DestroyImmediate(mesh);
+                SafeDestroy(mesh);
                 mesh = null;
             }
             if (lineObject != null) {
-                GameObject.DestroyImmediate(lineObject);
+                SafeDestroy(lineObject);
                 lineObject = null;
                 meshFilter = null;
                 meshRenderer = null;

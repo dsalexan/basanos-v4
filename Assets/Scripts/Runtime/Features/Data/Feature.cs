@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Basanos.ICS.Runtime.Base;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Basanos.Runtime.Features {
     /// <summary>
@@ -24,7 +25,8 @@ namespace Basanos.Runtime.Features {
         /// Base polygon defining the feature's boundary.
         /// Stored as normalized cartesian direction vectors.
         /// </summary>
-        public List<Double3> BasePolygon;
+        [FormerlySerializedAs("BasePolygon")]
+        public List<Double3> SphericalPolygon;
 
         /// <summary>
         /// Start timestamp (in millions of years ago, Ma).
@@ -49,7 +51,7 @@ namespace Basanos.Runtime.Features {
         public Feature() {
             ID = Guid.NewGuid().ToString();
             Type = FeatureType.Craton;
-            BasePolygon = new List<Double3>();
+            SphericalPolygon = new List<Double3>();
             StartTimestamp = 0.0;
             EndTimestamp = 0.0;
             VisualColor = Color.gray;
@@ -58,10 +60,10 @@ namespace Basanos.Runtime.Features {
         /// <summary>
         /// Creates a new feature with specified parameters.
         /// </summary>
-        public Feature(string id, FeatureType type, List<Double3> basePolygon, double startTimestamp, double endTimestamp, Color color) {
+        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, double startTimestamp, double endTimestamp, Color color) {
             ID = id;
             Type = type;
-            BasePolygon = basePolygon;
+            SphericalPolygon = sphericalPolygon;
             StartTimestamp = startTimestamp;
             EndTimestamp = endTimestamp;
             VisualColor = color;

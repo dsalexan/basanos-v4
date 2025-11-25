@@ -126,9 +126,9 @@ namespace Basanos.Editor {
             EditorGUILayout.PropertyField(_serializedMeshSettings.FindProperty("Mode"), new GUIContent("Visualization Mode"));
             if (EditorGUI.EndChangeCheck()) settingsChanged = true;
 
-            // Subdivisions
+            // Resolution
             EditorGUI.BeginChangeCheck();
-            EditorGUILayout.PropertyField(_serializedMeshSettings.FindProperty("Subdivisions"));
+            EditorGUILayout.PropertyField(_serializedMeshSettings.FindProperty("Resolution"));
             if (EditorGUI.EndChangeCheck()) settingsChanged = true;
 
             // Material
@@ -230,11 +230,11 @@ namespace Basanos.Editor {
             int[] cellIndices = null;
             
             if (_meshSettings.Mode == PlanetMeshSettings.GridMode.Triangular)
-                _generatedMesh = TriangularMeshBuilder.BuildTriangularMesh(radius, _meshSettings.Subdivisions);
+                _generatedMesh = TriangularMeshBuilder.BuildTriangularMesh(radius, _meshSettings.Resolution);
             else if (_meshSettings.Mode == PlanetMeshSettings.GridMode.Hexagonal)
-                _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(radius, _meshSettings.Subdivisions, out cellIndices);
+                _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(radius, _meshSettings.Resolution, out cellIndices);
             else if (_meshSettings.Mode == PlanetMeshSettings.GridMode.Mollweide)
-                _generatedMesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(radius, _meshSettings.Subdivisions, _meshSettings.CentralMeridianOffset, out cellIndices);
+                _generatedMesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(radius, _meshSettings.Resolution, _meshSettings.CentralMeridianOffset, out cellIndices);
 
             if (_generatedMesh == null) {
                 Debug.LogError("Failed to generate mesh.");
@@ -299,7 +299,7 @@ namespace Basanos.Editor {
             renderer.ApplyMesh(_generatedMesh, material, cellIndices);
 
             // Initialize cell colors for hexagonal and Mollweide meshes
-            Color[] cellColors = renderer.ComputeCellsColors(_meshSettings.Subdivisions, null);
+            Color[] cellColors = renderer.ComputeCellsColors(_meshSettings.Resolution, null);
             renderer.UpdateCellColors(cellColors);
 
             Selection.activeGameObject = planetGO;

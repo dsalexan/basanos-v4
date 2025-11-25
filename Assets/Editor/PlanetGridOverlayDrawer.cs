@@ -57,7 +57,7 @@ namespace Basanos.Editor {
                 float overlayRadius = radius + Mathf.Max(radius * 0.01f, 1f);
 
                 // Ensure resolution is built
-                int resolution = Mathf.Clamp(settings.Subdivisions, 0, 12);
+                int resolution = Mathf.Clamp(settings.Resolution, 0, 12);
                 DualSubdividedIcosahedron.EnsureResolution(resolution);
 
                 // Get origin cell from lat/lon

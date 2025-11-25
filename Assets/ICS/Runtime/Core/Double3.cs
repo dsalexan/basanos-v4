@@ -441,5 +441,56 @@ namespace Basanos.ICS.Runtime.Base {
             hit = ray.origin + (Double3)(ray.direction) * t;
             return true;
         }
+
+        /// <summary>
+        /// Checks if a point on a sphere is inside a spherical polygon defined by ordered vertices.
+        /// Uses the winding number method via signed solid angles.
+        /// All points should be normalized (on unit sphere).
+        /// </summary>
+        /// <param name="point">The point to test (normalized).</param>
+        /// <param name="polygon">Ordered vertices of the polygon (normalized).</param>
+        /// <returns>True if point is inside the polygon.</returns>
+        public static bool IsInsideSphericalPolygon(Double3 point, List<Double3> polygon) {
+            if (polygon == null || polygon.Count < 3) return false;
+
+            // Sum the signed solid angles subtended by each edge
+            // If sum ≈ 4π, point is inside; if sum ≈ 0, point is outside
+            double totalAngle = 0;
+            int n = polygon.Count;
+
+            for (int i = 0; i < n; i++) {
+                Double3 a = polygon[i];
+                Double3 b = polygon[(i + 1) % n];
+
+                // Compute signed angle contribution from this edge
+                // Using the spherical excess formula
+                Double3 crossAP = Cross(a, point);
+                Double3 crossPB = Cross(point, b);
+                Double3 crossAB = Cross(a, b);
+
+                // Angle at point P for triangle (A, P, B)
+                double dotAP = Dot(a, point);
+                double dotPB = Dot(point, b);
+                double dotAB = Dot(a, b);
+
+                // Use the formula for spherical angle
+                Double3 edgeNormal = Cross(a, b).normalized;
+                double sign = Math.Sign(Dot(point, edgeNormal));
+                
+                // Compute the angle using the tangent half-angle formula
+                Double3 toA = (a - point * Dot(a, point)).normalized;
+                Double3 toB = (b - point * Dot(b, point)).normalized;
+                
+                if (toA.sqrMagnitude < kEpsilon || toB.sqrMagnitude < kEpsilon) continue;
+                
+                double cosAngle = Clamp(Dot(toA, toB), -1, 1);
+                double angle = Math.Acos(cosAngle);
+                
+                totalAngle += sign * angle;
+            }
+
+            // Inside if winding number is non-zero (total angle ≈ ±2π)
+            return Math.Abs(totalAngle) > Math.PI;
+        }
     }
 }

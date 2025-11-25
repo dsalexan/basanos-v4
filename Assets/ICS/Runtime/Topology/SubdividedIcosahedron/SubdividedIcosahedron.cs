@@ -236,6 +236,31 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
         /// </summary>
         public static Double3 GetCentroid(Triangle triangle, double radius) => GetNormal(triangle) * radius;
 
+        /// <summary>
+        /// For each cartesian point, finds the triangle it belongs to and returns that triangle along with its centroid.
+        /// </summary>
+        /// <param name="cartesianPoints">Normalized direction vectors on the sphere.</param>
+        /// <param name="resolution">Mesh resolution.</param>
+        /// <param name="radius">Sphere radius for centroid positioning.</param>
+        /// <returns>List of (Triangle, centroid) pairs corresponding to each input point.</returns>
+        public static List<(Triangle triangle, Double3 centroid)> GetCentroidsForPoints(List<Double3> cartesianPoints, int resolution) {
+            EnsureResolution(resolution);
+            
+            var results = new List<(Triangle, Double3)>(cartesianPoints.Count);
+            
+            foreach (var point in cartesianPoints) {
+                // Find which triangle contains this point
+                var triangle = DirectionToTriangle(point, resolution);
+                
+                // Get the centroid of that triangle
+                var centroid = GetCentroid(triangle, 1f);
+                
+                results.Add((triangle, centroid));
+            }
+            
+            return results;
+        }
+
         public static List<Triangle> GetTriangleNeighbourhood(Triangle triangle) {
             List<Triangle> triangles = new List<Triangle>();
 

@@ -7,6 +7,7 @@ using Basanos.ICS.Runtime.Projection;
 using Basanos.ICS.Runtime.Shared;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using Basanos.Runtime;
+using Basanos.Runtime.Selection;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -17,7 +18,6 @@ namespace Basanos.ICS.Editor {
     /// Provides probing tools for both dual (hexagonal) and primal (triangular) grids.
     /// </summary>
     public class ICSToolsWindow : EditorWindow {
-        private ICSProbeData _probeData;
         private ICSProbeController _probeController;
         private Vector2 _scrollPos;
 
@@ -29,18 +29,18 @@ namespace Basanos.ICS.Editor {
         }
 
         private void OnEnable() {
-            _probeData = new ICSProbeData();
-            _probeController = new ICSProbeController(_probeData);
+            _probeController = new ICSProbeController();
+            SelectionStateInitializer.EnsureInitialized();
             SyncResolutionWithPlanetSettings();
-            OverlayDrawer.SetEnabled(ICSEditorPreferences.EnableOverlay);
-            OverlayDrawer.OnSphereClicked += HandleSphereClick;
-            OverlayDrawer.OnPlaneClicked += HandlePlaneClick;
+            SelectionOverlayDrawer.SetEnabled(ICSEditorPreferences.EnableOverlay);
+            SelectionOverlayDrawer.OnSphereClicked += HandleSphereClick;
+            SelectionOverlayDrawer.OnPlaneClicked += HandlePlaneClick;
         }
 
         private void OnDisable() {
-            OverlayDrawer.SetEnabled(false);
-            OverlayDrawer.OnSphereClicked -= HandleSphereClick;
-            OverlayDrawer.OnPlaneClicked -= HandlePlaneClick;
+            SelectionOverlayDrawer.SetEnabled(false);
+            SelectionOverlayDrawer.OnSphereClicked -= HandleSphereClick;
+            SelectionOverlayDrawer.OnPlaneClicked -= HandlePlaneClick;
         }
 
         private void OnGUI() {
@@ -56,25 +56,85 @@ namespace Basanos.ICS.Editor {
         /// </summary>
         private void DrawAllSections() {
             ICSToolsWindowUI.DrawHeader();
-            DrawGridSettings();
-            DrawVisualizationSettings();
+            DrawEnableSelectionSection();
+            DrawViewSettings();
+            DrawSelectionTypeSection();
             DrawCellProbeSection();
             DrawErrorMessages();
+            DrawVisualizationSettings();
             DrawIcosahedronSection();
             DrawCacheManagementSection();
         }
 
         /// <summary>
-        /// Draws the grid settings section.
+        /// Draws the enable selection checkbox section.
         /// </summary>
-        private void DrawGridSettings() {
-            var (resolution, radius) = ICSToolsWindowUI.DrawGridSettings(_probeData.Resolution, _probeData.Radius);
-            bool resolutionChanged = resolution != _probeData.Resolution;
-            _probeData.Resolution = resolution;
-            _probeData.Radius = radius;
+        private void DrawEnableSelectionSection() {
+            bool newEnabled = ICSToolsWindowUI.DrawEnableSelectionCheckbox(SelectionState.IsEnabled);
+            if (newEnabled != SelectionState.IsEnabled) {
+                SelectionState.SetEnabled(newEnabled);
+                SceneView.RepaintAll();
+            }
+        }
+
+        /// <summary>
+        /// Draws the view settings section (ViewMode, CellType, Resolution, Radius).
+        /// </summary>
+        private void DrawViewSettings() {
+            EditorGUILayout.LabelField("View Settings", EditorStyles.boldLabel);
+            
+            var newViewMode = ICSToolsWindowUI.DrawViewModeSelector(SelectionState.ProjectionType);
+            if (newViewMode != SelectionState.ProjectionType) {
+                SelectionState.ProjectionType = newViewMode;
+            }
+            
+            var newCellType = ICSToolsWindowUI.DrawCellTypeSelector(SelectionState.EntityType);
+            bool cellTypeChanged = newCellType != SelectionState.EntityType;
+            if (cellTypeChanged) {
+                SelectionState.EntityType = newCellType;
+                
+                // If cell type changed and we have a valid probe, update the probe
+                if (_probeController.HasValidProbe) _probeController.UpdateProbe(false);
+            }
+            
+            EditorGUILayout.Space(5);
+            
+            var (resolution, radius) = ICSToolsWindowUI.DrawGridSettings(SelectionState.Resolution, SelectionState.Radius);
+            bool resolutionChanged = resolution != SelectionState.Resolution;
+            SelectionState.Resolution = resolution;
+            SelectionState.Radius = radius;
             
             // Sync resolution changes back to PlanetMeshSettings
             if (resolutionChanged) SyncResolutionToPlanetSettings(resolution);
+            
+            // Show central meridian offset only for Projection view mode
+            if (SelectionState.ProjectionType == ProjectionType.Mollweide) {
+                double newOffset = EditorGUILayout.DoubleField("Central Meridian Offset", SelectionState.CentralMeridianOffset);
+                if (newOffset != SelectionState.CentralMeridianOffset) {
+                    SelectionState.CentralMeridianOffset = newOffset;
+                }
+            }
+            
+            EditorGUILayout.Space();
+        }
+
+        /// <summary>
+        /// Draws the selection type section (Single or Growth).
+        /// </summary>
+        private void DrawSelectionTypeSection() {
+            EditorGUILayout.LabelField("Selection Type", EditorStyles.boldLabel);
+            
+            bool newIsSingle = ICSToolsWindowUI.DrawCollectionTypeSelector(SelectionState.IsSingleCollection);
+            SelectionState.IsSingleCollection = newIsSingle;
+            
+            // If Growth mode, show growth parameters
+            if (!newIsSingle) {
+                var (randomness, radius) = ICSToolsWindowUI.DrawGrowthSettings(SelectionState.GrowthRandomness, SelectionState.GrowthRadius);
+                SelectionState.GrowthRandomness = randomness;
+                SelectionState.GrowthRadius = radius;
+            }
+            
+            EditorGUILayout.Space();
         }
 
         /// <summary>
@@ -84,24 +144,23 @@ namespace Basanos.ICS.Editor {
             bool newOverlay = ICSToolsWindowUI.DrawVisualizationSettings(ICSEditorPreferences.EnableOverlay);
             if (newOverlay != ICSEditorPreferences.EnableOverlay) {
                 ICSEditorPreferences.EnableOverlay = newOverlay;
-                OverlayDrawer.SetEnabled(newOverlay);
+                SelectionOverlayDrawer.SetEnabled(newOverlay);
             }
+            
+            DrawBrushSettings();
         }
 
         /// <summary>
         /// Draws the cell probe section.
         /// </summary>
         private void DrawCellProbeSection() {
-            var previousMeshMode = _probeData.MeshMode;
-            _probeData.MeshMode = ICSToolsWindowUI.DrawCellProbeHeader(_probeData.MeshMode);
+            ICSToolsWindowUI.DrawCellProbeHeader();
             
-            // If mesh mode changed and we have a valid probe, update the probe and mesh colors
-            if (previousMeshMode != _probeData.MeshMode && _probeData.HasValidProbe) _probeController.UpdateProbe(false);
+            var probeMode = (ICSProbeController.ProbeModeEnum)ICSEditorPreferences.ProbeMode;
+            var newProbeMode = ICSToolsWindowUI.DrawProbeModeSelector(probeMode);
+            ICSEditorPreferences.ProbeMode = (int)newProbeMode;
             
-            _probeData.ProbeMode = ICSToolsWindowUI.DrawProbeModeSelector(_probeData.ProbeMode);
             DrawProbeModeInputs();
-            DrawGrowthSettings();
-            DrawBrushSettings();
             DrawProbeButtons();
         }
 
@@ -109,54 +168,46 @@ namespace Basanos.ICS.Editor {
         /// Draws the probe mode specific inputs.
         /// </summary>
         private void DrawProbeModeInputs() {
-            switch (_probeData.ProbeMode) {
-                case ICSProbeData.ProbeModeEnum.LatLon:
-                    var (lat, lon) = ICSToolsWindowUI.DrawLatLonInputs(_probeData.ProbeLat, _probeData.ProbeLon);
-                    _probeData.ProbeLat = lat;
-                    _probeData.ProbeLon = lon;
+            var probeMode = (ICSProbeController.ProbeModeEnum)ICSEditorPreferences.ProbeMode;
+            switch (probeMode) {
+                case ICSProbeController.ProbeModeEnum.LatLon:
+                    var (lat, lon) = ICSToolsWindowUI.DrawLatLonInputs(ICSEditorPreferences.ProbeLat, ICSEditorPreferences.ProbeLon);
+                    ICSEditorPreferences.ProbeLat = lat;
+                    ICSEditorPreferences.ProbeLon = lon;
                     break;
 
-                case ICSProbeData.ProbeModeEnum.PackedIndex:
-                    _probeData.PackedIndexInput = ICSToolsWindowUI.DrawPackedIndexInput(_probeData.PackedIndexInput);
+                case ICSProbeController.ProbeModeEnum.PackedIndex:
+                    ICSEditorPreferences.PackedIndexInput = ICSToolsWindowUI.DrawPackedIndexInput(ICSEditorPreferences.PackedIndexInput);
                     break;
 
-                case ICSProbeData.ProbeModeEnum.Address:
+                case ICSProbeController.ProbeModeEnum.Address:
                     var (face, i, j, subIndex) = ICSToolsWindowUI.DrawAddressInputs(
-                        _probeData.AddressFace,
-                        _probeData.AddressI,
-                        _probeData.AddressJ,
-                        _probeData.AddressSubIndex,
-                        _probeData.Resolution
+                        ICSEditorPreferences.AddressFace,
+                        ICSEditorPreferences.AddressI,
+                        ICSEditorPreferences.AddressJ,
+                        ICSEditorPreferences.AddressSubIndex,
+                        SelectionState.Resolution
                     );
-                    _probeData.AddressFace = face;
-                    _probeData.AddressI = i;
-                    _probeData.AddressJ = j;
-                    _probeData.AddressSubIndex = subIndex;
+                    ICSEditorPreferences.AddressFace = face;
+                    ICSEditorPreferences.AddressI = i;
+                    ICSEditorPreferences.AddressJ = j;
+                    ICSEditorPreferences.AddressSubIndex = subIndex;
                     break;
             }
-        }
-
-        /// <summary>
-        /// Draws the growth settings sliders.
-        /// </summary>
-        private void DrawGrowthSettings() {
-            var (randomness, radius) = ICSToolsWindowUI.DrawGrowthSettings(_probeData.GrowthRandomness, _probeData.GrowthRadius);
-            _probeData.GrowthRandomness = randomness;
-            _probeData.GrowthRadius = radius;
         }
 
         /// <summary>
         /// Draws the brush settings.
         /// </summary>
         private void DrawBrushSettings() {
-            var (showBrush, brushRadius) = ICSToolsWindowUI.DrawBrushSettings(_probeData.ShowBrush, _probeData.BrushRadius);
-            bool brushChanged = showBrush != _probeData.ShowBrush || brushRadius != _probeData.BrushRadius;
-            _probeData.ShowBrush = showBrush;
-            _probeData.BrushRadius = brushRadius;
+            var (showBrush, brushRadius) = ICSToolsWindowUI.DrawBrushSettings(ICSEditorPreferences.ShowBrush, ICSEditorPreferences.BrushRadius);
+            bool brushChanged = showBrush != ICSEditorPreferences.ShowBrush || brushRadius != ICSEditorPreferences.BrushRadius;
+            ICSEditorPreferences.ShowBrush = showBrush;
+            ICSEditorPreferences.BrushRadius = brushRadius;
             
             // Update overlay drawer with new brush settings
             if (brushChanged) {
-                OverlayDrawer.SetBrushSettings(showBrush, brushRadius, _probeData.Resolution, _probeData.Radius, _probeData.CentralMeridianOffset, _probeData.MeshMode);
+                SelectionOverlayDrawer.SetBrushSettings(showBrush, brushRadius);
             }
         }
 
@@ -205,10 +256,10 @@ namespace Basanos.ICS.Editor {
                 SubdividedIcosahedronBuilder.ClearCaches();
                 Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedronBuilder.ClearCaches();
                 
-                SubdividedIcosahedron.EnsureResolution(_probeData.Resolution);
-                Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedron.EnsureResolution(_probeData.Resolution);
+                SubdividedIcosahedron.EnsureResolution(SelectionState.Resolution);
+                Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedron.EnsureResolution(SelectionState.Resolution);
                 
-                Debug.Log($"ICS: Cache rebuilt for resolution {_probeData.Resolution}");
+                Debug.Log($"ICS: Cache rebuilt for resolution {SelectionState.Resolution}");
             } catch (System.Exception e) {
                 Debug.LogError($"ICS: Failed to rebuild cache: {e.Message}");
             }
@@ -236,13 +287,13 @@ namespace Basanos.ICS.Editor {
         /// Converts 2D projection coordinates back to 3D world position.
         /// </summary>
         private void HandlePlaneClick(Double3 planePosition) {
-            var vertex = MollweideProjection.FromPlanePosition(DualSubdividedIcosahedronBuilder.GetOrBuild(_probeData.Resolution), planePosition, _probeData.Radius);
+            var vertex = MollweideProjection.FromPlanePosition(DualSubdividedIcosahedronBuilder.GetOrBuild(SelectionState.Resolution), planePosition, SelectionState.Radius);
             if (!vertex.HasValue) Debug.LogWarning($"ICS: Could not find vertex at position {planePosition} for mollweide");
             else {
-                _probeData.ProbeMode = ICSProbeData.ProbeModeEnum.Address;
-                _probeData.AddressFace = vertex.Value.Face;
-                _probeData.AddressI = vertex.Value.i;
-                _probeData.AddressJ = vertex.Value.j;
+                ICSEditorPreferences.ProbeMode = (int)ICSProbeController.ProbeModeEnum.Address;
+                ICSEditorPreferences.AddressFace = vertex.Value.Face;
+                ICSEditorPreferences.AddressI = vertex.Value.i;
+                ICSEditorPreferences.AddressJ = vertex.Value.j;
                 
                 _probeController.UpdateProbe(false);
                 Repaint();
@@ -250,13 +301,12 @@ namespace Basanos.ICS.Editor {
         }
 
         /// <summary>
-        /// Synchronizes resolution from PlanetMeshSettings to ICS preferences.
+        /// Synchronizes resolution from PlanetMeshSettings to SelectionState.
         /// </summary>
         private void SyncResolutionWithPlanetSettings() {
             var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
-            if (meshSettings != null && _probeData.Resolution != meshSettings.Subdivisions) {
-                _probeData.Resolution = meshSettings.Subdivisions;
-                ICSEditorPreferences.Resolution = meshSettings.Subdivisions;
+            if (meshSettings != null && SelectionState.Resolution != meshSettings.Resolution) {
+                SelectionState.Resolution = meshSettings.Resolution;
             }
         }
 
@@ -265,8 +315,8 @@ namespace Basanos.ICS.Editor {
         /// </summary>
         private void SyncResolutionToPlanetSettings(int resolution) {
             var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
-            if (meshSettings != null && meshSettings.Subdivisions != resolution) {
-                meshSettings.Subdivisions = resolution;
+            if (meshSettings != null && meshSettings.Resolution != resolution) {
+                meshSettings.Resolution = resolution;
                 EditorUtility.SetDirty(meshSettings);
             }
         }

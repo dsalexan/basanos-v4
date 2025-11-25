@@ -51,7 +51,7 @@ namespace Basanos.Runtime.Features {
         /// Generates a mesh from the feature's base polygon.
         /// </summary>
         void GenerateMesh(float sphereRadius) {
-            if (Feature?.BasePolygon == null || Feature.BasePolygon.Count < 3) {
+            if (Feature?.SphericalPolygon == null || Feature.SphericalPolygon.Count < 3) {
                 Debug.LogWarning($"Feature {Feature?.ID} has invalid polygon (need at least 3 vertices).");
                 return;
             }
@@ -63,10 +63,10 @@ namespace Basanos.Runtime.Features {
                 return;
             }
  
-            int resolution = meshSettings.Subdivisions;
+            int resolution = meshSettings.Resolution;
 
             // Create BarycentricPolygon from base polygon
-            var barycentricPolygon = BarycentricPolygon.FromCartesian(Feature.BasePolygon, resolution);
+            var barycentricPolygon = BarycentricPolygon.FromCartesian(Feature.SphericalPolygon, resolution);
             if (barycentricPolygon == null) {
                 Debug.LogError($"Failed to create barycentric polygon for feature {Feature.ID}");
                 return;
@@ -80,13 +80,13 @@ namespace Basanos.Runtime.Features {
             var normals = new List<Vector3>();
 
             // Get mesh vertices from barycentric polygon
-            var meshVertices = barycentricPolygon.GetMeshVertices(sphereRadius);
+            var meshVertices = barycentricPolygon.BaseSphericalPolygon.ConvertAll(point => point * sphereRadius);
             
             // Convert Double3 to Vector3
             foreach (var position in meshVertices) {
                 var vertex = position.ToVector3();
-                vertices.Add(vertex);
-                normals.Add(vertex.normalized);
+                vertices.Insert(0, vertex);
+                normals.Insert(0, vertex.normalized);
             }
 
             // Simple fan triangulation from first vertex

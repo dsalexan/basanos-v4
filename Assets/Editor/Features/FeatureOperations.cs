@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.ICS.Editor;
 using Basanos.ICS.Runtime.Base;
 using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
 using Basanos.ICS.Runtime.Sphere;
 using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using Basanos.Runtime;
 using Basanos.Runtime.Features;
+using Basanos.Runtime.Selection;
 using Basanos.Runtime.Topology;
 using Unity.Mathematics;
 using UnityEditor;
@@ -21,7 +21,7 @@ namespace Basanos.Editor.Features {
     public static class FeatureOperations {
         /// <summary>
         /// Creates a new feature with default values.
-        /// Creates the feature polygon from the currently probed cell, or from the cell at prime meridian/equator if no probe is set.
+        /// Creates the feature polygon from the current selection, or from the cell at prime meridian/equator if no selection exists.
         /// </summary>
         public static Feature CreateNewFeature(FeatureType featureType, double timelineValue) {
             var featuresManager = FeaturesManager.Instance;
@@ -34,21 +34,15 @@ namespace Basanos.Editor.Features {
                 VisualColor = GetDefaultColorForType(featureType)
             };
 
-            // Get cell boundary from probe or default location
-            var cell = GetCellFromProbeOrDefault();
+            // Get cell boundary from selection or default location
+            var cell = GetCellFromSelectionOrDefault();
             if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) {
                 EditorUtility.DisplayDialog("Error", "Failed to get valid cell boundary for feature creation.", "OK");
                 return null;
             }
 
-            // Get resolution from PlanetMeshSettings
-            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
-            if (meshSettings == null) {
-                EditorUtility.DisplayDialog("Error", "PlanetMeshSettings not found at Assets/Settings/PlanetMeshSettings.asset", "OK");
-                return null;
-            }
-
-            int resolution = meshSettings.Subdivisions;
+            // Get resolution from SelectionState (or PlanetMeshSettings as fallback)
+            int resolution = GetResolution();
 
             // Create BarycentricPolygon from cell, then convert to BasePolygon
             var barycentricPolygon = BarycentricPolygon.FromCell(cell, resolution);
@@ -57,7 +51,7 @@ namespace Basanos.Editor.Features {
                 return null;
             }
 
-            newFeature.BasePolygon = barycentricPolygon.ToCartesian();
+            newFeature.SphericalPolygon = barycentricPolygon.ToCartesian();
 
             featuresManager.AddFeature(newFeature);
 
@@ -70,35 +64,29 @@ namespace Basanos.Editor.Features {
         }
 
         /// <summary>
-        /// Gets a cell from the current probe position, or from prime meridian/equator intersection if no probe is set.
+        /// Gets a cell from the current selection, or from prime meridian/equator intersection if no selection exists.
         /// </summary>
-        static Basanos.ICS.Runtime.DualSubdividedIcosahedron.Cell GetCellFromProbeOrDefault() {
-            // Get resolution from PlanetMeshSettings
-            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
-            if (meshSettings == null) {
-                Debug.LogError("PlanetMeshSettings not found at Assets/Settings/PlanetMeshSettings.asset");
-                return null;
-            }
-
-            int resolution = meshSettings.Subdivisions;
+        static Basanos.ICS.Runtime.DualSubdividedIcosahedron.Cell GetCellFromSelectionOrDefault() {
+            int resolution = GetResolution();
 
             try {
                 // Build the dual mesh
-                var dualMesh = Basanos.ICS.Runtime.DualSubdividedIcosahedron.DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
+                var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
                 
-                // Try to get cell from current probe position
-                var probe = ICSEditorPreferences.Address;
-                if (probe.HasValue) {
-                    Debug.Log($"R{probe.Value.Resolution}:F{probe.Value.Face}:({probe.Value.i},{probe.Value.j},{probe.Value.k}) => V{dualMesh.GetCellByVertex(probe.Value).Index}");
+                // Try to get cell from current selection
+                var selection = SelectionState.GetCurrentSelection();
+                if (selection.HasValue) {
+                    var vertex = selection.Value.Vertex;
+                    Debug.Log($"R{vertex.Resolution}:F{vertex.Face}:({vertex.i},{vertex.j},{vertex.k}) => V{dualMesh.GetCellByVertex(vertex).Index}");
                     
-                    var cell = dualMesh.GetCellByVertex(probe.Value);
+                    var cell = dualMesh.GetCellByVertex(vertex);
                     if (cell != null) return cell;
                 }
 
                 // Fall back to prime meridian/equator intersection (lat=0, lon=0)
-                var vertex = Vertex.NullIsland(dualMesh.Resolution);
-                Debug.Log($"R{vertex.Resolution}:F{vertex.Face}:({vertex.i},{vertex.j},{vertex.k}) => V{dualMesh.GetCellByVertex(vertex).Index}");
-                return dualMesh.GetCellByVertex(vertex);
+                var defaultVertex = Vertex.NullIsland(dualMesh.Resolution);
+                Debug.Log($"R{defaultVertex.Resolution}:F{defaultVertex.Face}:({defaultVertex.i},{defaultVertex.j},{defaultVertex.k}) => V{dualMesh.GetCellByVertex(defaultVertex).Index}");
+                return dualMesh.GetCellByVertex(defaultVertex);
 
             } catch (Exception e) {
                 Debug.LogError($"Failed to get cell: {e.Message}");
@@ -107,27 +95,35 @@ namespace Basanos.Editor.Features {
         }
 
         /// <summary>
-        /// Grows a feature from the specified probe location.
+        /// Gets the current resolution from SelectionState, with fallback to PlanetMeshSettings.
+        /// </summary>
+        static int GetResolution() {
+            // Try SelectionState first
+            if (SelectionState.Resolution > 0) return SelectionState.Resolution;
+            
+            // Fallback to PlanetMeshSettings
+            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
+            if (meshSettings != null) return meshSettings.Resolution;
+            
+            // Default fallback
+            return 3;
+        }
+
+        /// <summary>
+        /// Grows a feature from the specified cell selection.
         /// Uses hexagonal cell expansion with configurable radius and randomness.
         /// </summary>
-        public static bool GrowFeatureFromProbe(Feature feature, int growthRadius, float growthRandomness, int probeFace, int probeI, int probeJ) {
+        public static bool GrowFeatureFromProbe(Feature feature, CellCollection selection, int growthRadius, float growthRandomness) {
             if (feature == null) {
                 EditorUtility.DisplayDialog("Error", "No feature provided.", "OK");
                 return false;
             }
 
-            // Get resolution from PlanetMeshSettings
-            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
-            if (meshSettings == null) {
-                EditorUtility.DisplayDialog("Error", "PlanetMeshSettings not found at Assets/Settings/PlanetMeshSettings.asset", "OK");
-                return false;
-            }
-
-            int resolution = meshSettings.Subdivisions;
+            int resolution = GetResolution();
 
             try {
                 // Create BarycentricPolygon from current feature
-                var barycentricPolygon = BarycentricPolygon.FromCartesian(feature.BasePolygon, resolution);
+                var barycentricPolygon = BarycentricPolygon.FromCartesian(feature.SphericalPolygon, resolution);
                 
                 if (barycentricPolygon == null) {
                     EditorUtility.DisplayDialog("Error", "Failed to create barycentric polygon from feature.", "OK");
@@ -137,9 +133,9 @@ namespace Basanos.Editor.Features {
                 // Get base polygon from barycentric approach
                 var dual = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
                 barycentricPolygon.Grow(growthRadius, new (growthRandomness));
-                feature.BasePolygon = barycentricPolygon.ToCartesian();
+                feature.SphericalPolygon = barycentricPolygon.ToCartesian();
 
-                if (feature.BasePolygon.Count < 3) {
+                if (feature.SphericalPolygon.Count < 3) {
                     EditorUtility.DisplayDialog("Error", "Failed to generate valid boundary (less than 3 vertices).", "OK");
                     return false;
                 }
@@ -151,7 +147,7 @@ namespace Basanos.Editor.Features {
                     EditorUtility.SetDirty(featuresManager);
                 }
 
-                // Debug.Log($"Feature grown from probe with {barycentricPolygon.CellIndices.Count} cells and {barycentricPolygon.VertexCount} boundary vertices");
+                // Debug.Log($"Feature grown from selection with {barycentricPolygon.CellIndices.Count} cells and {barycentricPolygon.VertexCount} boundary vertices");
                 return true;
 
             } catch (System.Exception e) {
@@ -175,4 +171,3 @@ namespace Basanos.Editor.Features {
         }
     }
 }
-

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using Basanos.ICS.Runtime.Base;
 using Basanos.ICS.Runtime.Shared;
@@ -48,21 +49,32 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
 
             return centroids;
         }
+        
+        /// <summary>
+        /// Get the triangles that form the boundary around a vertex (cell).
+        /// Returns 6 triangles for hexagonal cells, 5 for pentagonal cells at icosahedron vertices.
+        /// </summary>
+        public static List<Triangle> GetTriangleBoundary(Vertex anchor) {
+            // Get the triangle offsets around this vertex (handles corner/pentagon cases)
+            var triangleOffsets = SubdividedIcosahedron.SubdividedIcosahedron.GetNeighbouringTriangles(anchor);
+            
+            // Convert offsets to actual Triangle objects
+            var triangles = triangleOffsets.ConvertAll(offset => {
+                Vertex triangleVertex = anchor.Offset(offset.xy);
+                return Triangle.AtVertex(triangleVertex, (byte)offset.z);
+            });
+            
+            return triangles;
+        }
 
         /// <summary>
         /// Get all neighbouring cells for a vertex (i.e. a hexa-cell)
-        /// So returns the vertices surrounding the vertex of the cell
+        /// So returns the vertices surrounding the vertex of the cell.
+        /// Returns 6 neighbors for hexagons, 5 for pentagons at icosahedron vertices.
         /// </summary>
         public static List<Vertex> GetNeighbourhood(Vertex vertex) {
             // 6 possible neighbor offsets (or 5 for pentagons at icosahedron vertices)
-            var offsets = new int2[] {
-                new int2(1, 0), 
-                new int2(0, 1), 
-                new int2(-1, 1), 
-                new int2(-1, 0), 
-                new int2(0, -1), 
-                new int2(1, -1)
-            };
+            var offsets = SubdividedIcosahedron.SubdividedIcosahedron.GetNeighbourhoodOffsets(vertex);
 
             List<Vertex> neighbourhood = new List<Vertex>();
             foreach (var offset in offsets) {
@@ -71,6 +83,61 @@ namespace Basanos.ICS.Runtime.DualSubdividedIcosahedron {
             }
 
             return neighbourhood;
+        }
+
+        /// <summary>
+        /// Finds all cells whose center is inside the given polygon.
+        /// The polygon is defined by ordered centroid points on the sphere.
+        /// </summary>
+        /// <param name="dual">The dual mesh.</param>
+        /// <param name="centroidPolygon">Ordered list of centroids forming a closed polygon (normalized to unit sphere).</param>
+        /// <param name="candidateCellIndices">Cell indices to check.</param>
+        /// <returns>List of cell indices that are inside the polygon.</returns>
+        public static HashSet<int> GetCellsWithinCentroidPolygon(DualSubdividedIcosahedronResolution dual, List<Double3> centroidPolygon, IEnumerable<int> candidateCellIndices) {
+            if (centroidPolygon == null || centroidPolygon.Count < 3) return new HashSet<int>();
+
+            var result = new HashSet<int>();
+
+            // Normalize the polygon points for containment test
+            var normalizedPolygon = centroidPolygon.Select(p => p.normalized).ToList();
+
+            foreach (var cellIndex in candidateCellIndices) {
+                var cellCenter = dual.Cells[cellIndex].Centre;
+                
+                if (Double3.IsInsideSphericalPolygon(cellCenter, normalizedPolygon))
+                    result.Add(cellIndex);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Expands a set of cells by adding their neighbors up to a given depth.
+        /// Useful for generating candidate cells for polygon containment tests.
+        /// </summary>
+        /// <param name="dual">The dual mesh containing neighborhood data.</param>
+        /// <param name="startCells">Initial set of cell indices.</param>
+        /// <param name="depth">Number of neighbor rings to add.</param>
+        /// <returns>Expanded set of cell indices including all neighbors up to depth.</returns>
+        public static HashSet<int> ExpandCellNeighborhood(DualSubdividedIcosahedronResolution dual, IEnumerable<int> startCells, int depth) {
+            var result = new HashSet<int>(startCells);
+            var frontier = new HashSet<int>(startCells);
+
+            for (int d = 0; d < depth; d++) {
+                var newFrontier = new HashSet<int>();
+                foreach (var cellIndex in frontier) {
+                    var neighbors = dual.Neighbourhood[cellIndex];
+                    foreach (var neighborIndex in neighbors) {
+                        if (!result.Contains(neighborIndex)) {
+                            result.Add(neighborIndex);
+                            newFrontier.Add(neighborIndex);
+                        }
+                    }
+                }
+                frontier = newFrontier;
+            }
+
+            return result;
         }
     }
 }

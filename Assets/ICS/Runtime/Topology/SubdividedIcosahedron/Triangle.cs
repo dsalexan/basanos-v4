@@ -45,7 +45,7 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
         public Vertex Vertex(int2 coordinate) => new Vertex(Resolution, Face, coordinate);
 
         public static Triangle FromBarycentric(int face, Double3 barycentric, int frequency) {
-            int resolution = 1 << frequency;
+            int resolution =  (int)Math.Log(frequency, 2);
 
             // Scale barycentric coords to grid frequency
             double uf = barycentric.x * frequency;
@@ -72,6 +72,12 @@ namespace Basanos.ICS.Runtime.SubdividedIcosahedron {
             // Triangle 1: (i+1,j) -> (i+1,j+1) -> (i,j+1)
             // If fracU + fracV <= 1, point is in triangle 0, otherwise triangle 1
             byte orientation = (fracU + fracV <= 1.0) ? (byte)0 : (byte)1;
+            if (orientation == 0) {
+                if (i + j > frequency - 1) orientation = 1;
+            }
+            else {
+                if (i + j > frequency - 2) orientation = 0;
+            }
 
             return new Triangle(resolution, face, i, j, orientation);
         }

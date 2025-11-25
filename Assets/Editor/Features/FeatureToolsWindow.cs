@@ -1,7 +1,7 @@
 using System.Linq;
-using Basanos.ICS.Editor;
 using Basanos.Runtime;
 using Basanos.Runtime.Features;
+using Basanos.Runtime.Selection;
 using UnityEditor;
 using UnityEngine;
 
@@ -18,6 +18,10 @@ namespace Basanos.Editor.Features {
         private bool _timelineFoldout = true;
         private bool _selectedFeatureFoldout = true;
         private bool _featuresByTypeFoldout = true;
+        private bool _selectionInfoFoldout = true;
+        
+        // Cached selection info from SelectionState
+        private CellCollection? _currentSelection;
         
         // Growth parameters
         private float _growthRandomness = 0.0f;
@@ -33,12 +37,42 @@ namespace Basanos.Editor.Features {
         void OnEnable() {
             // Load initial timeline value
             if (Timeline.Instance != null) _timelineValue = Timeline.Instance.CurrentTime;
+            
+            // Subscribe to selection events
+            SelectionState.OnSelectionChanged += HandleSelectionChanged;
+            SelectionState.OnEnabledChanged += HandleSelectionEnabledChanged;
+            
+            // Initialize current selection
+            _currentSelection = SelectionState.GetCurrentSelection();
+        }
+
+        void OnDisable() {
+            // Unsubscribe from selection events
+            SelectionState.OnSelectionChanged -= HandleSelectionChanged;
+            SelectionState.OnEnabledChanged -= HandleSelectionEnabledChanged;
+        }
+
+        /// <summary>
+        /// Handles selection changes from SelectionState.
+        /// </summary>
+        void HandleSelectionChanged(CellCollection? selection) {
+            _currentSelection = selection;
+            Repaint();
+        }
+
+        /// <summary>
+        /// Handles enabled state changes from SelectionState.
+        /// </summary>
+        void HandleSelectionEnabledChanged(bool enabled) {
+            _currentSelection = SelectionState.GetCurrentSelection();
+            Repaint();
         }
 
         void OnGUI() {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
             DrawHeader();
+            DrawSelectionInfoSection();
             DrawTimelineSection();
             DrawSelectedFeatureSection();
             DrawFeaturesByTypeSection();
@@ -55,6 +89,35 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(5);
             EditorGUILayout.HelpBox("Manage geological features and timeline. Features are dynamically created/destroyed based on the current time.", MessageType.Info);
             EditorGUILayout.Space(10);
+        }
+
+        /// <summary>
+        /// Draws the selection info section.
+        /// </summary>
+        void DrawSelectionInfoSection() {
+            _selectionInfoFoldout = EditorGUILayout.Foldout(_selectionInfoFoldout, "Selection", true, EditorStyles.foldoutHeader);
+            if (!_selectionInfoFoldout) return;
+
+            EditorGUI.indentLevel++;
+            EditorGUILayout.Space(5);
+
+            if (!SelectionState.IsEnabled) {
+                EditorGUILayout.HelpBox("Selection is disabled. Enable it in ICS Tools window to use selection features.", MessageType.Warning);
+            } else if (_currentSelection == null) {
+                EditorGUILayout.HelpBox("No cell selection available. Select a cell in ICS Tools window to use it here.", MessageType.Info);
+            } else {
+                EditorGUILayout.LabelField("Selection Type:", _currentSelection.Value.Type.ToString());
+                EditorGUILayout.LabelField("Vertex:", $"R{_currentSelection.Value.Vertex.Resolution}:F{_currentSelection.Value.Vertex.Face} ({_currentSelection.Value.Vertex.i}, {_currentSelection.Value.Vertex.j})");
+                
+                if (_currentSelection.Value.Type == CellCollection.CollectionType.Growth && _currentSelection.Value.GrowthOptions.HasValue) {
+                    var growth = _currentSelection.Value.GrowthOptions.Value;
+                    EditorGUILayout.LabelField("Growth Radius:", growth.radius.ToString());
+                    EditorGUILayout.LabelField("Randomness:", growth.randomness.ToString("F2"));
+                }
+            }
+
+            EditorGUILayout.Space(5);
+            EditorGUI.indentLevel--;
         }
 
         /// <summary>
@@ -175,7 +238,7 @@ namespace Basanos.Editor.Features {
             }
 
             EditorGUILayout.Space(5);
-            EditorGUILayout.LabelField($"Polygon Vertices: {feature.BasePolygon?.Count ?? 0}");
+            EditorGUILayout.LabelField($"Polygon Vertices: {feature.SphericalPolygon?.Count ?? 0}");
             
             bool isActive = feature.IsActiveAtTime(_timelineValue);
             EditorGUILayout.LabelField("Status:", isActive ? "Active" : "Inactive");
@@ -241,17 +304,17 @@ namespace Basanos.Editor.Features {
         }
 
         /// <summary>
-        /// Grows the selected feature from the current ICS probe location.
-        /// Uses hexagonal cell expansion with configurable radius and randomness.
+        /// Grows the selected feature from the current selection.
+        /// Uses hexagonal cell expansion with the selected cell collection.
         /// </summary>
         void GrowFeatureFromProbe() {
-            // Get current ICS probe vertex from preferences
-            int probeFace = ICSEditorPreferences.AddressFace;
-            int probeI = ICSEditorPreferences.AddressI;
-            int probeJ = ICSEditorPreferences.AddressJ;
+            var selection = SelectionState.GetCurrentSelection();
+            if (selection == null) {
+                EditorUtility.DisplayDialog("No Selection", "No cell selection available. Select a cell in ICS Tools window first.", "OK");
+                return;
+            }
 
-            if (FeatureOperations.GrowFeatureFromProbe(_selectedFeature, _growthRadius, _growthRandomness, probeFace, probeI, probeJ)) SceneView.RepaintAll();
+            if (FeatureOperations.GrowFeatureFromProbe(_selectedFeature, selection.Value, _growthRadius, _growthRandomness)) SceneView.RepaintAll();
         }
     }
 }
-

@@ -22,7 +22,7 @@ namespace Basanos.ICS.Editor.Overlay {
             public TextAnchor? Alignment;
         }
         
-        private static readonly Color[] COLORS = new[] {
+        public static readonly Color[] COLORS = new[] {
             Color.red,
             Color.green,
             Color.blue,
@@ -293,8 +293,8 @@ namespace Basanos.ICS.Editor.Overlay {
                 
                 Handles.color = inputColor ?? Color.Lerp(COLORS[i], Color.black, 0.66f);
                 
-                Vector3 offsetVector = Vector3.LerpUnclamped(centre, current, 0.8f);
-                Vector3 offsetNext = Vector3.LerpUnclamped(centre, next, 0.8f);
+                Vector3 offsetVector = Vector3.LerpUnclamped(centre, current, 1f);
+                Vector3 offsetNext = Vector3.LerpUnclamped(centre, next, 1f);
                 Handles.DrawLine(offsetVector, offsetNext);
                 
                 // Offset label slightly outward from sphere surface

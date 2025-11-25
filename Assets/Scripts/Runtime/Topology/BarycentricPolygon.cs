@@ -9,8 +9,10 @@ using Basanos.ICS.Runtime.SubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Analytics;
+using UnityEngine.PlayerLoop;
 using UnityEngine.UIElements;
 using Debug = UnityEngine.Debug;
+using Vertex = Basanos.ICS.Runtime.SubdividedIcosahedron.Vertex;
 
 namespace Basanos.Runtime.Topology {
     /// <summary>
@@ -19,15 +21,17 @@ namespace Basanos.Runtime.Topology {
     /// Created from cartesian points, enables operations like grow, then converts back to cartesian.
     /// </summary>
     public class BarycentricPolygon {
+        public List<Double3> BaseSphericalPolygon { get; set; }
+        
         /// <summary>
         /// All cell indices covered by this polygon.
         /// </summary>
-        public HashSet<int> CellIndices { get; private set; }
+        public HashSet<int> Cells { get; set; }
 
         /// <summary>
         /// Ordered vertices forming the outer boundary.
         /// </summary>
-        public List<int> Boundary { get; private set; }
+        public List<int> Boundary { get; set; }
 
         /// <summary>
         /// The mesh resolution used for this polygon.
@@ -43,7 +47,8 @@ namespace Basanos.Runtime.Topology {
         /// Creates an empty barycentric polygon.
         /// </summary>
         BarycentricPolygon() {
-            CellIndices = new HashSet<int>();
+            BaseSphericalPolygon = new List<Double3>();
+            Cells = new HashSet<int>();
             Boundary = new List<int>();
         }
 
@@ -69,12 +74,14 @@ namespace Basanos.Runtime.Topology {
             };
 
             // Single cell
-            polygon.CellIndices = new HashSet<int> { cell.Index };
+            polygon.Cells = new HashSet<int> { cell.Index };
             
             // Get boundary vertices from the cell structure
             // The cell's Neighbourhood contains the vertices of surrounding cells, but we want the cell's own boundary
             // For now, trace the boundary properly using our existing method
-            polygon.Boundary = TraceBoundary(dualMesh, polygon.CellIndices);
+            polygon.Boundary = TraceBoundary(dualMesh, polygon.Cells);
+            
+            polygon.BaseSphericalPolygon = polygon.ToCartesian();
 
             return polygon;
         }
@@ -97,15 +104,55 @@ namespace Basanos.Runtime.Topology {
             var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
 
             var polygon = new BarycentricPolygon {
+                BaseSphericalPolygon = cartesianPoints,
                 PrimalMesh = primalMesh,
                 DualMesh = dualMesh
             };
 
-            // Find cells containing each point
-            polygon.CellIndices = FindCellsContainingPoints(dualMesh, cartesianPoints);
+            // 1. Normalize carterian points to triangle centroids
+            var triangles = SubdividedIcosahedron.GetCentroidsForPoints(cartesianPoints, resolution);
+            var centroidPolygon = triangles.ConvertAll(triangle => triangle.centroid);
+            triangles.Clear();
+            
+            // 2. Calculate centre of polygon as a starting point
+            var centre = Double3.zero;
+            double maxDistFromCenter = 0;
+            foreach (var p in cartesianPoints) centre += p;
+            centre = (centre / cartesianPoints.Count).normalized;
+            foreach (var p in cartesianPoints) {
+                double dist = Double3.Distance(centre, p);
+                if (dist > maxDistFromCenter) maxDistFromCenter = dist;
+            }
+            
+            // 3. Find closest vertex to centre
+            var centerTriangle = SubdividedIcosahedron.DirectionToTriangle(centre, resolution);
+            var triangleVertices = centerTriangle.GetVertices();
+            
+            Vertex closestVertex = triangleVertices[0];
+            double closestDist = Double3.Distance(centre, primalMesh.GetVertex(triangleVertices[0]));
+            for (int v = 1; v < triangleVertices.Length; v++) {
+                double dist = Double3.Distance(centre, primalMesh.GetVertex(triangleVertices[v]));
+                if (dist < closestDist) {
+                    closestDist = dist;
+                    closestVertex = triangleVertices[v];
+                }
+            }
+            
+            // 4. Calculate expansion depth based on polygon size
+            //      Cell spacing ≈ icosahedron edge length (1.051) / frequency, on unit sphere
+            int frequency = 1 << resolution;
+            double cellSpacing = 1.051 / frequency;
+            int expansionDepth = (int)Math.Ceiling(maxDistFromCenter / cellSpacing) + 1; // +2 for safety buffer
+            
+            // 5. Get candidate cells: start from closest vertex (by index) and expand outward
+            var startCells = new[] { dualMesh.GetCellByVertex(closestVertex).Index };
+            var candidateCells = DualSubdividedIcosahedron.ExpandCellNeighborhood(dualMesh, startCells, expansionDepth);
+                
+            // 6. Find cells that have boundary centroids inside the polygon
+            polygon.Cells = DualSubdividedIcosahedron.GetCellsWithinCentroidPolygon(dualMesh, centroidPolygon, candidateCells);
 
-            // Trace boundary around the cell set
-            polygon.Boundary = TraceBoundary(dualMesh, polygon.CellIndices);
+            // 7. Trace boundary around the cell set
+            polygon.Boundary = TraceBoundary(dualMesh, polygon.Cells);
 
             return polygon;
         }
@@ -116,82 +163,10 @@ namespace Basanos.Runtime.Topology {
         /// </summary>
         /// <returns>List of normalized Double3 positions forming the outer perimeter.</returns>
         public List<Double3> ToCartesian() {
-            if (CellIndices.Count == 0) return new List<Double3>();
+            if (Cells.Count == 0) return new List<Double3>();
 
-            // Collect all boundary points from cells on the perimeter
-            var outerBoundaryPoints = new List<Double3>();
-
-            // For each boundary cell, get its actual geometric boundary vertices
-            foreach (int cellIndex in CellIndices) {
-                var cell = DualMesh.Cells[cellIndex];
-                if (cell == null || cell.Boundary == null) continue;
-
-                // Check if this cell is on the boundary (has neighbors outside our set)
-                bool isOnBoundary = false;
-                foreach (var neighborVertex in cell.Neighbourhood) {
-                    int neighborIndex = PrimalMesh.GetVertexIndex(neighborVertex.Face, neighborVertex.i, neighborVertex.j);
-                    if (neighborIndex < 0 || !CellIndices.Contains(neighborIndex)) {
-                        isOnBoundary = true;
-                        break;
-                    }
-                }
-
-                // If this cell is on the boundary, add its boundary vertices
-                if (isOnBoundary) {
-                    foreach (var boundaryPoint in cell.Boundary) {
-                        outerBoundaryPoints.Add(boundaryPoint.normalized);
-                    }
-                }
-            }
-
-            // Remove duplicates and order the points to form a closed polygon
-            if (outerBoundaryPoints.Count > 0) {
-                // Compute centroid
-                Double3 centroid = Double3.zero;
-                foreach (var point in outerBoundaryPoints) centroid += point;
-                centroid = (centroid / outerBoundaryPoints.Count).normalized;
-
-                // Remove near-duplicates
-                var uniquePoints = new List<Double3>();
-                const double epsilon = 1e-9;
-                
-                foreach (var point in outerBoundaryPoints) {
-                    bool isDuplicate = false;
-                    foreach (var existing in uniquePoints) {
-                        if (Double3.Distance(point, existing) < epsilon) {
-                            isDuplicate = true;
-                            break;
-                        }
-                    }
-                    if (!isDuplicate) uniquePoints.Add(point);
-                }
-
-                // Sort by angle around centroid
-                uniquePoints.Sort((a, b) => {
-                    double angleA = Math.Atan2(Double3.Dot(Double3.Cross(centroid, a), centroid), Double3.Dot(a, centroid));
-                    double angleB = Math.Atan2(Double3.Dot(Double3.Cross(centroid, b), centroid), Double3.Dot(b, centroid));
-                    return angleA.CompareTo(angleB);
-                });
-
-                return uniquePoints;
-            }
-
-            return new List<Double3>();
-        }
-        
-        /// <summary>
-        /// Gets mesh vertices scaled by sphere radius for rendering.
-        /// </summary>
-        /// <param name="sphereRadius">Radius to scale vertices by.</param>
-        /// <returns>List of cartesian positions as Double3.</returns>
-        public List<Double3> GetMeshVertices(float sphereRadius) {
-            var meshVertices = new List<Double3>();
-            foreach (var vertexIndex in Boundary) {
-                var vertex = DualMesh.Cells[vertexIndex].Vertex;
-                var position = PrimalMesh.GetVertex(vertex) * sphereRadius;
-                meshVertices.Add(position);
-            }
-            return meshVertices;
+            var contour = TraceContour(DualMesh, Boundary, Cells, true);
+            return contour.ConvertAll(entry => entry.Position);
         }
 
         /// <summary>
@@ -205,10 +180,10 @@ namespace Basanos.Runtime.Topology {
             if (cellRadius <= 0) return;
 
             // Use the static GrowSet method for consistent behavior
-            CellIndices = GrowSet(DualMesh, CellIndices, cellRadius, random);
+            Cells = GrowSet(DualMesh, Cells, cellRadius, random);
             
             // Retrace boundary
-            Boundary = TraceBoundary(DualMesh, CellIndices);
+            Boundary = TraceBoundary(DualMesh, Cells);
         }
 
         /// <summary>
@@ -563,28 +538,6 @@ namespace Basanos.Runtime.Topology {
 
                 // Find starting index: if previousB exists in neighbours, start from there
                 int startIndex = 0;
-                // if (previousB.index != -1) {
-                //     for (int idx = 0; idx < neighbours.Length; idx++) {
-                //         if (neighbours[idx] == previousB.index) {
-                //             startIndex = (idx + previousB.offset + neighbours.Length) % neighbours.Length;
-                //             break;
-                //         }
-                //     }
-                // } else {
-                //     // First cell: find connection to last cell to start between boundary[0] and boundary[^1]
-                //     int lastCell = boundary[^1];
-                //     // var lastNeighbours = dualMesh.Neighbourhood[lastCell];
-                //     
-                //     // Find common neighbor between first and last cell
-                //     for (int idx = 0; idx < neighbours.Length; idx++) {
-                //         int a = neighbours[idx];
-                //         if (a == lastCell) {
-                //             startIndex = idx;
-                //             break;
-                //         }
-                //     }
-                // }
-
                 for (int offset = 0; offset < neighbours.Length; offset++) {
                     int a = (startIndex + offset) % neighbours.Length;
                     int b = (a + 1) % neighbours.Length;

@@ -1,14 +1,7 @@
+using Basanos.ICS.Runtime.Projection;
 using UnityEngine;
 
 namespace Basanos.Runtime {
-    /// <summary>
-    /// Projection type for overlay visualization.
-    /// </summary>
-    public enum ProjectionType {
-        Orthographic3D,
-        Mollweide
-    }
-
     /// <summary>
     /// Shared state for overlay visualization editor tools and scene view overlays.
     /// </summary>

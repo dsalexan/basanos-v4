@@ -7,6 +7,10 @@ namespace Basanos.Runtime {
     /// </summary>
     [CreateAssetMenu(fileName = "PlanetSettings", menuName = "Basanos/Planet Settings")]
     public class PlanetSettings : ScriptableObject {
+        [Header("Propagation")]
+        [Tooltip("When enabled, changes to Radius will propagate to SelectionSettings.")]
+        public bool PropagateChanges = true;
+
         [Header("Planet Properties")]
         [Tooltip("Planet radius in Unity units for visualization.")]
         [Range(1f, 1000f)]
@@ -26,6 +30,22 @@ namespace Basanos.Runtime {
             return Resources.Load<PlanetSettings>("PlanetSettings");
 #endif
         }
+
+#if UNITY_EDITOR
+        private void OnValidate() {
+            if (PropagateChanges) PropagateRadius();
+        }
+
+        /// <summary>
+        /// Propagates the Radius value to SelectionSettings if it exists.
+        /// </summary>
+        private void PropagateRadius() {
+            var selectionSettings = Selection.SelectionSettings.GetInstance();
+            if (selectionSettings != null && selectionSettings.Radius != Radius) {
+                selectionSettings.Radius = Radius;
+                UnityEditor.EditorUtility.SetDirty(selectionSettings);
+            }
+        }
+#endif
     }
 }
-
