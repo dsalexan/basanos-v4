@@ -1,4 +1,4 @@
-using Basanos.ICS.Runtime.Projection;
+using Basanos.Utilities.Mathematics.Projection;
 using UnityEditor;
 using UnityEngine;
 using Basanos.Runtime;
@@ -9,43 +9,40 @@ namespace Basanos.Editor {
     /// Allows toggling Equator and Antimeridian overlays with selectable projection types.
     /// </summary>
     public class OverlayVisualizationWindow : EditorWindow {
-        const string SETTINGS_PATH = "Assets/Settings/PlanetMeshSettings.asset";
-        PlanetMeshSettings _settings;
+        #region Fields
+        const string SETTINGS_PATH = "Assets/Settings/PlanetSettings.asset";
+        PlanetSettings _settings;
+        #endregion
 
+        #region Menu
         [MenuItem("Tools/Planet/Overlay Visualization")]
         static void OpenWindow() {
             var window = GetWindow<OverlayVisualizationWindow>("Overlay Visualization");
             window.minSize = new Vector2(300, 280);
             window.Show();
         }
+        #endregion
 
+        #region Unity
         void OnEnable() {
             LoadSettings();
         }
 
         void OnGUI() {
-            if (_settings == null) {
-                LoadSettings();
-                if (_settings == null) {
-                    EditorGUILayout.HelpBox("Failed to load settings. Settings asset may have been deleted.", MessageType.Warning);
-                    return;
-                }
-            }
-
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Overlay Visualization", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
 
             // Projection Type Selection
             EditorGUI.BeginChangeCheck();
-            var newProjectionType = (ProjectionType)EditorGUILayout.EnumPopup("Projection Type", OverlayVisualizationState.ProjectionType);
+            var newProjectionType = (SphereProjectionType)EditorGUILayout.EnumPopup("Projection Type", OverlayVisualizationState.ProjectionType);
             if (EditorGUI.EndChangeCheck()) {
                 OverlayVisualizationState.ProjectionType = newProjectionType;
                 SceneView.RepaintAll();
             }
 
             // Central Meridian Offset (only for Mollweide) - read-only display
-            if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide) {
+            if (OverlayVisualizationState.ProjectionType == SphereProjectionType.Mollweide) {
                 EditorGUILayout.HelpBox($"Central Meridian Offset: {_settings.CentralMeridianOffset:F1}° (edit in Planet Settings)", MessageType.Info);
             }
 
@@ -101,9 +98,9 @@ namespace Basanos.Editor {
             EditorGUILayout.Space(10);
 
             // Info Section
-            float radius = OverlayVisualizationState.GetRadius(_settings);
+            float radius = _settings.GetRadius();
             string projectionInfo = $"Current Radius: {radius:F1} units\nProjection: {OverlayVisualizationState.ProjectionType}";
-            if (OverlayVisualizationState.ProjectionType == ProjectionType.Mollweide && _settings != null) {
+            if (OverlayVisualizationState.ProjectionType == SphereProjectionType.Mollweide) {
                 projectionInfo += $"\nCentral Meridian: {_settings.CentralMeridianOffset:F1}°";
             }
             EditorGUILayout.HelpBox(projectionInfo, MessageType.Info);
@@ -131,21 +128,24 @@ namespace Basanos.Editor {
                 Debug.Log("All overlays disabled");
             }
         }
+        #endregion
 
+        #region Helpers
         /// <summary>
-        /// Loads the planet mesh settings asset.
+        /// Loads the planet settings asset.
         /// </summary>
         void LoadSettings() {
-            _settings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>(SETTINGS_PATH);
+            _settings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(SETTINGS_PATH);
             if (_settings == null) {
                 // Try to find it anywhere in the project
-                string[] guids = AssetDatabase.FindAssets("t:PlanetMeshSettings");
+                string[] guids = AssetDatabase.FindAssets("t:PlanetSettings");
                 if (guids.Length > 0) {
                     string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                    _settings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>(path);
+                    _settings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(path);
                 }
             }
         }
+        #endregion
     }
 }
 

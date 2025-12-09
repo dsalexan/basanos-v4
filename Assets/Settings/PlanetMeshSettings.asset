@@ -12,11 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 11894577411aef245b129f284ed3dee2, type: 3}
   m_Name: PlanetMeshSettings
   m_EditorClassIdentifier: 
-  Mode: 1
   PlanetSettings: {fileID: 11400000, guid: 7d59c5dd6858c064f9d552e094e6dc1f, type: 2}
+  Mode: 1
   Resolution: 3
   AutoRegenerateMesh: 1
   CentralMeridianOffset: 0
-  PropagateChanges: 1
   PlanetMaterial: {fileID: 2100000, guid: f8da5be1f93d1d04a91e376e67974658, type: 2}
   Display: 0

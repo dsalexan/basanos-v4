@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Numerics;
-using Basanos.ICS.Runtime.Base;
+using Basanos.Utilities.Mathematics;
+using Random = System.Random;
 
 public sealed class PerlinNoise3D {
     private readonly int[] perm;

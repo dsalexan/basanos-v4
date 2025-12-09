@@ -1,7 +1,5 @@
 using System.Collections.Generic;
-using Basanos.ICS.Runtime.Base;
-using Basanos.ICS.Runtime.Shared;
-using Basanos.Runtime.Topology;
+using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,28 +10,35 @@ namespace Basanos.Runtime.Features {
     /// </summary>
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public class FeatureObject : MonoBehaviour {
+        #region Fields
         [SerializeField]
         private string _featureID;
         
         private Feature Feature;
         private MeshFilter _meshFilter;
         private MeshRenderer _meshRenderer;
+        #endregion
 
+        #region Properties
         /// <summary>
         /// Gets the ID of the feature this object represents.
         /// </summary>
         public string FeatureID => _featureID;
+        #endregion
 
+        #region Unity Lifecycle
         void Awake() {
             _meshFilter = GetComponent<MeshFilter>();
             _meshRenderer = GetComponent<MeshRenderer>();
         }
+        #endregion
 
+        #region Public API
         /// <summary>
         /// Initializes this feature object with feature data and sphere radius.
         /// </summary>
         /// <param name="feature">The feature data to display.</param>
-        public void Initialize(Feature feature, float sphereRadius) {
+        public void Initialize(Feature feature, int resolution, float sphereRadius) {
             Feature = feature;
             _featureID = feature.ID;
 
@@ -43,32 +48,53 @@ namespace Basanos.Runtime.Features {
 
             gameObject.name = $"Feature_{feature.Type}_{feature.ID.Substring(0, 8)}";
             
-            GenerateMesh(sphereRadius);
+            GenerateMesh(resolution, sphereRadius);
             SetupMaterial();
         }
 
         /// <summary>
+        /// Updates the feature's visual representation.
+        /// Call this after modifying the feature data.
+        /// </summary>
+        public void UpdateVisualization(int resolution, float sphereRadius) {
+            // Ensure components are available
+            if (_meshFilter == null) _meshFilter = GetComponent<MeshFilter>();
+            if (_meshRenderer == null) _meshRenderer = GetComponent<MeshRenderer>();
+            
+            // Feature reference may be lost after Unity reload, verify it's set
+            if (Feature == null) {
+                Debug.LogWarning($"FeatureObject {gameObject.name} has no Feature reference. Cannot update visualization.");
+                return;
+            }
+            
+            GenerateMesh(resolution, sphereRadius);
+            
+            // Update material color
+            if (_meshRenderer.sharedMaterial != null) {
+                // Update both _BaseColor (URP) and color (fallback)
+                if (_meshRenderer.sharedMaterial.HasProperty("_BaseColor")) _meshRenderer.sharedMaterial.SetColor("_BaseColor", Feature.VisualColor);
+                else _meshRenderer.sharedMaterial.color = Feature.VisualColor;
+            } else {
+                // Recreate material if it doesn't exist
+                SetupMaterial();
+            }
+        }
+        #endregion
+
+        #region Internals
+        /// <summary>
         /// Generates a mesh from the feature's base polygon.
         /// </summary>
-        void GenerateMesh(float sphereRadius) {
+        void GenerateMesh(int resolution, float sphereRadius) {
             if (Feature?.SphericalPolygon == null || Feature.SphericalPolygon.Count < 3) {
                 Debug.LogWarning($"Feature {Feature?.ID} has invalid polygon (need at least 3 vertices).");
                 return;
             }
 
-            // Get resolution from PlanetMeshSettings
-            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
-            if (meshSettings == null) {
-                Debug.LogError("PlanetMeshSettings not found at Assets/Settings/PlanetMeshSettings.asset");
-                return;
-            }
- 
-            int resolution = meshSettings.Resolution;
-
             // Create BarycentricPolygon from base polygon
-            var barycentricPolygon = BarycentricPolygon.FromCartesian(Feature.SphericalPolygon, resolution);
-            if (barycentricPolygon == null) {
-                Debug.LogError($"Failed to create barycentric polygon for feature {Feature.ID}");
+            var collection = CellCollection.FromPolygon(resolution, Feature.SphericalPolygon);
+            if (collection == null) {
+                Debug.LogError($"Failed to create cell collection from polygon for feature {Feature.ID}");
                 return;
             }
 
@@ -79,8 +105,9 @@ namespace Basanos.Runtime.Features {
             var triangles = new List<int>();
             var normals = new List<Vector3>();
 
-            // Get mesh vertices from barycentric polygon
-            var meshVertices = barycentricPolygon.BaseSphericalPolygon.ConvertAll(point => point * sphereRadius);
+            // Get mesh vertices from cell collection (could be different from SphericalPolygon since the cell collection would "snap" to the mesh)
+            var collectionPolygon = collection.ToPolygon();
+            var meshVertices = collectionPolygon.ConvertAll(point => point * sphereRadius);
             
             // Convert Double3 to Vector3
             foreach (var position in meshVertices) {
@@ -124,34 +151,7 @@ namespace Basanos.Runtime.Features {
             
             _meshRenderer.sharedMaterial = material;
         }
-
-        /// <summary>
-        /// Updates the feature's visual representation.
-        /// Call this after modifying the feature data.
-        /// </summary>
-        public void UpdateVisualization(float sphereRadius) {
-            // Ensure components are available
-            if (_meshFilter == null) _meshFilter = GetComponent<MeshFilter>();
-            if (_meshRenderer == null) _meshRenderer = GetComponent<MeshRenderer>();
-            
-            // Feature reference may be lost after Unity reload, verify it's set
-            if (Feature == null) {
-                Debug.LogWarning($"FeatureObject {gameObject.name} has no Feature reference. Cannot update visualization.");
-                return;
-            }
-            
-            GenerateMesh(sphereRadius);
-            
-            // Update material color
-            if (_meshRenderer.sharedMaterial != null) {
-                // Update both _BaseColor (URP) and color (fallback)
-                if (_meshRenderer.sharedMaterial.HasProperty("_BaseColor")) _meshRenderer.sharedMaterial.SetColor("_BaseColor", Feature.VisualColor);
-                else _meshRenderer.sharedMaterial.color = Feature.VisualColor;
-            } else {
-                // Recreate material if it doesn't exist
-                SetupMaterial();
-            }
-        }
+        #endregion
     }
 }
 

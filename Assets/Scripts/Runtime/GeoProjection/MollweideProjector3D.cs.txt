@@ -1,0 +1,382 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Spherical;
+using UnityEngine;
+
+namespace GeoProjection {
+    /// <summary>
+    /// Implements Mollweide equal-area projection for 3D unit vectors.
+    /// Converts cartesian coordinates to lon/lat, then applies standard Mollweide formulas.
+    /// </summary>
+    public static class MollweideProjector3D {
+        #region Constants
+
+        const double SQRT2 = 1.4142135623730951;
+        const double TWO_SQRT2 = 2.8284271247461903;
+        const double PI = Math.PI;
+        const double HALF_PI = Math.PI / 2.0;
+
+        #endregion
+
+        #region Rotation
+
+        /// <summary>
+        /// Rotates a 3D point around the Y-axis by the specified angle.
+        /// </summary>
+        /// <param name="point">Point to rotate.</param>
+        /// <param name="offsetDegrees">Rotation angle in degrees. Positive values rotate eastward.</param>
+        /// <returns>Rotated point.</returns>
+        public static Double3 RotateAroundY(Double3 point, double offsetDegrees) {
+            if (Math.Abs(offsetDegrees) < 1e-9) return point;
+
+            double angleRad = offsetDegrees * Math.PI / 180.0;
+            double cosAngle = Math.Cos(angleRad);
+            double sinAngle = Math.Sin(angleRad);
+
+            return new Double3(
+                point.x * cosAngle - point.z * sinAngle,
+                point.y,
+                point.x * sinAngle + point.z * cosAngle
+            );
+        }
+
+        #endregion
+
+        #region Core Projection
+
+        /// <summary>
+        /// Numerically solves for θ given latitude φ using Newton-Raphson iteration.
+        /// Equation: 2θ + sin 2θ = π sin φ.
+        /// </summary>
+        /// <param name="phi">Latitude in radians.</param>
+        /// <returns>Auxiliary angle θ in radians.</returns>
+        static double SolveTheta(double phi) {
+            double s = Math.Sin(phi);
+            double theta = phi;
+            for (int i = 0; i < 12; i++) {
+                double f = 2.0 * theta + Math.Sin(2.0 * theta) - PI * s;
+                double fp = 2.0 + 2.0 * Math.Cos(2.0 * theta);
+                double d = f / fp;
+                theta -= d;
+                if (Math.Abs(d) < 1e-12) break;
+            }
+            return theta;
+        }
+
+        /// <summary>
+        /// Projects a 3D unit vector to 2D Mollweide coordinates.
+        /// </summary>
+        /// <param name="u">Unit vector on the sphere.</param>
+        /// <returns>Projected 2D point in Mollweide space.</returns>
+        public static Vector2 Project(Double3 u) => Project(u, null, 0.0);
+
+        /// <summary>
+        /// Projects a 3D unit vector to 2D Mollweide coordinates with optional longitude override.
+        /// </summary>
+        /// <param name="u">Unit vector on the sphere.</param>
+        /// <param name="forceLongitude">Optional longitude in radians [-π, π]. If provided, overrides the calculated longitude for ambiguous points on the antimeridian.</param>
+        /// <returns>Projected 2D point in Mollweide space.</returns>
+        public static Vector2 Project(Double3 u, double? forceLongitude) => Project(u, forceLongitude, 0.0);
+
+        /// <summary>
+        /// Projects a 3D unit vector to 2D Mollweide coordinates with optional longitude override and central meridian offset.
+        /// </summary>
+        /// <param name="u">Unit vector on the sphere.</param>
+        /// <param name="forceLongitude">Optional longitude in radians [-π, π]. If provided, overrides the calculated longitude for ambiguous points on the antimeridian.</param>
+        /// <param name="centralMeridianOffsetDegrees">Central meridian offset in degrees. Positive values shift the center eastward.</param>
+        /// <returns>Projected 2D point in Mollweide space.</returns>
+        public static Vector2 Project(Double3 u, double? forceLongitude, double centralMeridianOffsetDegrees) {
+            // Apply central meridian offset by rotating around Y-axis (negative to shift center eastward)
+            Double3 rotated = RotateAroundY(u, -centralMeridianOffsetDegrees);
+
+            // Convert to latitude and longitude
+            Double3 normalized = rotated.normalized;
+            double phi = Math.Asin(Math.Clamp(normalized.y, -1.0, 1.0)); // latitude in radians [-π/2, π/2]
+            double lam = forceLongitude ?? Math.Atan2(normalized.x, -normalized.z); // longitude in radians [-π, π]
+
+            const double EPS = 1e-12;
+            if (lam > Math.PI - EPS) lam = Math.PI - EPS;
+            if (lam < -Math.PI + EPS) lam = -Math.PI + EPS;
+
+            double theta = SolveTheta(phi);
+            float x = (float)((TWO_SQRT2 / PI) * lam * Math.Cos(theta));
+            float y = (float)(SQRT2 * Math.Sin(theta));
+            return new Vector2(x, y);
+        }
+
+        #endregion
+
+        #region Interpolation
+
+        /// <summary>
+        /// Interpolates between two 3D sphere points to find the point that projects to a target x-coordinate.
+        /// Uses spherical linear interpolation (slerp) and binary search to find the intersection.
+        /// </summary>
+        public static Vector2 InterpolateAndProject(Double3 point1, Double3 point2, float targetX) => InterpolateAndProject(point1, point2, targetX, 0.0);
+
+        /// <summary>
+        /// Interpolates between two 3D sphere points to find the point that projects to a target x-coordinate with central meridian offset.
+        /// Uses spherical linear interpolation (slerp) and binary search to find the intersection.
+        /// </summary>
+        public static Vector2 InterpolateAndProject(Double3 point1, Double3 point2, float targetX, double centralMeridianOffsetDegrees) {
+            const int maxIterations = 20;
+            const double tolerance = 0.001;
+
+            double t = 0.5; // Start at midpoint
+            double tMin = 0.0;
+            double tMax = 1.0;
+
+            for (int i = 0; i < maxIterations; i++) {
+                // Spherical linear interpolation
+                Double3 interpolated = Double3.Slerp(point1, point2, t);
+                Vector2 projected = Project(interpolated, null, centralMeridianOffsetDegrees);
+
+                double error = projected.x - targetX;
+                if (Math.Abs(error) < tolerance) return projected;
+
+                // Binary search adjustment
+                if (error > 0) tMax = t;
+                else tMin = t;
+
+                t = (tMin + tMax) * 0.5;
+            }
+
+            // Return best approximation
+            Double3 finalInterpolated = Double3.Slerp(point1, point2, t);
+            return Project(finalInterpolated, null, centralMeridianOffsetDegrees);
+        }
+
+        #endregion
+
+        #region Polygon Projection
+
+        /// <summary>
+        /// Project an entire polygon to mollweide.
+        /// </summary>
+        public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary) => ProjectSimplePolygon(boundary, 0.0);
+
+        /// <summary>
+        /// Project an entire polygon to mollweide with central meridian offset.
+        /// </summary>
+        public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary, double centralMeridianOffsetDegrees) {
+            // Apply rotation to all boundary points before determining quadrant (negative to shift center eastward)
+            List<Double3> rotatedBoundary = boundary.ConvertAll(point => RotateAroundY(point, -centralMeridianOffsetDegrees));
+            double quadrant = rotatedBoundary.ConvertAll(position => position.x < 0 ? -1 : 1).Average() >= 0 ? Math.PI : -Math.PI;
+
+            List<Vector2> projected = new List<Vector2>();
+            for (int i = 0; i < rotatedBoundary.Count; i++) {
+                var A = rotatedBoundary[i];
+
+                bool isOnSeam = GeoUtils.IsOnAntimeridian(A, 1e-9);
+                Vector2 projectedA = isOnSeam ? Project(boundary[i], quadrant, centralMeridianOffsetDegrees) : Project(boundary[i], null, centralMeridianOffsetDegrees);
+                projected.Add(projectedA);
+            }
+
+            return projected;
+        }
+
+        /// <summary>
+        /// Project 3d orthographic shape to split polygons in mollweide.
+        /// </summary>
+        public static List<List<Vector2>> ProjectSplitPolygons(Double3 centre, List<Double3> boundary, (int index, byte type)[] crossingData) => ProjectSplitPolygons(centre, boundary, crossingData, 0.0);
+
+        /// <summary>
+        /// Project 3d orthographic shape to split polygons in mollweide with central meridian offset.
+        /// </summary>
+        public static List<List<Vector2>> ProjectSplitPolygons(Double3 centre, List<Double3> boundary, (int index, byte type)[] crossingData, double centralMeridianOffsetDegrees) {
+            // Apply rotation before splitting (negative to shift center eastward)
+            List<Double3> rotatedBoundary = boundary.ConvertAll(point => RotateAroundY(point, -centralMeridianOffsetDegrees));
+            Double3 rotatedCentre = RotateAroundY(centre, -centralMeridianOffsetDegrees);
+
+            var (left, right, seams) = AntimeridianCrossing.SplitPolygonAtAntimeridian(rotatedBoundary, crossingData);
+
+            Double3 GetPosition(int index) => index == 0 ? rotatedCentre : index < 0 ? seams[(index * -1) - 1] : rotatedBoundary[index - 1];
+            Vector2 ProjectToQuadrant(Double3 A, double quadrant) {
+                bool isOnSeam = GeoUtils.IsOnAntimeridian(A, 1e-9);
+                return isOnSeam ? Project(A, quadrant, 0.0) : Project(A, null, 0.0);
+            }
+
+            var projected = new List<List<Vector2>> { new List<Vector2>(), new List<Vector2>() };
+            var lists = new[] { left, right };
+
+            for (int j = 0; j < 2; j++) {
+                var list = lists[j];
+                double quadrant = j == 1 ? Math.PI : -Math.PI;
+
+                for (int index = 0; index < list.Count; index++) {
+                    int i = list[index];
+                    var A = GetPosition(i);
+                    var projectedA = ProjectToQuadrant(A, quadrant);
+                    projected[j].Add(projectedA);
+                }
+            }
+
+            return projected;
+        }
+
+        /// <summary>
+        /// Project polygon to mollweide.
+        /// </summary>
+        public static List<List<Vector2>> ProjectPolygon(Double3 centre, List<Double3> boundary) => ProjectPolygon(centre, boundary, 0.0);
+
+        /// <summary>
+        /// Project polygon to mollweide with central meridian offset.
+        /// </summary>
+        public static List<List<Vector2>> ProjectPolygon(Double3 centre, List<Double3> boundary, double centralMeridianOffsetDegrees) {
+            // Apply rotation before checking for antimeridian crossing (negative to shift center eastward)
+            List<Double3> rotatedBoundary = boundary.ConvertAll(point => RotateAroundY(point, -centralMeridianOffsetDegrees));
+            bool crossesAntimeridian = AntimeridianCrossing.CrossesAntimeridian(rotatedBoundary, out var crossingData);
+
+            List<List<Vector2>> polygons = new List<List<Vector2>>();
+            if (!crossesAntimeridian) polygons.Add(ProjectSimplePolygon(boundary, centralMeridianOffsetDegrees));
+            else polygons.AddRange(ProjectSplitPolygons(centre, boundary, crossingData, centralMeridianOffsetDegrees));
+
+            return polygons;
+        }
+
+        #endregion
+
+        #region Antimeridian Crossing
+
+        /// <summary>
+        /// Class for antimeridian crossing detection and splitting.
+        /// </summary>
+        public static class AntimeridianCrossing {
+
+            // /// <summary>
+            // /// Determine which side of the antimeridian a point is on: 0=right (x>0), 1=left (x<0)
+            // /// </summary>
+            // static int SideOf(Double3 point) => point.x > 0 ? 1 : 0;
+
+            /// <summary>
+            /// Checks if polygon crosses antimeridian and distinguishes between:
+            /// - Colinear: edge/vertices on antimeridian but polygon on one side (no split needed)
+            /// - Divides: polygon has vertices on both sides (requires splitting)
+            /// </summary>
+            public static bool CrossesAntimeridian(List<Double3> polygon, out (int index, byte type)[] data) {
+                int dataIndex = 0;
+                data = new (int index, byte type)[2]; // (type) 0=vertex, 1=edge
+
+                // Track which sides have vertices NOT on the antimeridian
+                bool hasLeftSideVertex = false;   // x < 0 side
+                bool hasRightSideVertex = false;  // x > 0 side
+
+                for (int i = 0; i < polygon.Count; i++) {
+                    int j = (i + 1) % polygon.Count;
+
+                    var A = polygon[i];
+                    var B = polygon[j];
+
+                    // Track which sides have actual vertices (not just on the antimeridian)
+                    if (!GeoUtils.IsOnAntimeridian(A, ε) && A.z > 0) {
+                        if (SideOf(A) == 0) hasLeftSideVertex = true;
+                        else hasRightSideVertex = true;
+                    }
+
+                    if (dataIndex == 2) continue;
+
+                    if (GeoUtils.IsOnAntimeridian(A, ε)) {
+                        data[dataIndex++] = (index: i, type: 0); // register vertex as an edge endpoint
+                        continue;
+                    }
+
+                    if (GeoUtils.IsOnAntimeridian(B, ε)) continue; // skip, let it check again next iteration
+
+                    // z < 0 === prime meridian
+                    int sideA = A.z > 0 ? SideOf(A) : -1;
+                    int sideB = B.z > 0 ? SideOf(B) : -1;
+
+                    if (sideA != sideB && sideA != -1 && sideB != -1) data[dataIndex++] = (index: i, type: 1);
+                }
+
+                // Only return true if:
+                // 1. We found crossing data (edges or vertices on antimeridian)
+                // 2. AND the polygon has vertices on BOTH sides (truly divides)
+                // If vertices are only on one side, it's just colinear - no split needed
+                bool hasCrossingData = dataIndex == 2;
+                bool trulyDivides = hasLeftSideVertex && hasRightSideVertex;
+
+                return hasCrossingData && trulyDivides;
+            }
+
+            public static (List<int> left, List<int> right, List<Double3> seams) SplitPolygonAtAntimeridian(List<Double3> polygon, (int index, byte type)[] data) {
+                List<int> left = new List<int>();
+                List<int> right = new List<int>();
+                List<Double3> seams = new List<Double3>();
+
+                int leftSeamIndex = -1;
+                int rightSeamIndex = -1;
+
+                void Push(int side, int vertexIndex) {
+                    if (side == 1) right.Add(vertexIndex);
+                    else left.Add(vertexIndex);
+                }
+
+                void Register(int side) {
+                    if (side == 1) rightSeamIndex = rightSeamIndex == -1 ? right.Count : rightSeamIndex;
+                    else leftSeamIndex = leftSeamIndex == -1 ? left.Count : leftSeamIndex;
+                }
+
+                int dataIndex = 0;
+                int currentSide = -1;
+                for (int i = 0; i < polygon.Count; i++) {
+                    int j = (i + 1) % polygon.Count;
+
+                    var A = polygon[i];
+                    var B = polygon[j];
+
+                    if (currentSide == -1) currentSide = SideOf(A);
+                    var (index, type) = dataIndex < data.Length ? data[dataIndex] : (-1, (byte)0);
+
+                    // Not at antimeridian, just add to current side
+                    if (i != index) {
+                        Push(currentSide, i + 1);
+                        continue;
+                    }
+
+                    // Vertex is AT antimeridian, add to both sides
+                    if (type == 0) {
+                        Push(currentSide, i + 1);
+
+                        currentSide = currentSide == 0 ? 1 : 0;
+                        Push(currentSide, i + 1);
+
+                        // revert side flip
+                        currentSide = SideOf(B);
+                    }
+                    // Edge crosses antimeridian, calculate intersection and add it to both sides
+                    else {
+                        if (!Sphere.TryMinorArcAntiMeridianIntersection(A, B, out var seamPoint, ε)) throw new Exception("Failed to calculate intersection");
+
+                        Push(currentSide, i + 1); // only add current, next will be handled by the loop
+
+                        seams.Add(seamPoint);
+
+                        Register(currentSide);
+                        Push(currentSide, seams.Count * -1);
+
+                        currentSide = currentSide == 0 ? 1 : 0;
+                        Register(currentSide);
+                        Push(currentSide, seams.Count * -1);
+                    }
+
+                    dataIndex++;
+                }
+
+                // Detect hemisphere by checking average Y coordinate
+                double avgY = 0;
+                for (int i = 0; i < polygon.Count; i++) avgY += polygon[i].y;
+                avgY /= polygon.Count;
+                bool isNorthHemisphere = avgY > 0;
+
+                return (left, right, seams);
+            }
+        }
+
+        #endregion
+    }
+}
+
+

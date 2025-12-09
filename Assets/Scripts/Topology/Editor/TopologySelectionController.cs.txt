@@ -1,0 +1,281 @@
+using Basanos.Topology.Editor.Selection;
+using Basanos.Topology.Selection;
+using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Spherical;
+using UnityEditor;
+using UnityEngine;
+
+namespace Basanos.Topology.Editor {
+    #region Topology Selection Controller
+    /// <summary>
+    /// Handles selection input processing.
+    /// Converts user input to Triangle/Vertex and manages error handling.
+    /// </summary>
+    public class TopologySelectionController {
+        // Runtime selection state
+        Vertex? _selectedVertex;
+        Triangle? _selectedTriangle;
+        bool _hasValidSelection;
+        string _lastError;
+
+        /// <summary>
+        /// Gets the currently selected vertex (if any).
+        /// </summary>
+        public Vertex? SelectedVertex => _selectedVertex;
+
+        /// <summary>
+        /// Gets the currently selected triangle (if any).
+        /// </summary>
+        public Triangle? SelectedTriangle => _selectedTriangle;
+
+        /// <summary>
+        /// Gets whether a valid selection is currently set.
+        /// </summary>
+        public bool HasValidSelection => _hasValidSelection;
+
+        /// <summary>
+        /// Gets the last error message.
+        /// </summary>
+        public string GetLastError() => _lastError;
+
+        /// <summary>
+        /// Checks if there was an error in the last operation.
+        /// </summary>
+        public bool HasError() => !string.IsNullOrEmpty(_lastError);
+
+        /// <summary>
+        /// Clears the last error.
+        /// </summary>
+        public void ClearError() => _lastError = null;
+
+        /// <summary>
+        /// Manually triggers a mesh color update for the current selected vertex.
+        /// Useful when mesh is regenerated or needs to be refreshed.
+        /// </summary>
+        public void RefreshMeshColors() => UpdatePlanetMeshColors();
+
+        /// <summary>
+        /// Sets the selection from a world position on the sphere.
+        /// Converts the position to all coordinate representations.
+        /// </summary>
+        public bool SelectFromPosition(Double3 worldPos, bool jumpToCell = false) {
+            var geographic = Sphere.ToGeographic(worldPos.normalized);
+            var primal = SubdividedIcosahedron.Builder.GetOrBuild(SelectionState.Resolution);
+
+            if (SelectionState.EntityType == EntityType.Triangle) {
+                // For triangular mode, convert to triangle
+                Double3 direction = Sphere.FromGeographic(geographic.longitude, geographic.latitude);
+                Triangle triangle = primal.GetTriangle(direction);
+                _selectedTriangle = triangle;
+                _hasValidSelection = true;
+                
+                SyncAllCoordinatesFromTriangle(triangle);
+                
+                if (jumpToCell) JumpToTriangle(triangle);
+            } else {
+                // For hexagonal modes, use vertex
+                var vertex = primal.FromGeographic(geographic.longitude, geographic.latitude);
+                
+                _selectedVertex = vertex;
+                _hasValidSelection = true;
+                
+                SyncAllCoordinatesFromVertex(vertex);
+                
+                if (jumpToCell) JumpToVertex(vertex);
+            }
+
+            ClearError();
+            return true;
+        }
+
+        /// <summary>
+        /// Updates the selection based on current data and mode.
+        /// </summary>
+        public bool UpdateSelection(bool jumpToCell = false) {
+            ClearError();
+            ClearSelection();
+
+            try {
+                if (SelectionState.EntityType == EntityType.Triangle)
+                    return UpdatePrimalSelection(jumpToCell);
+                else
+                    return UpdateDualSelection(jumpToCell);
+            } catch (System.Exception e) {
+                SetError($"Failed to update selection: {e.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Clears the current selection.
+        /// </summary>
+        public void ClearSelection() {
+            _selectedVertex = null;
+            _selectedTriangle = null;
+            _hasValidSelection = false;
+        }
+
+        /// <summary>
+        /// Selection mode enum for input methods.
+        /// </summary>
+        public enum SelectionModeEnum { LatLon, PackedIndex, Address }
+
+        /// <summary>
+        /// Updates the dual (vertex) selection.
+        /// </summary>
+        bool UpdateDualSelection(bool jumpToCell) {
+            Vertex vertex;
+            string error;
+
+            var selectionMode = (SelectionModeEnum)TopologyEditorPreferences.ProbeMode;
+            switch (selectionMode) {
+                case SelectionModeEnum.LatLon:
+                    if (!TopologyCoordinateConverter.TryLatLonToVertex(TopologyEditorPreferences.ProbeLat, TopologyEditorPreferences.ProbeLon, SelectionState.Resolution, out vertex, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case SelectionModeEnum.PackedIndex:
+                    if (!TopologyCoordinateConverter.TryPackedIndexToVertex(TopologyEditorPreferences.PackedIndexInput, SelectionState.Resolution, out vertex, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case SelectionModeEnum.Address:
+                    if (!TopologyCoordinateConverter.TryAddressToVertex(SelectionState.Resolution, TopologyEditorPreferences.AddressFace, TopologyEditorPreferences.AddressI, TopologyEditorPreferences.AddressJ, out vertex, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                default:
+                    SetError("Unknown selection mode");
+                    return false;
+            }
+
+            _selectedVertex = vertex;
+            _hasValidSelection = true;
+
+            SyncAllCoordinatesFromVertex(vertex);
+
+            if (jumpToCell) JumpToVertex(vertex);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Updates the primal (triangle) selection.
+        /// </summary>
+        bool UpdatePrimalSelection(bool jumpToCell) {
+            Triangle triangle;
+            string error;
+
+            var selectionMode = (SelectionModeEnum)TopologyEditorPreferences.ProbeMode;
+            switch (selectionMode) {
+                case SelectionModeEnum.LatLon:
+                    if (!TopologyCoordinateConverter.TryLatLonToTriangle(TopologyEditorPreferences.ProbeLat, TopologyEditorPreferences.ProbeLon, SelectionState.Resolution, out triangle, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case SelectionModeEnum.PackedIndex:
+                    if (!TopologyCoordinateConverter.TryPackedIndexToTriangle(TopologyEditorPreferences.PackedIndexInput, SelectionState.Resolution, out triangle, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                case SelectionModeEnum.Address:
+                    if (!TopologyCoordinateConverter.TryAddressToTriangle(SelectionState.Resolution, TopologyEditorPreferences.AddressFace, TopologyEditorPreferences.AddressI, TopologyEditorPreferences.AddressJ, TopologyEditorPreferences.AddressSubIndex, out triangle, out error)) {
+                        SetError(error);
+                        return false;
+                    }
+                    break;
+
+                default:
+                    SetError("Unknown selection mode");
+                    return false;
+            }
+
+            _selectedTriangle = triangle;
+            _hasValidSelection = true;
+
+            SyncAllCoordinatesFromTriangle(triangle);
+
+            if (jumpToCell) JumpToTriangle(triangle);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Jumps the scene view to the vertex position.
+        /// </summary>
+        void JumpToVertex(Vertex vertex) {
+            if (SceneView.lastActiveSceneView == null) return;
+
+            Vector3 center = (SubdividedIcosahedron.GetCartesianSafe(vertex) * SelectionState.Radius).ToVector3();
+            SceneView.lastActiveSceneView.pivot = center;
+            SceneView.lastActiveSceneView.size = SelectionState.Radius * 0.1f;
+            SceneView.lastActiveSceneView.Repaint();
+        }
+
+        /// <summary>
+        /// Jumps the scene view to the triangle centroid.
+        /// </summary>
+        void JumpToTriangle(Triangle triangle) {
+            if (SceneView.lastActiveSceneView == null) return;
+
+            Vector3 centroid = SubdividedIcosahedron.GetCentroid(triangle, SelectionState.Radius).ToVector3();
+            SceneView.lastActiveSceneView.pivot = centroid;
+            SceneView.lastActiveSceneView.size = SelectionState.Radius * 0.1f;
+            SceneView.lastActiveSceneView.Repaint();
+        }
+
+        /// <summary>
+        /// Syncs all coordinate representations from a vertex.
+        /// </summary>
+        void SyncAllCoordinatesFromVertex(Vertex vertex) {
+            TopologyCoordinateConverter.VertexToLatLon(vertex, out double lat, out double lon);
+            TopologyEditorPreferences.ProbeLat = lat;
+            TopologyEditorPreferences.ProbeLon = lon;
+
+            TopologyEditorPreferences.PackedIndexInput = TopologyCoordinateConverter.VertexToPackedIndex(vertex);
+
+            TopologyEditorPreferences.AddressFace = vertex.Face;
+            TopologyEditorPreferences.AddressI = vertex.i;
+            TopologyEditorPreferences.AddressJ = vertex.j;
+            TopologyEditorPreferences.AddressSubIndex = 0;
+        }
+
+        /// <summary>
+        /// Syncs all coordinate representations from a triangle.
+        /// </summary>
+        void SyncAllCoordinatesFromTriangle(Triangle triangle) {
+            TopologyCoordinateConverter.TriangleToLatLon(triangle, out double lat, out double lon);
+            TopologyEditorPreferences.ProbeLat = lat;
+            TopologyEditorPreferences.ProbeLon = lon;
+
+            TopologyEditorPreferences.PackedIndexInput = TopologyCoordinateConverter.TriangleToPackedIndex(triangle);
+
+            TopologyEditorPreferences.AddressFace = triangle.Face;
+            TopologyEditorPreferences.AddressI = triangle.i;
+            TopologyEditorPreferences.AddressJ = triangle.j;
+            TopologyEditorPreferences.AddressSubIndex = triangle.r;
+        }
+
+        /// <summary>
+        /// Sets an error message.
+        /// </summary>
+        void SetError(string message) {
+            _lastError = message;
+            Debug.LogError($"Topology: {message}");
+        }
+
+    }
+    #endregion
+}
+

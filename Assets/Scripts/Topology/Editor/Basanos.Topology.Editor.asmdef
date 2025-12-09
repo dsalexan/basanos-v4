@@ -1,0 +1,23 @@
+{
+    "name": "Basanos.Topology.Editor",
+    "rootNamespace": "Basanos",
+    "references": [
+        "Basanos.Topology.Runtime",
+        "Unity.Mathematics",
+        "Basanos.Utilities",
+        "Basanos.Runtime",
+        "Basanos.Interaction.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
+

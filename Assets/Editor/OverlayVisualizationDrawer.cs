@@ -1,10 +1,8 @@
-using Basanos.ICS.Editor.Overlay;
-using Basanos.ICS.Runtime.Base;
 using UnityEditor;
 using UnityEngine;
 using Basanos.Runtime;
 using System.Collections.Generic;
-using Basanos.ICS.Runtime.Projection;
+using Basanos.Utilities.Mathematics.Projection;
 
 namespace Basanos.Editor {
     /// <summary>
@@ -13,9 +11,12 @@ namespace Basanos.Editor {
     /// </summary>
     [InitializeOnLoad]
     public static class OverlayVisualizationDrawer {
-        const string SETTINGS_PATH = "Assets/Settings/PlanetMeshSettings.asset";
-        static PlanetMeshSettings _cachedSettings;
+        #region Fields
+        const string SETTINGS_PATH = "Assets/Settings/PlanetSettings.asset";
+        static PlanetSettings _cachedSettings;
+        #endregion
 
+        #region Lifecycle
         static OverlayVisualizationDrawer() {
             SceneView.duringSceneGui += OnSceneGUI;
             EditorApplication.projectChanged += OnProjectChanged;
@@ -36,6 +37,7 @@ namespace Basanos.Editor {
         static void OnBeforeAssemblyReload() {
             MollweideLineRendererManager.Cleanup();
         }
+        #endregion
 
         /// <summary>
         /// Scene GUI callback for drawing geographic overlays.
@@ -51,12 +53,12 @@ namespace Basanos.Editor {
         /// <summary>
         /// Draws all enabled overlays based on current state.
         /// </summary>
-        static void DrawOverlays(PlanetMeshSettings settings) {
+        static void DrawOverlays(PlanetSettings settings) {
             try {
-                float radius = settings != null ? settings.GetRadius() : 1000f;
+                float radius = settings.GetRadius();
                 var projectionType = OverlayVisualizationState.ProjectionType;
                 
-                if (projectionType == ProjectionType.Orthographic3D) {
+                if (projectionType == SphereProjectionType.Orthographic3D) {
                     // Hide Mollweide LineRenderers when in Orthographic3D mode
                     MollweideLineRendererManager.HideAll();
                     
@@ -96,8 +98,8 @@ namespace Basanos.Editor {
                         Vector3 axis135West = Quaternion.Euler(0, -135, 0) * Vector3.left;
                         Handles.DrawWireArc(Vector3.zero, axis135West, Vector3.up, -180, radius);
                     }
-                } else if (projectionType == ProjectionType.Mollweide) {
-                    float centralMeridianOffset = settings != null ? settings.CentralMeridianOffset : 0f;
+                } else if (projectionType == SphereProjectionType.Mollweide) {
+                    float centralMeridianOffset = settings.CentralMeridianOffset;
                     MollweideLineRendererManager.UpdateLineRenderers(radius, centralMeridianOffset);
                 }
             } catch (System.Exception ex) {
@@ -325,14 +327,13 @@ namespace Basanos.Editor {
         /// <summary>
         /// Gets the current planet mesh settings asset with caching.
         /// </summary>
-        static PlanetMeshSettings GetSettings() {
-            if (_cachedSettings == null) _cachedSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>(SETTINGS_PATH);
+        static PlanetSettings GetSettings() {
+            if (_cachedSettings == null) _cachedSettings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(SETTINGS_PATH);
             if (_cachedSettings == null) {
-                // Try to find it anywhere in the project
-                string[] guids = AssetDatabase.FindAssets("t:PlanetMeshSettings");
+                string[] guids = AssetDatabase.FindAssets("t:PlanetSettings");
                 if (guids.Length > 0) {
                     string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                    _cachedSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>(path);
+                    _cachedSettings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(path);
                 }
             }
             return _cachedSettings;

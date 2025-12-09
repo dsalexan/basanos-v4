@@ -1,52 +1,49 @@
-using Basanos.ICS.Runtime.Projection;
+using Basanos.Utilities.Mathematics.Projection;
 using UnityEngine;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime
+{
     /// <summary>
     /// Shared state for overlay visualization editor tools and scene view overlays.
     /// </summary>
-    public static class OverlayVisualizationState {
+    public static class OverlayVisualizationState
+    {
+        #region Toggles
         /// <summary>
         /// Gets or sets whether the equator overlay is enabled in the scene view.
         /// </summary>
         public static bool EquatorEnabled { get; set; } = true;
 
-    /// <summary>
-    /// Gets or sets whether the antimeridian overlay is enabled in the scene view.
-    /// </summary>
-    public static bool AntimeridianEnabled { get; set; } = true;
+        /// <summary>
+        /// Gets or sets whether the antimeridian overlay is enabled in the scene view.
+        /// </summary>
+        public static bool AntimeridianEnabled { get; set; } = true;
 
-    /// <summary>
-    /// Gets or sets whether the 45° meridians overlay is enabled in the scene view.
-    /// Shows both -45° and +45° longitude lines.
-    /// </summary>
-    public static bool Meridians45Enabled { get; set; } = false;
+        /// <summary>
+        /// Gets or sets whether the 45° meridians overlay is enabled in the scene view.
+        /// Shows both -45° and +45° longitude lines.
+        /// </summary>
+        public static bool Meridians45Enabled { get; set; } = false;
 
-    /// <summary>
-    /// Gets or sets whether the 90° meridians overlay is enabled in the scene view.
-    /// Shows both -90° and +90° longitude lines.
-    /// </summary>
-    public static bool Meridians90Enabled { get; set; } = false;
+        /// <summary>
+        /// Gets or sets whether the 90° meridians overlay is enabled in the scene view.
+        /// Shows both -90° and +90° longitude lines.
+        /// </summary>
+        public static bool Meridians90Enabled { get; set; } = false;
 
-    /// <summary>
-    /// Gets or sets whether the 135° meridians overlay is enabled in the scene view.
-    /// Shows both -135° and +135° longitude lines.
-    /// </summary>
-    public static bool Meridians135Enabled { get; set; } = false;
+        /// <summary>
+        /// Gets or sets whether the 135° meridians overlay is enabled in the scene view.
+        /// Shows both -135° and +135° longitude lines.
+        /// </summary>
+        public static bool Meridians135Enabled { get; set; } = false;
+        #endregion
 
-    /// <summary>
-    /// Gets or sets the projection type for overlay visualization.
-    /// </summary>
-    public static ProjectionType ProjectionType { get; set; } = ProjectionType.Orthographic3D;
-
-    /// <summary>
-    /// Gets the radius/scale for overlay rendering based on current planet settings.
-    /// </summary>
-    /// <param name="settings">Fallback settings if no planet exists.</param>
-    /// <returns>The radius/scale in Unity units.</returns>
-    public static float GetRadius(PlanetMeshSettings settings = null) {
-        return PlanetToolsState.GetSphereRadius(settings);
-    }
+        #region Projection
+        /// <summary>
+        /// Gets or sets the projection type for overlay visualization.
+        /// </summary>
+        public static SphereProjectionType ProjectionType { get; set; } = SphereProjectionType.Orthographic3D;
+        #endregion
 
         /// <summary>
         /// Gets whether any overlay is currently enabled.

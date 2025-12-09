@@ -1,7 +1,11 @@
 {
     "name": "Basanos.Runtime",
     "rootNamespace": "Basanos",
-    "references": ["GUID:446037f7524046fcbcb378caad55895f"],
+    "references": [
+        "Unity.Mathematics",
+        "Basanos.Utilities",
+        "Basanos.Topology.Runtime"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

@@ -1,5 +1,5 @@
 ﻿using System.Collections.Generic;
-using Basanos.ICS.Runtime.Base;
+using Basanos.Utilities.Mathematics;
 using UnityEngine;
 namespace Basanos.Runtime.Tectonics {
     public sealed class SpherePolygon {

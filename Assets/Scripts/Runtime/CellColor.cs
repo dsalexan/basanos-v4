@@ -1,12 +1,12 @@
 ﻿using System;
-using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
+using Basanos.Topology.DualSubdividedIcosahedron;
 using JetBrains.Annotations;
 using UnityEngine;
 
 namespace Basanos.Runtime {
     public static class CellColor {
         public struct ComputeOptions {
-            [CanBeNull] public Func<int, bool> IsProbed;
+            [CanBeNull] public Func<int, bool> IsSelected;
         }
         
         /// <summary>
@@ -28,10 +28,10 @@ namespace Basanos.Runtime {
         /// <summary>
         /// Compute cell color
         /// </summary>
-        public static Color Compute(DualSubdividedIcosahedronResolution topology, int cellIndex, ComputeOptions? options) {
+        public static Color Compute(Dual topology, int cellIndex, ComputeOptions? options) {
             if (options.HasValue) {
-                if (options.Value.IsProbed != null) {
-                    var isProbed = options.Value.IsProbed(cellIndex);
+                if (options.Value.IsSelected != null) {
+                    var isProbed = options.Value.IsSelected(cellIndex);
                     if (isProbed) return Color.white;
                 }
             }

@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2561cab720cbe114d862675b6390b6a5, type: 3}
+  m_Name: TopologyDebugSettings
+  m_EditorClassIdentifier: 
+  _enabled: 1
+  _usePlanetSettings: 1
+  _autoSyncFromInteraction: 1
+  _resolution: 3
+  _radius: 100
+  _seed: -1
+  _faceID: 12
+  _i: 7
+  _j: 1
+  _growthRadius: 1
+  _growthRandomness: 0
+  _drawVertex: 1
+  _drawFace: 0
+  _drawDualCell: 0
+  _drawNeighbourhood: 0
+  _drawRegionBoundary: 0
+  _drawGrowthLabels: 0
+  _drawGrowthNeighbours: 1

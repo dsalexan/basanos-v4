@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -8,16 +9,15 @@ namespace Basanos.Runtime.Features {
     /// Responds to timeline changes by creating/destroying feature GameObjects.
     /// </summary>
     public class FeaturesManager : MonoBehaviour {
+        #region Fields
         private static FeaturesManager _instance;
-
-        [SerializeField]
-        private float Radius = 100f;
-        
         [SerializeField]
         private List<Feature> _features = new();
 
         private Dictionary<string, GameObject> _activeFeatureObjects = new();
+        #endregion
 
+        #region Properties
         /// <summary>
         /// Gets the singleton instance of FeaturesManager.
         /// </summary>
@@ -38,17 +38,15 @@ namespace Basanos.Runtime.Features {
         /// Gets all features managed by this manager.
         /// </summary>
         public IReadOnlyList<Feature> Features => _features;
+        #endregion
 
+        #region Unity Lifecycle
         void Awake() {
             if (_instance != null && _instance != this) {
                 Destroy(gameObject);
                 return;
             }
             _instance = this;
-
-            // Load sphere radius from PlanetSettings if available
-            var planetSettings = PlanetSettings.GetInstance();
-            if (planetSettings != null) Radius = planetSettings.Radius;
 
             // Rebuild dictionary from existing child GameObjects (after Unity reload)
             RebuildActiveFeatureObjectsDict();
@@ -91,14 +89,18 @@ namespace Basanos.Runtime.Features {
             // Initial update to show features at current time
             UpdateActiveFeatures();
         }
+        #endregion
 
+        #region Event Handlers
         /// <summary>
         /// Handles timeline changes by updating active features.
         /// </summary>
         void HandleTimeChanged(double newTime) {
             UpdateActiveFeatures();
         }
+        #endregion
 
+        #region Feature Updates
         /// <summary>
         /// Updates which features are visible based on current timeline.
         /// Creates GameObjects for newly active features, destroys inactive ones.
@@ -131,9 +133,11 @@ namespace Basanos.Runtime.Features {
             var go = new GameObject();
             go.transform.SetParent(transform, worldPositionStays: false);
             go.transform.localScale = Vector3.one;
+
+            var planetSettings = PlanetSettings.GetInstance();
             
             var featureObject = go.AddComponent<FeatureObject>();
-            featureObject.Initialize(feature, Radius);
+            featureObject.Initialize(feature, planetSettings.GetResolution(), planetSettings.GetRadius());
             
             _activeFeatureObjects[feature.ID] = go;
         }
@@ -219,11 +223,13 @@ namespace Basanos.Runtime.Features {
         /// Refreshes all active feature visualizations.
         /// </summary>
         void RefreshAllFeatures() {
+            var planetSettings = PlanetSettings.GetInstance();
+            
             foreach (var kvp in _activeFeatureObjects) {
                 var featureObject = kvp.Value.GetComponent<FeatureObject>();
                 if (featureObject != null) {
                     var feature = _features.FirstOrDefault(f => f.ID == kvp.Key);
-                    if (feature != null) featureObject.Initialize(feature, Radius);
+                    if (feature != null) featureObject.Initialize(feature, planetSettings.GetResolution(), planetSettings.GetRadius());
                 }
             }
         }
@@ -237,14 +243,17 @@ namespace Basanos.Runtime.Features {
             if (feature == null) return;
 
             if (_activeFeatureObjects.TryGetValue(featureID, out var go)) {
+                var planetSettings = PlanetSettings.GetInstance();
+                
                 // Object already exists, just update it
                 var featureObject = go.GetComponent<FeatureObject>();
-                if (featureObject != null) featureObject.UpdateVisualization(Radius);
+                if (featureObject != null) featureObject.UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
             } else {
                 // Feature doesn't have a GameObject yet, create it
                 CreateFeatureObject(feature);
             }
         }
+        #endregion
     }
 }
 

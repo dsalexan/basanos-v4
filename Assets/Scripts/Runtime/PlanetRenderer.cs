@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Basanos.ICS.Runtime.DualSubdividedIcosahedron;
+using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEngine;
 
 namespace Basanos.Runtime {
@@ -78,10 +78,15 @@ namespace Basanos.Runtime {
             UpdateMaterialBuffer();
         }
 
-        public new Color[] ComputeCellsColors(int resolution, CellCollection? Probe = null) {
-            var dualMesh = DualSubdividedIcosahedronBuilder.GetOrBuild(resolution);
-
-            HashSet<int>? ProbedCells = Probe?.ComputeCells(dualMesh); 
+        /// <summary>
+        /// It computes the color of each cell based on its index.
+        /// It also takes in consideration the cell "state" (atm, just if it is selected or not).
+        /// </summary>
+        /// <param name="resolution"></param>
+        /// <param name="selectedRegion"></param>
+        /// <returns></returns>
+        public new Color[] ComputeCellsColors(int resolution, HashSet<int>? selectedRegion = null) {
+            var dualMesh = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
                 
             // Build cell color array based on mode
             var colors = new Color[dualMesh.Cells.Length];
@@ -89,7 +94,7 @@ namespace Basanos.Runtime {
             // Build color for each cell
             for (int cellIndex = 0; cellIndex < dualMesh.Cells.Length; cellIndex++) {
                 colors[cellIndex] = CellColor.Compute(dualMesh, cellIndex, new() {
-                    IsProbed = ProbedCells == null ? null : i => ProbedCells.Contains(i) 
+                    IsSelected = selectedRegion == null ? null : selectedRegion.Contains 
                 });
             }
 

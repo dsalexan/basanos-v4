@@ -1,7 +1,8 @@
+using System.Collections.Generic;
 using System.Linq;
+using Basanos.Interaction.Runtime;
 using Basanos.Runtime;
 using Basanos.Runtime.Features;
-using Basanos.Runtime.Selection;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,6 +13,9 @@ namespace Basanos.Editor.Features {
     /// </summary>
     public class FeatureToolsWindow : EditorWindow {
         private Vector2 _scrollPos;
+        private InteractionManager _interactionManager;
+        private InteractionController _interactionController;
+        private PlanetSettings _planetSettings;
         private double _timelineValue = 0.0;
         private FeatureType _filterType = FeatureType.Craton;
         private Feature _selectedFeature;
@@ -20,8 +24,9 @@ namespace Basanos.Editor.Features {
         private bool _featuresByTypeFoldout = true;
         private bool _selectionInfoFoldout = true;
         
-        // Cached selection info from SelectionState
-        private CellCollection? _currentSelection;
+        // Cached selection info from interaction
+        private CellRegionSpec? _currentSelection;
+        private HashSet<int> _currentSelectionCells;
         
         // Growth parameters
         private float _growthRandomness = 0.0f;
@@ -37,34 +42,22 @@ namespace Basanos.Editor.Features {
         void OnEnable() {
             // Load initial timeline value
             if (Timeline.Instance != null) _timelineValue = Timeline.Instance.CurrentTime;
-            
-            // Subscribe to selection events
-            SelectionState.OnSelectionChanged += HandleSelectionChanged;
-            SelectionState.OnEnabledChanged += HandleSelectionEnabledChanged;
-            
-            // Initialize current selection
-            _currentSelection = SelectionState.GetCurrentSelection();
+
+            AutoFindInteractionTargets();
+            SubscribeInteractionEvents();
+            _currentSelection = GetCurrentSelectionSpec();
         }
 
         void OnDisable() {
-            // Unsubscribe from selection events
-            SelectionState.OnSelectionChanged -= HandleSelectionChanged;
-            SelectionState.OnEnabledChanged -= HandleSelectionEnabledChanged;
+            UnsubscribeInteractionEvents();
         }
 
         /// <summary>
-        /// Handles selection changes from SelectionState.
+        /// Handles selection changes from InteractionController.
         /// </summary>
-        void HandleSelectionChanged(CellCollection? selection) {
+        void HandleSelectionChanged(CellRegionSpec? selection, HashSet<int> cells) {
             _currentSelection = selection;
-            Repaint();
-        }
-
-        /// <summary>
-        /// Handles enabled state changes from SelectionState.
-        /// </summary>
-        void HandleSelectionEnabledChanged(bool enabled) {
-            _currentSelection = SelectionState.GetCurrentSelection();
+            _currentSelectionCells = cells;
             Repaint();
         }
 
@@ -101,15 +94,18 @@ namespace Basanos.Editor.Features {
             EditorGUI.indentLevel++;
             EditorGUILayout.Space(5);
 
-            if (!SelectionState.IsEnabled) {
-                EditorGUILayout.HelpBox("Selection is disabled. Enable it in ICS Tools window to use selection features.", MessageType.Warning);
-            } else if (_currentSelection == null) {
-                EditorGUILayout.HelpBox("No cell selection available. Select a cell in ICS Tools window to use it here.", MessageType.Info);
+            if (_interactionController == null) {
+                EditorGUILayout.HelpBox("InteractionController not found. Open Interaction window or assign one in the scene.", MessageType.Warning);
+            } else if (!_interactionController.IsEnabled) {
+                EditorGUILayout.HelpBox("Selection is disabled. Enable it via Interaction tools to use selection features.", MessageType.Warning);
+            } else if (_currentSelection == null || _currentSelectionCells == null || _currentSelectionCells.Count == 0) {
+                EditorGUILayout.HelpBox("No cell selection available. Use Interaction tools to pick a cell.", MessageType.Info);
             } else {
-                EditorGUILayout.LabelField("Selection Type:", _currentSelection.Value.Type.ToString());
+                EditorGUILayout.LabelField("Selection Type:", _currentSelection.Value.Mode.ToString());
                 EditorGUILayout.LabelField("Vertex:", $"R{_currentSelection.Value.Vertex.Resolution}:F{_currentSelection.Value.Vertex.Face} ({_currentSelection.Value.Vertex.i}, {_currentSelection.Value.Vertex.j})");
+                EditorGUILayout.LabelField("Selected Cells:", _currentSelectionCells.Count.ToString());
                 
-                if (_currentSelection.Value.Type == CellCollection.CollectionType.Growth && _currentSelection.Value.GrowthOptions.HasValue) {
+                if (_currentSelection.Value.Mode == CellRegionSpec.RegionMode.Growth && _currentSelection.Value.GrowthOptions.HasValue) {
                     var growth = _currentSelection.Value.GrowthOptions.Value;
                     EditorGUILayout.LabelField("Growth Radius:", growth.radius.ToString());
                     EditorGUILayout.LabelField("Randomness:", growth.randomness.ToString("F2"));
@@ -295,7 +291,7 @@ namespace Basanos.Editor.Features {
         /// Creates a new feature with default values.
         /// </summary>
         void CreateNewFeature() {
-            var newFeature = FeatureOperations.CreateNewFeature(_filterType, _timelineValue);
+            var newFeature = FeatureOperations.CreateNewFeature(_filterType, _timelineValue, _interactionController, _planetSettings);
             if (newFeature != null) {
                 _selectedFeature = newFeature;
                 _selectedFeatureFoldout = true;
@@ -308,13 +304,50 @@ namespace Basanos.Editor.Features {
         /// Uses hexagonal cell expansion with the selected cell collection.
         /// </summary>
         void GrowFeatureFromProbe() {
-            var selection = SelectionState.GetCurrentSelection();
-            if (selection == null) {
-                EditorUtility.DisplayDialog("No Selection", "No cell selection available. Select a cell in ICS Tools window first.", "OK");
+            if (_selectedFeature == null) {
+                EditorUtility.DisplayDialog("No Feature", "No feature selected to grow.", "OK");
                 return;
             }
 
-            if (FeatureOperations.GrowFeatureFromProbe(_selectedFeature, selection.Value, _growthRadius, _growthRandomness)) SceneView.RepaintAll();
+            if (_currentSelection == null || _currentSelectionCells == null || _currentSelectionCells.Count == 0) {
+                EditorUtility.DisplayDialog("No Selection", "No cell selection available. Use Interaction tools to select a cell first.", "OK");
+                return;
+            }
+
+            if (FeatureOperations.GrowFeatureFromProbe(_selectedFeature, _growthRadius, _growthRandomness, _planetSettings)) SceneView.RepaintAll();
         }
+
+        #region Interaction Helpers
+        void AutoFindInteractionTargets() {
+            _planetSettings ??= TryGetPlanetSettings();
+            _interactionManager ??= FindFirstObjectByType<InteractionManager>();
+            _interactionController ??= _interactionManager != null ? _interactionManager.controller : FindFirstObjectByType<InteractionController>();
+            _currentSelection = GetCurrentSelectionSpec();
+            _currentSelectionCells = _interactionController != null ? _interactionController.SelectedRegionCells : null;
+        }
+
+        void SubscribeInteractionEvents() {
+            if (_interactionController == null) return;
+            _interactionController.SelectedRegionChanged += HandleSelectionChanged;
+        }
+
+        void UnsubscribeInteractionEvents() {
+            if (_interactionController == null) return;
+            _interactionController.SelectedRegionChanged -= HandleSelectionChanged;
+        }
+
+        CellRegionSpec? GetCurrentSelectionSpec() {
+            if (_interactionController == null) return null;
+            if (_interactionController.SelectedRegionCells != null && _interactionController.SelectedRegionCells.Count > 0)
+                return _interactionController.SelectedRegionSpec;
+            if (_interactionController.HoveredRegionCells != null && _interactionController.HoveredRegionCells.Count > 0)
+                return _interactionController.HoveredRegionSpec;
+            return null;
+        }
+
+        PlanetSettings TryGetPlanetSettings() {
+            return PlanetSettings.GetInstance();
+        }
+        #endregion
     }
 }

@@ -1,6 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Numerics;
-using Basanos.ICS.Runtime.Base;
+using Basanos.Utilities.Mathematics;
 
 namespace Basanos.Runtime.Tectonics {
     public sealed class GroupMotion {

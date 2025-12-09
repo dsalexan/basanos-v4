@@ -1,0 +1,20 @@
+{
+    "name": "Basanos.Interaction.Runtime",
+    "rootNamespace": "Basanos",
+    "references": [
+        "Unity.Mathematics",
+        "Basanos.Utilities",
+        "Basanos.Topology.Runtime",
+        "Basanos.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
+

@@ -1,4 +1,5 @@
-﻿using Basanos.ICS.Runtime.Base;
+﻿using Basanos.Utilities.Mathematics;
+
 namespace Basanos.Runtime {
     public class Noise {
         /// <summary>

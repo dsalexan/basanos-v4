@@ -1,4 +1,5 @@
 ﻿using JetBrains.Annotations;
+
 namespace Basanos.Runtime {
     public class Random {
         public struct Options {

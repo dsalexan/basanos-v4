@@ -1,0 +1,255 @@
+using Basanos.Topology.Editor.Selection;
+using Basanos.Topology.Editor.UI;
+using Basanos.Runtime;
+using Basanos.Topology.Selection;
+using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Utilities.Mathematics.Projection;
+using UnityEditor;
+using UnityEngine;
+
+namespace Basanos.Topology.Editor {
+    #region Topology Tools Window
+    /// <summary>
+    /// Editor window for Topology tools and visualization.
+    /// Provides probing tools for both dual (hexagonal) and primal (triangular) grids.
+    /// </summary>
+    public class TopologyToolsWindow : EditorWindow {
+        TopologySelectionController _selectionController;
+        Vector2 _scrollPos;
+
+        [MenuItem("Tools/Basanos/Topology Tools")]
+        public static void ShowWindow() {
+            var window = GetWindow<TopologyToolsWindow>("Topology Tools");
+            window.minSize = new Vector2(350, 500);
+            window.Show();
+        }
+
+        private void OnEnable() {
+            _selectionController = new TopologySelectionController();
+            SelectionStateInitializer.EnsureInitialized();
+            SyncResolutionWithPlanetSettings();
+        }
+
+        private void OnGUI() {
+            _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
+
+            DrawAllSections();
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        /// <summary>
+        /// Draws all UI sections.
+        /// </summary>
+        private void DrawAllSections() {
+            TopologyToolsWindowUI.DrawHeader();
+            DrawEnableSelectionSection();
+            DrawViewSettings();
+            DrawSelectionTypeSection();
+            DrawCellSelectionSection();
+            DrawErrorMessages();
+            DrawIcosahedronSection();
+            DrawCacheManagementSection();
+        }
+
+        /// <summary>
+        /// Draws the enable selection checkbox section.
+        /// </summary>
+        private void DrawEnableSelectionSection() {
+            bool newEnabled = TopologyToolsWindowUI.DrawEnableSelectionCheckbox(SelectionState.IsEnabled);
+            if (newEnabled != SelectionState.IsEnabled) {
+                SelectionState.SetEnabled(newEnabled);
+                SceneView.RepaintAll();
+            }
+        }
+
+        /// <summary>
+        /// Draws the view settings section (ViewMode, CellType, Resolution, Radius).
+        /// </summary>
+        private void DrawViewSettings() {
+            EditorGUILayout.LabelField("View Settings", EditorStyles.boldLabel);
+            
+            var newViewMode = TopologyToolsWindowUI.DrawViewModeSelector(SelectionState.ProjectionType);
+            if (newViewMode != SelectionState.ProjectionType)
+                SelectionState.ProjectionType = newViewMode;
+            
+            var newCellType = TopologyToolsWindowUI.DrawCellTypeSelector(SelectionState.EntityType);
+            bool cellTypeChanged = newCellType != SelectionState.EntityType;
+            if (cellTypeChanged) {
+                SelectionState.EntityType = newCellType;
+                
+                // If cell type changed and we have a valid selection, update the selection
+                if (_selectionController.HasValidSelection) _selectionController.UpdateSelection(false);
+            }
+            
+            EditorGUILayout.Space(5);
+            
+            var (resolution, radius) = TopologyToolsWindowUI.DrawGridSettings(SelectionState.Resolution, SelectionState.Radius);
+            bool resolutionChanged = resolution != SelectionState.Resolution;
+            SelectionState.Resolution = resolution;
+            SelectionState.Radius = radius;
+            
+            // Sync resolution changes back to PlanetMeshSettings
+            if (resolutionChanged) SyncResolutionToPlanetSettings(resolution);
+            
+            // Show central meridian offset only for Projection view mode
+            if (SelectionState.ProjectionType == SphereProjectionType.Mollweide) {
+                double newOffset = EditorGUILayout.DoubleField("Central Meridian Offset", SelectionState.CentralMeridianOffset);
+                if (newOffset != SelectionState.CentralMeridianOffset)
+                    SelectionState.CentralMeridianOffset = newOffset;
+            }
+            
+            EditorGUILayout.Space();
+        }
+
+        /// <summary>
+        /// Draws the selection type section (Single or Growth).
+        /// </summary>
+        private void DrawSelectionTypeSection() {
+            EditorGUILayout.LabelField("Selection Type", EditorStyles.boldLabel);
+            
+            bool newIsSingle = TopologyToolsWindowUI.DrawCollectionTypeSelector(SelectionState.IsSingleCollection);
+            SelectionState.IsSingleCollection = newIsSingle;
+            
+            // If Growth mode, show growth parameters
+            if (!newIsSingle) {
+                var (randomness, radius) = TopologyToolsWindowUI.DrawGrowthSettings(SelectionState.GrowthRandomness, SelectionState.GrowthRadius);
+                SelectionState.GrowthRandomness = randomness;
+                SelectionState.GrowthRadius = radius;
+            }
+            
+            EditorGUILayout.Space();
+        }
+
+        /// <summary>
+        /// Draws the cell selection section.
+        /// </summary>
+        private void DrawCellSelectionSection() {
+            TopologyToolsWindowUI.DrawCellSelectionHeader();
+            
+            var selectionMode = (TopologySelectionController.SelectionModeEnum)TopologyEditorPreferences.ProbeMode;
+            var newSelectionMode = TopologyToolsWindowUI.DrawSelectionModeSelector(selectionMode);
+            TopologyEditorPreferences.ProbeMode = (int)newSelectionMode;
+            
+            DrawSelectionModeInputs();
+            DrawSelectionButtons();
+        }
+
+        /// <summary>
+        /// Draws the probe mode specific inputs.
+        /// </summary>
+        private void DrawSelectionModeInputs() {
+            var selectionMode = (TopologySelectionController.SelectionModeEnum)TopologyEditorPreferences.ProbeMode;
+            switch (selectionMode) {
+                case TopologySelectionController.SelectionModeEnum.LatLon:
+                    var (lat, lon) = TopologyToolsWindowUI.DrawLatLonInputs(TopologyEditorPreferences.ProbeLat, TopologyEditorPreferences.ProbeLon);
+                    TopologyEditorPreferences.ProbeLat = lat;
+                    TopologyEditorPreferences.ProbeLon = lon;
+                    break;
+
+                case TopologySelectionController.SelectionModeEnum.PackedIndex:
+                    TopologyEditorPreferences.PackedIndexInput = TopologyToolsWindowUI.DrawPackedIndexInput(TopologyEditorPreferences.PackedIndexInput);
+                    break;
+
+                case TopologySelectionController.SelectionModeEnum.Address:
+                    var (face, i, j, subIndex) = TopologyToolsWindowUI.DrawAddressInputs(
+                        TopologyEditorPreferences.AddressFace,
+                        TopologyEditorPreferences.AddressI,
+                        TopologyEditorPreferences.AddressJ,
+                        TopologyEditorPreferences.AddressSubIndex,
+                        SelectionState.Resolution
+                    );
+                    TopologyEditorPreferences.AddressFace = face;
+                    TopologyEditorPreferences.AddressI = i;
+                    TopologyEditorPreferences.AddressJ = j;
+                    TopologyEditorPreferences.AddressSubIndex = subIndex;
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Draws the selection action buttons.
+        /// </summary>
+        private void DrawSelectionButtons() {
+            var (update, jump) = TopologyToolsWindowUI.DrawSelectionButtons();
+            if (update) _selectionController.UpdateSelection(false);
+            if (jump) _selectionController.UpdateSelection(true);
+        }
+
+        /// <summary>
+        /// Draws error messages.
+        /// </summary>
+        private void DrawErrorMessages() {
+            if (_selectionController.HasError())
+                TopologyToolsWindowUI.DrawErrorMessage(_selectionController.GetLastError());
+        }
+
+        /// <summary>
+        /// Draws the icosahedron initialization section.
+        /// </summary>
+        private void DrawIcosahedronSection() {
+            if (TopologyToolsWindowUI.DrawIcosahedronSection()) {
+                Icosahedron.Icosahedron.Initialize();
+                Debug.Log("Topology: Icosahedron initialized");
+            }
+        }
+
+        /// <summary>
+        /// Draws the cache management section.
+        /// </summary>
+        private void DrawCacheManagementSection() {
+            var (rebuild, clear) = TopologyToolsWindowUI.DrawCacheManagementSection();
+            if (rebuild) RebuildCache();
+            if (clear) ClearAllCaches();
+        }
+
+        /// <summary>
+        /// Rebuilds the cache for the current resolution.
+        /// </summary>
+        private void RebuildCache() {
+            try {
+                SubdividedIcosahedron.Builder.ClearCaches();
+                DualSubdividedIcosahedron.Builder.ClearCaches();
+
+                SubdividedIcosahedron.Builder.GetOrBuild(SelectionState.Resolution);
+                DualSubdividedIcosahedron.Builder.GetOrBuild(SelectionState.Resolution);
+                
+                Debug.Log($"Topology: Cache rebuilt for resolution {SelectionState.Resolution}");
+            } catch (System.Exception e) {
+                Debug.LogError($"Topology: Failed to rebuild cache: {e.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Clears all cached resolution data.
+        /// </summary>
+        private void ClearAllCaches() {
+            SubdividedIcosahedron.Builder.ClearCaches();
+            DualSubdividedIcosahedron.Builder.ClearCaches();
+            Debug.Log("Topology: All caches cleared");
+        }
+
+        /// <summary>
+        /// Synchronizes resolution from PlanetMeshSettings to SelectionState.
+        /// </summary>
+        private void SyncResolutionWithPlanetSettings() {
+            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
+            if (meshSettings != null && SelectionState.Resolution != meshSettings.Resolution)
+                SelectionState.Resolution = meshSettings.Resolution;
+        }
+
+        /// <summary>
+        /// Synchronizes resolution changes back to PlanetMeshSettings.
+        /// </summary>
+        private void SyncResolutionToPlanetSettings(int resolution) {
+            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>("Assets/Settings/PlanetMeshSettings.asset");
+            if (meshSettings != null && meshSettings.Resolution != resolution) {
+                meshSettings.Resolution = resolution;
+                EditorUtility.SetDirty(meshSettings);
+            }
+        }
+    }
+    #endregion
+}
+
