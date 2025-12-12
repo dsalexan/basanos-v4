@@ -1,6 +1,5 @@
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime;
-using Basanos.Topology.Selection;
 using Basanos.Utilities.Mathematics.Projection;
 using UnityEditor;
 using UnityEngine;

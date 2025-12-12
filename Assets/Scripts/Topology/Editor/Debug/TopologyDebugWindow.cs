@@ -157,6 +157,7 @@ namespace Basanos.Topology.Editor.Debug {
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawFace"), new GUIContent("Face Outline"));
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawDualCell"), new GUIContent("Hexagonal Cell"));
+            EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawCellVertices"), new GUIContent("Cell Vertices"));
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawNeighbourhood"), new GUIContent("Cell Neighbourhood"));
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawRegionBoundary"), new GUIContent("Region Boundary"));
@@ -199,6 +200,7 @@ namespace Basanos.Topology.Editor.Debug {
             using (new EditorGUI.DisabledScope(true)) {
                 EditorGUILayout.IntField(new GUIContent("Resolution (exp)"), _settings.Resolution);
                 EditorGUILayout.FloatField(new GUIContent("Radius"), _settings.Radius);
+                EditorGUILayout.EnumPopup(new GUIContent("Grid Mode"), _settings.GridMode);
             }
         }
 
@@ -208,6 +210,7 @@ namespace Basanos.Topology.Editor.Debug {
         void DrawManualResolutionFields() {
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_resolution"), new GUIContent("Resolution (exp)"));
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_radius"), new GUIContent("Radius"));
+            EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_gridMode"), new GUIContent("Grid Mode"));
         }
         #endregion
 

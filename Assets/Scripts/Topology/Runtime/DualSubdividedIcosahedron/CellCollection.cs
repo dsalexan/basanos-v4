@@ -9,6 +9,8 @@ using Random = Basanos.Utilities.Mathematics.Random;
 namespace Basanos.Topology.DualSubdividedIcosahedron {
     public class CellCollection {
 
+        #region Fields and Properties
+
         /// <summary>
         /// The dual mesh (hexagonal grid) used for this polygon.
         /// </summary>
@@ -28,6 +30,10 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         /// Ordered vertices forming the outer boundary.
         /// </summary>
         public List<int> Boundary { get; set; }
+
+        #endregion
+
+        #region Constructors
 
         public CellCollection(Dual dual, IEnumerable<int> cells) {
             Dual = dual;
@@ -64,10 +70,11 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             Set = new HashSet<int>();
             Boundary = new List<int>();
         }
-        
-        #region NoClueAboutAName
-        
-        
+
+        #endregion
+
+        #region Static Helpers
+
         /// <summary>
         /// Sorts a set of vertices with associated data by polar angle around their centroid.
         /// Preserves the associated data during sorting.
@@ -99,10 +106,11 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
 
             return withAngles.OrderBy(p => p.Angle).Select(p => p.Data).ToList();
         }
-        
+
         #endregion
-        
-        
+
+        #region Creation
+
         /// <summary>
         /// Creates a barycentric polygon from cartesian points.
         /// Finds which cells contain the points and traces the boundary.
@@ -157,7 +165,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             
             // 5. Get candidate cells: start from closest vertex (by index) and expand outward
             collection.Set.Add(Dual.GetCellByVertex(closestVertex).Index);
-            var candidateCells = collection.Expand(expansionDepth);
+            var candidateCells = collection.Grow(expansionDepth);
                 
             // 6. Find cells that have boundary centroids inside the polygon
             collection.Set = Dual.GetCellsWithinPolygon(centroidPolygon, candidateCells);
@@ -165,8 +173,11 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
 
             return collection;
         }
-        
-        
+
+        #endregion
+
+        #region Conversions
+
         /// <summary>
         /// Converts boundary to normalized cartesian coordinates.
         /// Computes the actual outer boundary formed by the edges of boundary cells.
@@ -179,56 +190,152 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             return contour.ConvertAll(entry => entry.Position);
         }
 
+        #endregion
+
+        #region Expansion and Growth
+
+        public enum FrontierType {
+            Random,
+            Noise
+        }
+        
+        public struct FrontierOptions {
+            public Random.Options? Random;
+            public FrontierType? Type;
+            
+            public FrontierOptions(float randomness) {
+                Random = new Random.Options(randomness);
+                Type = FrontierType.Noise;
+            }
+            
+            public FrontierOptions(FrontierType type, float randomness, int? seed = null) {
+                Random = new Random.Options(randomness, seed);
+                Type = type;
+            }
+        }
         
         /// <summary>
-        /// Expands a set of cells by adding their neighbors up to a given depth.
-        /// Useful for generating candidate cells for polygon containment tests.
+        /// Grow a set of cells outward by a given radius.
         /// </summary>
-        /// <param name="startCells">Initial set of cell indices.</param>
-        /// <param name="depth">Number of neighbor rings to add.</param>
-        /// <returns>Expanded set of cell indices including all neighbors up to depth.</returns>
-        public HashSet<int> Expand(int radius) {
+        public HashSet<int> Grow(int radius, FrontierOptions? options = null) {
+            // Start result set with current set
             var result = new HashSet<int>(Set);
-            var frontier = new HashSet<int>(Set);
+            if (radius <= 0) return result;
 
-            for (int d = 0; d < radius; d++) {
-                var newFrontier = new HashSet<int>();
-                foreach (var cellIndex in frontier) {
-                    var neighbors = Dual.Neighbourhood[cellIndex];
-                    foreach (var neighborIndex in neighbors) {
-                        if (!result.Contains(neighborIndex)) {
+            // Prepare indices for frontier growth
+            options ??= new FrontierOptions();
+            
+            var type = options?.Type ?? FrontierType.Noise;
+            var seed = options?.Random?.Seed ?? (int)(UnityEngine.Random.value * int.MaxValue);
+            var randomness = options?.Random?.Weight;
+            var randomNumberGenerator = new System.Random(seed);
+            
+            var includeChance = Mathf.Clamp01((float)(randomness.HasValue ? 1f - Mathf.Clamp01((float)randomness.Value) : 1d)) * 0.5;
+            
+            var frontier = new List<int>(Set);
+            
+            int cellCount = Math.Min(Dual.Cells.Length, (int)10e6);
+            var noiseCache = new double[cellCount];
+            var noiseCacheFlag = new bool[cellCount];
+
+            var perlinNoise = new PerlinNoise3D(seed);
+            
+            for (int wave = 1; wave <= radius; wave++) {
+                // 1. Build raw next frontier from current frontier
+                var candidates = new List<int>();
+                var candidatesSet = new HashSet<int>();
+                foreach (var cell in frontier) {
+                    foreach(var neighbour in Dual.Neighbourhood[cell]) {
+                        if (candidatesSet.Contains(neighbour) || result.Contains(neighbour)) continue;
+                        candidates.Add(neighbour);
+                        candidatesSet.Add(neighbour);
+                    }
+                }
+                
+                if (candidates.Count == 0) break; // nothing more to grow
+                
+                // 2. Filter next wave
+                var nextWave = new List<int>();
+                var nextWaveSet = new HashSet<int>();
+
+                if (randomness is null or 0) {
+                    foreach(var cell in candidates) {
+                        nextWave.Add(cell);
+                        nextWaveSet.Add(cell);
+                    }
+                } else if (type == FrontierType.Random) {
+                    // RANDOM GROWTH — random change to include each neighbouring cell in wave
+                    foreach(var cell in candidates) {
+                        if (randomNumberGenerator.NextDouble() < includeChance) {
+                            nextWave.Add(cell);
+                            nextWaveSet.Add(cell);
+                        }
+                    }
+                } else throw new Exception("Unsupported growth type: " + type);
+                
+                // 3. Add wave to result, and set as new frontier
+                result.UnionWith(nextWave);
+                frontier = nextWave;
+
+                if (frontier.Count == 0) break; // growth "died out"
+            }
+            
+            return result;
+        }
+        
+        /// <summary>
+        /// Grow a set of cells outward by a given radius.
+        /// </summary>
+        public HashSet<int> _Grow(int radius, Random.Options? fractal = null) {
+            // 1. Start result set with current set
+            var result = new HashSet<int>(Set);
+            if (radius <= 0) return result;
+            
+            //
+            //
+            //
+            //
+            //
+            //
+
+            bool useFractal = fractal.HasValue && fractal.Value.Weight > 0;
+            if (!useFractal) {
+                float? includeChance = 0.5f;
+                float chance = Mathf.Clamp01(includeChance ?? 1f);
+                var frontier = new HashSet<int>(Set);
+                for (int d = 0; d < radius; d++) {
+                    var newFrontier = new HashSet<int>();
+                    foreach (var cellIndex in frontier) {
+                        var neighbors = Dual.Neighbourhood[cellIndex];
+                        foreach (var neighborIndex in neighbors) {
+                            if (result.Contains(neighborIndex)) continue;
+                            if (chance < 1f && UnityEngine.Random.value > chance) continue;
                             result.Add(neighborIndex);
                             newFrontier.Add(neighborIndex);
                         }
                     }
+                    frontier = newFrontier;
+                    if (frontier.Count == 0) break;
                 }
-                frontier = newFrontier;
+                return result;
             }
 
-            return result;
-        }
-
-        /// <summary>
-        /// Grow a set of cells outward by a given radius.
-        /// </summary>
-        public HashSet<int> Grow(int radius, Random.Options fractal) {
-            var result = new HashSet<int>(Set);
-            
-            var frontier = new List<int>(Set);
+            var options = fractal.Value;
+            var frontierFractal = new List<int>(Set);
             result.UnionWith(Set);
             
             int cellCount = Math.Min(Dual.Cells.Length, (int)10e6);
             var noiseCache = new double[cellCount];
             var noiseCacheFlag = new bool[cellCount];
 
-            var perlinNoise = new PerlinNoise3D(fractal.Seed ?? (int)(UnityEngine.Random.value * int.MaxValue));
+            var perlinNoise = new PerlinNoise3D(options.Seed ?? (int)(UnityEngine.Random.value * int.MaxValue));
 
             for (int wave = 1; wave <= radius; wave++) {
                 // 1. Build raw next frontier from current frontier
                 var candidates = new List<int>();
                 var candidatesSet = new HashSet<int>();
                 
-                foreach (var cell in frontier) {
+                foreach (var cell in frontierFractal) {
                     var neighbourhood = Dual.Neighbourhood[cell];
                     foreach (var neighbour in neighbourhood) {
                         if (!candidatesSet.Contains(neighbour) && !result.Contains(neighbour)) {
@@ -255,14 +362,14 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
                 // You can expose these as parameters if you want.
                 float baseFrequency = 1.5f;    // low-ish: big blobs
                 float highFrequency = 5.0f;    // higher: more noisy coasts
-                double frequency = DoubleUtils.Lerp(baseFrequency, highFrequency, fractal.Weight);
+                double frequency = DoubleUtils.Lerp(baseFrequency, highFrequency, options.Weight);
                 
                 var nextWave = new List<int>();
                 var nextWaveSet = new HashSet<int>();
                 
                 foreach (var cell in candidates) {
                     // (pure BFS)
-                    if (fractal.Weight <= 0) {
+                    if (options.Weight <= 0) {
                         nextWave.Add(cell);
                         nextWaveSet.Add(cell);
                         continue;
@@ -298,7 +405,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
                     double landAffinity = 0.5 * (noise + 1.0);
                     
                     // Optionally sharpen landAffinity to create clearer land/sea bands:
-                    double sharpness = DoubleUtils.Lerp(1.0, 2.5, fractal.Weight);
+                    double sharpness = DoubleUtils.Lerp(1.0, 2.5, options.Weight);
                     landAffinity = Math.Pow(landAffinity, 1d / sharpness);
 
                     double effectiveThreshold = baseThreshold;
@@ -372,20 +479,76 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
 
                 // 5. Add this wave to result, and set as new frontier
                 result.UnionWith(nextWave);
-                frontier = nextWave;
+                frontierFractal = nextWave;
 
-                if (frontier.Count == 0) break; // growth "died out"
+                if (frontierFractal.Count == 0) break; // growth "died out"
             }
             
             return result;
         }
-        
+
+        public HashSet<int> Shrink(int radius, FrontierOptions? options = null) {
+            var result = new HashSet<int>(Set);
+            if (radius <= 0 || result.Count == 1) return result;
+            
+            options ??= new FrontierOptions();
+            
+            var type = options?.Type ?? FrontierType.Noise;
+            var seed = options?.Random?.Seed ?? (int)(UnityEngine.Random.value * int.MaxValue);
+            var randomness = options?.Random?.Weight;
+            var randomNumberGenerator = new System.Random(seed);
+            
+            var removeChance = Mathf.Clamp01((float)(randomness.HasValue ? 1f - Mathf.Clamp01((float)randomness.Value) : 1d)) * 0.5;
+            
+            var frontier = new List<int>(TraceBoundary());
+
+            for (int wave = 1; wave <= radius; wave++) {
+                var filteredFrontier = new List<int>();
+                var filteredFrontierSet = new HashSet<int>();
+                
+                // 1. Filter frontier (since frontier will be removed from result later)
+                if (randomness is null or 0) {
+                    foreach(var cell in frontier) {
+                        filteredFrontier.Add(cell);
+                        filteredFrontierSet.Add(cell);
+                    }
+                } else if (type == FrontierType.Random) {
+                    // RANDOM GROWTH — random change to remove frontier cell from result
+                    foreach (var cell in frontier) {
+                        if (randomNumberGenerator.NextDouble() < removeChance) {
+                            filteredFrontier.Add(cell);
+                            filteredFrontierSet.Add(cell);
+                        }
+                    }
+                } else throw new Exception("Unsupported growth type: " + type);
+
+                // 2. Remove frontier from result
+                result.ExceptWith(filteredFrontierSet);
+                frontier = TraceBoundary();
+                
+                if (filteredFrontier.Count == 0) break;
+            }
+            
+            return result;
+        }
+
+        #endregion
+
+        #region Boundary and Contours
+
         /// <summary>
         /// Traces the outer boundary of a set of cells by walking the perimeter.
         /// Returns boundary vertices ordered to form a closed polygon.
         /// Uses boundary-walking algorithm for O(b) complexity instead of O(b log b) sorting.
         /// </summary>
-        public List<int> TraceBoundary(bool sort = false) {
+        public List<int> TraceBoundary(bool sort = false) => TraceBoundary(Dual, Set, sort);
+            
+        /// <summary>
+        /// Traces the outer boundary of a set of cells by walking the perimeter.
+        /// Returns boundary vertices ordered to form a closed polygon.
+        /// Uses boundary-walking algorithm for O(b) complexity instead of O(b log b) sorting.
+        /// </summary>
+        public static List<int> TraceBoundary(Dual Dual, HashSet<int> Set, bool sort = false) {
             if (Set == null || Set.Count == 0) return new List<int>();
             
             // Step 1: Identify all boundary cells (cells with at least one neighbor outside the set)
@@ -592,5 +755,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             return contour;
             // return SortByPolarAngleWithData(contour, p => p.Position);
         }
+
+        #endregion
     }
 }

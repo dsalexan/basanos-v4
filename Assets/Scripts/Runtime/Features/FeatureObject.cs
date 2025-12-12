@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -98,32 +99,43 @@ namespace Basanos.Runtime.Features {
                 return;
             }
 
+            var dual = collection.Dual;
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var triangles = new List<int>();
+            var vertexLookup = new Dictionary<Double3, int>();
+
+            foreach (var cellIndex in collection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
+
+                var cellVertexIndices = new List<int>(cell.Boundary.Count);
+                foreach (var boundaryPoint in cell.Boundary) {
+                    var scaled = boundaryPoint * sphereRadius;
+                    if (!vertexLookup.TryGetValue(scaled, out var index)) {
+                        var vertex = scaled.ToVector3();
+                        index = vertices.Count;
+                        vertexLookup[scaled] = index;
+                        vertices.Add(vertex);
+                        normals.Add(vertex.normalized);
+                    }
+                    cellVertexIndices.Add(index);
+                }
+
+                for (int i = 1; i < cellVertexIndices.Count - 1; i++) {
+                    triangles.Add(cellVertexIndices[0]);
+                    triangles.Add(cellVertexIndices[i + 1]);
+                    triangles.Add(cellVertexIndices[i]);
+                }
+            }
+
+            if (triangles.Count == 0) {
+                Debug.LogWarning($"Feature {Feature.ID} generated an empty mesh.");
+                return;
+            }
+
             var mesh = new Mesh();
             mesh.name = $"FeatureMesh_{Feature.ID}";
-
-            var vertices = new List<Vector3>();
-            var triangles = new List<int>();
-            var normals = new List<Vector3>();
-
-            // Get mesh vertices from cell collection (could be different from SphericalPolygon since the cell collection would "snap" to the mesh)
-            var collectionPolygon = collection.ToPolygon();
-            var meshVertices = collectionPolygon.ConvertAll(point => point * sphereRadius);
-            
-            // Convert Double3 to Vector3
-            foreach (var position in meshVertices) {
-                var vertex = position.ToVector3();
-                vertices.Insert(0, vertex);
-                normals.Insert(0, vertex.normalized);
-            }
-
-            // Simple fan triangulation from first vertex
-            int vertexCount = vertices.Count;
-            for (int i = 1; i < vertexCount - 1; i++) {
-                triangles.Add(0);
-                triangles.Add(i);
-                triangles.Add(i + 1);
-            }
-
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
             mesh.SetNormals(normals);

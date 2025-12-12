@@ -1,15 +1,14 @@
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
+using Basanos.Interaction.Runtime.Rendering;
 using Basanos.Runtime;
 using Basanos.Topology.DualSubdividedIcosahedron;
-using Basanos.Topology.Selection;
-using Basanos.Utilities.Mathematics.Projection;
 using UnityEditor;
 using UnityEngine;
 
 namespace Basanos.Interaction.Editor {
     /// <summary>
-    /// Scene-view drawer that renders interaction selection and hover regions using SphericalPolygonOutline.
+    /// Scene-view drawer that renders interaction selection and hover regions using CellCollectionRenderer.
     /// Editor-only; auto-subscribes to the first InteractionController found.
     /// </summary>
     [InitializeOnLoad]
@@ -18,8 +17,7 @@ namespace Basanos.Interaction.Editor {
 
         static InteractionManager _manager;
         static InteractionController _controller => _manager != null ? _manager.controller : null;
-
-        static SphericalPolygonOutline _selectionOutline;
+        static CellCollectionRenderer _selectionRenderer;
 
         #endregion
 
@@ -28,6 +26,7 @@ namespace Basanos.Interaction.Editor {
         static InteractionRegionDrawer() {
             EditorApplication.update += EnsureController;
             EditorApplication.playModeStateChanged += _ => Reset();
+            AssemblyReloadEvents.beforeAssemblyReload += Reset;
             SceneView.duringSceneGui += _ => { }; // keep class alive
         }
 
@@ -51,8 +50,7 @@ namespace Basanos.Interaction.Editor {
                 _controller.HoveredRegionChanged -= OnHoveredRegionChanged;
             }
 
-            DisposeOutline(ref _selectionOutline);
-
+            DisposeRenderer();
             _manager = null;
         }
 
@@ -61,7 +59,7 @@ namespace Basanos.Interaction.Editor {
         #region Event handlers
 
         static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells) {
-            UpdateOutline(ref _selectionOutline, 20f, spec, cells, Color.black);
+            UpdateRenderer(spec, cells, Color.black, 20f);
         }
 
         static void OnHoveredRegionChanged(CellRegionSpec? spec, HashSet<int> cells) {
@@ -77,34 +75,45 @@ namespace Basanos.Interaction.Editor {
 
         #region Rendering
 
-        static void UpdateOutline(ref SphericalPolygonOutline outline, float lineWidth, CellRegionSpec? spec, HashSet<int> cells, Color color) {
+        static void UpdateRenderer(CellRegionSpec? spec, HashSet<int> cells, Color color, float lineWidth) {
             if (spec == null || cells == null || cells.Count == 0 || _manager == null || _manager.settings == null) {
-                DisposeOutline(ref outline);
+                DisposeRenderer();
                 return;
             }
 
-            outline ??= new SphericalPolygonOutline(color, lineWidth);
+            EnsureRenderer(color, lineWidth);
 
-            float radius = _manager.settings.GetRadius();
-            var dual = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(spec.Value.Vertex.Resolution);
+            var dual = Builder.GetOrBuild(spec.Value.Vertex.Resolution);
             var collection = new CellCollection(dual, cells);
             collection.Boundary = collection.TraceBoundary(true);
 
-            Vector3 center = _manager.sphereTransform != null ? _manager.sphereTransform.position : Vector3.zero;
-            outline.UpdateMesh(collection, radius, _manager.settings.ProjectionType, _manager.settings.CentralMeridianOffset, -1f);
+            _selectionRenderer.Draw(collection);
         }
 
-        static void HideOutline(SphericalPolygonOutline outline) {
-            outline?.Hide();
+        static void EnsureRenderer(Color color, float lineWidth) {
+            if (_selectionRenderer != null) {
+                _selectionRenderer.Color = color;
+                _selectionRenderer.LineWidth = lineWidth;
+                return;
+            }
+
+            var go = new GameObject("InteractionSelectionRenderer");
+            go.hideFlags = HideFlags.HideAndDontSave;
+
+            _selectionRenderer = go.AddComponent<CellCollectionRenderer>();
+            _selectionRenderer.Settings = _manager?.settings;
+            _selectionRenderer.Color = color;
+            _selectionRenderer.LineWidth = lineWidth;
         }
 
-        static void DisposeOutline(ref SphericalPolygonOutline outline) {
-            if (outline == null) return;
-            outline.Dispose();
-            outline = null;
+        static void DisposeRenderer() {
+            if (_selectionRenderer == null) return;
+            
+            _selectionRenderer.Hide();
+            Object.DestroyImmediate(_selectionRenderer.gameObject);
+            _selectionRenderer = null;
         }
 
         #endregion
     }
 }
-

@@ -3,6 +3,7 @@ using System.Linq;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime;
 using Basanos.Runtime.Features;
+using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
 
@@ -103,6 +104,11 @@ namespace Basanos.Editor.Features {
             } else {
                 EditorGUILayout.LabelField("Selection Type:", _currentSelection.Value.Mode.ToString());
                 EditorGUILayout.LabelField("Vertex:", $"R{_currentSelection.Value.Vertex.Resolution}:F{_currentSelection.Value.Vertex.Face} ({_currentSelection.Value.Vertex.i}, {_currentSelection.Value.Vertex.j})");
+                
+                var dual = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(_currentSelection.Value.Vertex.Resolution);
+                var cell = dual.GetCellByVertex(_currentSelection.Value.Vertex);
+                
+                EditorGUILayout.LabelField("Cell:", $"#{cell.Index}");
                 EditorGUILayout.LabelField("Selected Cells:", _currentSelectionCells.Count.ToString());
                 
                 if (_currentSelection.Value.Mode == CellRegionSpec.RegionMode.Growth && _currentSelection.Value.GrowthOptions.HasValue) {
@@ -192,7 +198,16 @@ namespace Basanos.Editor.Features {
                 if (GUILayout.Button("Grow Feature", GUILayout.Width(120))) GrowFeatureFromProbe();
                 EditorGUILayout.EndHorizontal();
                 
+                EditorGUILayout.BeginHorizontal();
+                // if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) ShrinkFeature(_selectedFeature);
+                // if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) GrowFeature(_selectedFeature);
+                if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) if (FeatureOperations.ShrinkFeatureRing(_selectedFeature, _growthRandomness, _planetSettings)) SceneView.RepaintAll();
+                if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) if (FeatureOperations.GrowFeatureRing(_selectedFeature, _growthRandomness, _planetSettings)) SceneView.RepaintAll();
+                EditorGUILayout.EndHorizontal();
+                
                 EditorGUILayout.Space(5);
+                EditorGUILayout.Space();
+
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Apply Changes")) {
                     Undo.RecordObject(featuresManager, "Apply Feature Changes");

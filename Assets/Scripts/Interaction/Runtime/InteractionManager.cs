@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Basanos.Interaction.Runtime.Rendering;
 using Basanos.Runtime;
 using Basanos.Topology.DualSubdividedIcosahedron;
@@ -89,6 +89,11 @@ namespace Basanos.Interaction.Runtime {
             if (settings == null) settings = InteractionSettings.GetInstance();
         }
 
+        private void OnEnable() {
+            // Unity can destroy hidden brush renderers on domain reload; force refresh.
+            if (_brushRenderer == null || _brushRenderer.gameObject == null) _brushRenderer = null;
+        }
+
         private void Update() {
             // Only process input in play mode - editor input is handled by EditorHooks
             if (!Application.isPlaying) return;
@@ -154,11 +159,14 @@ namespace Basanos.Interaction.Runtime {
 
             if (settings.ProjectionType == SphereProjectionType.Mollweide) {
                 if (Double3.RayPlaneIntersection(ray, center, Double3.forward, out Double3 planeHitPoint)) {
-                    const float maxX = 2.828f * 1.1f;
-                    const float maxY = 1.414f * 1.1f;
-                    
                     Double3 localHit = planeHitPoint - center;
-                    if (Math.Abs(localHit.x) <= maxX * radius && Math.Abs(localHit.y) <= maxY * radius) {
+                    
+                    // Check if point is inside the Mollweide ellipse boundary
+                    const double semiMajor = 2.8284271247461903; // 2√2
+                    const double semiMinor = 1.4142135623730951; // √2
+                    double nx = localHit.x / (semiMajor * radius);
+                    double ny = localHit.y / (semiMinor * radius);
+                    if (nx * nx + ny * ny <= 1.0) {
                         OnPlaneClicked?.Invoke(planeHitPoint);
                         if (clickedVertex.HasValue) ApplySelectionFromClick(clickedVertex.Value);
                     }
@@ -181,7 +189,10 @@ namespace Basanos.Interaction.Runtime {
             hasHover = false;
             OnHoverChanged?.Invoke(null);
             
-            _brushRenderer?.Hide();
+            if (_brushRenderer != null) {
+                if (_brushRenderer.gameObject == null) _brushRenderer = null;
+                else _brushRenderer.Hide();
+            }
         }
 
         /// <summary>
@@ -197,7 +208,10 @@ namespace Basanos.Interaction.Runtime {
         /// Hides the brush preview.
         /// </summary>
         public void HideBrushPreview() {
-            _brushRenderer?.Hide();
+            if (_brushRenderer != null) {
+                if (_brushRenderer.gameObject == null) _brushRenderer = null;
+                else _brushRenderer.Hide();
+            }
         }
 
         #endregion
@@ -245,6 +259,15 @@ namespace Basanos.Interaction.Runtime {
             if (settings.ProjectionType == SphereProjectionType.Mollweide) {
                 if (Double3.RayPlaneIntersection(ray, center, Double3.forward, out Double3 planeHitPoint)) {
                     Double3 localHit = planeHitPoint - center;
+                    
+                    // Check if point is inside the Mollweide ellipse boundary
+                    // Ellipse: semi-major axis = 2√2, semi-minor axis = √2
+                    const double semiMajor = 2.8284271247461903; // 2√2
+                    const double semiMinor = 1.4142135623730951; // √2
+                    double nx = localHit.x / (semiMajor * radius);
+                    double ny = localHit.y / (semiMinor * radius);
+                    if (nx * nx + ny * ny > 1.0) return null;
+                    
                     return UnprojectMollweideToVertex(localHit);
                 }
             } else {
@@ -338,7 +361,10 @@ namespace Basanos.Interaction.Runtime {
         /// Creates the brush renderer if it doesn't exist.
         /// </summary>
         private void EnsureBrushRenderer() {
-            if (_brushRenderer != null) return;
+            if (_brushRenderer != null) {
+                if (_brushRenderer.gameObject == null) _brushRenderer = null;
+                else return;
+            }
             
             var go = new GameObject("BrushRenderer");
             go.hideFlags = HideFlags.HideAndDontSave;

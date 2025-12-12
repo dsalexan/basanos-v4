@@ -92,6 +92,11 @@ namespace Basanos.Utilities.Mathematics {
             }
         }
 
+        public Double3 absolute {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => new Double3(Math.Abs(x), Math.Abs(y), Math.Abs(z));
+        }
+
         #endregion
 
         #region Instance Methods

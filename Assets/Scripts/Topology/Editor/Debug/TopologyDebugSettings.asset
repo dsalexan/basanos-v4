@@ -17,16 +17,18 @@ MonoBehaviour:
   _autoSyncFromInteraction: 1
   _resolution: 3
   _radius: 100
+  _gridMode: 1
   _seed: -1
-  _faceID: 12
-  _i: 7
-  _j: 1
-  _growthRadius: 1
+  _faceID: 11
+  _i: 38
+  _j: 26
+  _growthRadius: 11
   _growthRandomness: 0
-  _drawVertex: 1
+  _drawVertex: 0
   _drawFace: 0
   _drawDualCell: 0
+  _drawCellVertices: 0
   _drawNeighbourhood: 0
   _drawRegionBoundary: 0
   _drawGrowthLabels: 0
-  _drawGrowthNeighbours: 1
+  _drawGrowthNeighbours: 0

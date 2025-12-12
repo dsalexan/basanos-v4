@@ -22,5 +22,5 @@ MonoBehaviour:
   CentralMeridianOffset: 0
   RegionMode: 1
   Seed: -1
-  GrowthRadius: 1
+  GrowthRadius: 11
   GrowthRandomness: 0

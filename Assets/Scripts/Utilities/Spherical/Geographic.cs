@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Utilities.Mathematics;
+using UnityEngine;
 
 namespace Basanos.Utilities.Spherical {
     /// <summary>
@@ -9,7 +10,7 @@ namespace Basanos.Utilities.Spherical {
     /// Left corresponds to λ=-180° side, Right corresponds to λ=+180° side.
     /// </summary>
     public enum Side {
-        Unknown,
+        Centre,
         Left,
         Right
     }
@@ -39,6 +40,59 @@ namespace Basanos.Utilities.Spherical {
         /// <param name="u">Unit vector on sphere.</param>
         /// <returns>Latitude in radians [-π/2, π/2].</returns>
         public static double GetLatitude(Double3 u) => Math.Asin(Math.Clamp(u.y, -1d, 1d));
+
+        public static List<(double latitude, double longitude)> ProjectPolyline(IEnumerable<Double3> cartesian) {
+            double Repeat(double t, double length) {
+                return Math.Clamp(t - Math.Floor(t / length) * length, 0.0d, length);
+            }
+            
+            var geographic = cartesian.Select(position => {
+                // var projected = Mollweide.Project(position, new () { Longitude = quadrant });
+                double latitude = Math.Asin(Math.Clamp(position.y, -1f, 1f)); // Latitude φ (radians), Y-up: y = sin(φ)
+                double longitude = Math.Atan2(position.z, position.x); // Longitude λ in [-π, π], using XZ-plane
+                longitude += Math.PI / 2d; // Shift by central meridian: we want "centralMeridian" to appear at λ' = 0
+                longitude = Repeat((longitude + Math.PI), (2 * Math.PI)) - Math.PI; // Normalize back to [-π, π] to avoid huge values
+
+                return (latitude, longitude);
+            }).ToList();
+            
+            // Adjust antimeridian points based on LOCAL context (neighboring points).
+            // This allows shapes that span both hemispheres to work correctly.
+            for (int j = 0; j < geographic.Count; j++) {
+                var (latitude, longitude) = geographic[j];
+                
+                bool nearAntimeridian = Math.Abs(Math.Abs(longitude) - Math.PI) < 1e-9;
+                if (!nearAntimeridian) continue;
+                
+                // Find local hemisphere sign based on neighbors (check up to 3 in each direction, interleaved)
+                int localSign = 0;
+                for (int k = 1; k <= 3 && localSign == 0; k++) {
+                    // Check previous neighbor at distance k
+                    int prev = (j - k + geographic.Count) % geographic.Count;
+                    var (_, prevLambda) = geographic[prev];
+                    if (Math.Abs(Math.Abs(prevLambda) - Math.PI) >= 1e-9) {
+                        localSign = prevLambda > 0 ? +1 : -1;
+                        break;
+                    }
+                    
+                    // Check next neighbor at distance k
+                    int next = (j + k) % geographic.Count;
+                    var (_, nextLambda) = geographic[next];
+                    if (Math.Abs(Math.Abs(nextLambda) - Math.PI) >= 1e-9) {
+                        localSign = nextLambda > 0 ? +1 : -1;
+                        break;
+                    }
+                }
+                
+                // Fallback if all checked neighbors are also on antimeridian
+                if (localSign == 0) localSign = +1;
+                
+                // Nudge into the local hemisphere
+                geographic[j] = (latitude, localSign * (Math.PI - 1e-9));
+            }
+
+            return geographic;
+        }
         
         #endregion
         

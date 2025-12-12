@@ -1,7 +1,11 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 using Basanos.Runtime;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Spherical;
 using UnityEditor;
 using UnityEngine;
 
@@ -74,16 +78,63 @@ namespace Basanos.Topology.Editor.Debug {
         /// </summary>
         static void DrawAll(SceneView sceneView, TopologyDebugSettings settings, Vertex vertex) {
             var radius = settings.Radius;
+            var planetSettings = PlanetSettings.GetInstance();
+            var gridMode = settings.GridMode;
+            var centralMeridianOffset = planetSettings.GetCentralMeridianOffset();
             
             var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(vertex.Resolution);
+            var primal = dual.Primal;
+            
             var vertexIndex = dual.GetCellByVertex(vertex).Index;
-            HandlesHelper.DrawVertex(radius, vertex, new HandlesHelper.VertexOptions {
-                ShowText = settings.DrawVertex,
-                ShowVertex = !settings.DrawVertex,
-                Style = new HandlesHelper.Style { Color = Color.black, FontStyle = FontStyle.Bold }
-            });
+
+            if (gridMode == PlanetMeshSettings.GridMode.Mollweide) {
+                var position = dual.Cells[vertexIndex].Centre;
+
+                var projectedPosition = Mollweide.Project(position, new() {
+                    CentralMeridianOffset = centralMeridianOffset * Double3.Deg2Rad
+                });
+
+                if (!settings.DrawVertex) {
+                    Handles.color = Color.black;
+                    Handles.DrawSolidDisc(projectedPosition * radius, Vector3.back, radius * 0.01f * 1f);
+                } else {
+                    HandlesHelper.DrawLabel(projectedPosition * radius, $"V{vertexIndex}\nR{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})", new() { });
+                }
+            } else {
+                HandlesHelper.DrawVertex(radius, vertex, new HandlesHelper.VertexOptions {
+                    ShowText = settings.DrawVertex,
+                    ShowVertex = !settings.DrawVertex,
+                    Style = new HandlesHelper.Style { Color = Color.black, FontStyle = FontStyle.Bold }
+                });
+            }
+
             if (settings.DrawFace) HandlesHelper.DrawFace(radius, vertex.Face, Color.Lerp(Color.gray, Color.black, 0.4f));
-            if (settings.DrawDualCell) HandlesHelper.DrawHexagon(radius, vertex, new HandlesHelper.HexagonOptions { ShowVertices = true });
+            if (settings.DrawDualCell) {
+                if (gridMode == PlanetMeshSettings.GridMode.Mollweide)
+                    HandlesHelper.DrawHexagonMollweide(radius, centralMeridianOffset, vertex);
+                else
+                    HandlesHelper.DrawHexagon(radius, vertex, new HandlesHelper.HexagonOptions { ShowVertices = true });
+            }
+            if (settings._drawCellVertices) {
+                var anchorPosition = primal.GetCartesian(vertex);
+
+                var cell = dual.GetCellByVertex(vertex);
+                var boundary = dual.Cells[cell.Index].Boundary;
+                
+                for (int i = 0; i < boundary.Count; i++) {
+                    var centriod = boundary[i];
+                    var position = Double3.LerpUnclamped(anchorPosition, centriod, 1.5);
+                    
+                    HandlesHelper.DrawLabel(
+                        position.ToVector3() * radius, 
+                        $"#{i}",
+                        new HandlesHelper.Style() {
+                            Size = 13,
+                            Color = HandlesHelper.COLORS[i % HandlesHelper.COLORS.Length]
+                        }
+                    );
+                }
+            }
 
             if (settings.DrawNeighbourhood)
                 HandlesHelper.DrawVertexNeighbourhood(radius, vertex);

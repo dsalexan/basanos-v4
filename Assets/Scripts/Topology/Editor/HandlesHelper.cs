@@ -70,7 +70,7 @@ namespace Basanos.Topology.Editor {
                 Handles.color = darkness > 0 ? Color.Lerp(COLORS[i], Color.black, 0.4f) : COLORS[i];
                 Handles.DrawLine(A * radius, B * radius);
                 
-                if (showVertices) Handles.DrawSolidDisc(A * radius, Vector3.back, radius * 0.03f);
+                if (showVertices) Handles.DrawSolidDisc(A * radius, Vector3.back, radius * 0.0125f);
             }
         }
         #endregion
@@ -247,23 +247,22 @@ namespace Basanos.Topology.Editor {
             var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
             var primal = dual.Primal;
             
-            var anchorPosition = primal.GetCartesian(anchor);
-            
-            var neighbourhood = dual.GetNeighbourhood(anchor);
-            var positions = neighbourhood.ConvertAll(v => primal.GetCartesian(v));
-            var centroids = positions.Select((position, index) => {
-                var next = positions[(index + 1) % positions.Count];
-                return ((position + next + anchorPosition) / 3d).normalized;
-            }).ToList();
+            // var neighbourhood = dual.GetNeighbourhood(anchor);
+            // var positions = neighbourhood.ConvertAll(v => primal.GetCartesian(v));
+            // var centroids = positions.Select((position, index) => {
+            //     var next = positions[(index + 1) % positions.Count];
+            //     return ((position + next + anchorPosition) / 3d).normalized;
+            // }).ToList();
 
-            var boundary = dual.GetBoundary(anchor);
+            var cell = dual.GetCellByVertex(anchor);
+            var boundary = dual.Cells[cell.Index].Boundary;
             
             for (int i = 0; i < boundary.Count; i++) {
                 var nextI = (i + 1) % boundary.Count;
                 
                 Handles.color = color ?? COLORS[i];
                 
-                if (showVertices) Handles.DrawSolidDisc(boundary[i].ToVector3() * radius, Vector3.back, radius * 0.01f);
+                if (showVertices) Handles.DrawSolidDisc(boundary[i].ToVector3() * radius, Vector3.back, radius * 0.0125f);
                 Handles.DrawLine(boundary[i].ToVector3() * radius, boundary[nextI].ToVector3() * radius);
             }
         }
@@ -314,69 +313,57 @@ namespace Basanos.Topology.Editor {
             var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
             var primal = dual.Primal;
             
-            var centre = primal.GetCartesian(anchor);
-            var boundary = dual.GetBoundary(anchor);
+            // var centre = primal.GetCartesian(anchor);
+            // var boundary = dual.GetBoundary(anchor);
+            var cell = dual.GetCellByVertex(anchor);
+            var centre = dual.Cells[cell.Index].Centre;
+            var boundary = dual.Cells[cell.Index].Boundary;
             
             // 1. Offset central medirian
             var offsetCentre = centralMeridianOffsetDegrees == 0 ? centre : Mollweide.RotateAroundY(centre, -centralMeridianOffsetDegrees);
             var offsetBoundary = centralMeridianOffsetDegrees == 0 ? boundary : boundary.ConvertAll(position => Mollweide.RotateAroundY(position, -centralMeridianOffsetDegrees));
 
             // 2. Check if it crosses the antimeridian
-            bool crossesAntimeridian = Sphere.CrossesAntimeridian(boundary, out var crossingData);
-            if (!crossesAntimeridian) {
-                var simbolPolygon = Mollweide.ProjectSimplePolygon(offsetBoundary, centralMeridianOffsetDegrees);
-                DrawPolygon(radius, simbolPolygon, new (){ ShowVertices = true });
-                return;
-            }
+            var isLoop = Sphere.SplitShape(offsetBoundary, out var seams, out var shapes);
 
-            // 3. Parse spherical polygons into mollweide projections
-            var (left, right, seams) = Sphere.SplitPolygonAtAntimeridian(boundary, crossingData, 1);
-
-            foreach (var seam in seams) {
-                Handles.color = Color.white;
-                Handles.DrawSolidDisc(seam.ToVector3() * radius, Vector3.back, radius * 0.02f);
+            // (draw seam AT ORTHOGRAPHIC just to make sure it is creating the seams in the correct place)
+            for (int i = 0; i < seams.Count; i++) {
+                var seam = seams[i];
+                Handles.color = Color.Lerp(COLORS[i % COLORS.Length], Color.white, 0.75f);
+                Handles.DrawSolidDisc(seam.ToVector3() * radius, Vector3.back, radius * 0.005f);
             }
             
-            Double3 GetPosition(int index) => index == 0 ? centre : index < 0 ? seams[(index * -1) - 1] : boundary[index - 1];
-            Vector2 Project(Double3 A, double quadrant) {
-                var options = new ProjectionOptions() { CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad };
-                if (Sphere.IsOnAntimeridian(A)) options.Longitude = quadrant;
-                
-                return Mollweide.Project(A, options);
-            }
-            
-            var lists = new[] { left, right };
-            for (int l = 0; l < 2; l++) {
-                // if (l != 0) continue;
-                
-                var list = lists[l];
-                double quadrant = l == 1 ? Math.PI : -Math.PI;
-                
-                for (int index = 0; index < list.Vertices.Count; index++) {
-                    int previousI = list.Vertices[(index + list.Vertices.Count - 1) % list.Vertices.Count];
-                    int i = list.Vertices[index];
-                    int j = list.Vertices[(index + 1) % list.Vertices.Count];
+            for (int s = 0; s < shapes.Count; s++) {
+                var shape = shapes[s];
 
-                    var A = GetPosition(i);
-                    var B = GetPosition(j);
+                var cartesian = shape.Select(point => point.IsSeam ? seams[point.Index] : offsetBoundary[point.Index]);
+                var geographic = Geographic.ProjectPolyline(cartesian);
+                    
+                // Project geographic coordinates
+                for (int index = 0; index < geographic.Count; index++) {
+                    var entry = shape[index];
+                    
+                    var A = geographic[index];
+                    var B = geographic[(index + 1) % geographic.Count];
 
-                    var projectedA = Project(A, quadrant);
-                    var projectedB = Project(B, quadrant);
+                    var projectedA = Mollweide.Project(A.latitude, A.longitude);
+                    var projectedB = Mollweide.Project(B.latitude, B.longitude);
 
-                    Handles.color = i == 0 ? Color.black : i < 0 ? Color.white : COLORS[i-1];
-                    Handles.DrawSolidDisc(projectedA * radius, Vector3.back, radius * 0.03f);
+                    // Handles.color = i == 0 ? Color.black : i < 0 ? Color.white : COLOkRS[i-1];
+                    Handles.color = entry.IsSeam ? Color.Lerp(COLORS[entry.Index % COLORS.Length], Color.white, 0.75f) : COLORS[entry.Index % COLORS.Length];
+                    Handles.DrawSolidDisc(projectedA * radius, Vector3.back, radius * 0.0125f);
 
-                    Handles.color = Color.Lerp(COLORS[index % list.Vertices.Count], Color.black, 0.4f);
+                    // Handles.color = Color.Lerp(COLORS[index % list.Count], Color.black, 0.4f);
+                    Handles.color = COLORS[index % COLORS.Length];
                     Handles.DrawLine(projectedA * radius, projectedB * radius);
                 }
             }
             
             var vertexIndex = primal.GetVertexIndex(anchor.Face, anchor.i, anchor.j);
-            
             Vector3 position = (primal.GetCartesian(anchor) * radius).ToVector3();
-            
             DrawLabel(position, $"V{vertexIndex}\nR{anchor.Resolution}:F{anchor.Face}\n({anchor.i},{anchor.j},{anchor.k})", new () { });
         }
+        
         #endregion
     }
 }

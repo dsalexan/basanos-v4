@@ -23,6 +23,7 @@ namespace Basanos.Utilities.Mathematics.Projection {
         const double TWO_SQRT2 = 2.8284271247461903;
         const double PI = System.Math.PI;
         const double HALF_PI = System.Math.PI / 2.0;
+        private const double TWO_SQRT2_OVER_PI = 2 * 1.41421356237d / Math.PI;
 
         #endregion
 
@@ -34,8 +35,9 @@ namespace Basanos.Utilities.Mathematics.Projection {
         /// </summary>
         /// <param name="phi">Latitude in radians.</param>
         /// <returns>Auxiliary angle θ in radians.</returns>
-        static double SolveTheta(double phi) {
-            double s = System.Math.Sin(phi);
+        static double SolveTheta(double phi, double? sinPhi = null) {
+            double s = sinPhi ?? System.Math.Sin(phi);
+            
             double theta = phi;
             for (int i = 0; i < 12; i++) {
                 double f = 2.0 * theta + System.Math.Sin(2.0 * theta) - PI * s;
@@ -76,6 +78,32 @@ namespace Basanos.Utilities.Mathematics.Projection {
             float x = (float)((TWO_SQRT2 / PI) * lam * System.Math.Cos(theta));
             float y = (float)(SQRT2 * System.Math.Sin(theta));
             return new Vector2(x, y);
+        }
+
+        /// <summary>
+        /// Projects a (latitude, longitude) pair in radians to Mollweide (x, y).
+        ///
+        /// φ = latitude in radians
+        /// λ = longitude in radians
+        /// </summary>
+        public static Vector2 Project(double phi, double lambda) {
+            // Handle poles explicitly to avoid numerical issues in Newton
+            const double poleEps = 1e-7;
+            double sinPhi = Math.Sin(phi);
+
+            double theta;
+            
+            // At the poles, θ = ±π/2
+            if (Math.Abs(Math.Abs(phi) - Math.PI * 0.5d) < poleEps) {
+                theta = Math.Sign(phi) * Math.PI * 0.5d;
+            } else {
+                theta = SolveTheta(phi, sinPhi);
+            }
+
+            double x = TWO_SQRT2_OVER_PI * lambda * Math.Cos(theta);
+            double y = SQRT2 * Math.Sin(theta);
+
+            return new Vector2((float)x, (float)y);
         }
 
         /// <summary>
@@ -182,6 +210,45 @@ namespace Basanos.Utilities.Mathematics.Projection {
 
         #endregion
         
+        #region Polyline
+
+        /// <summary>
+        /// Projects a list of 3D unit vectors to 2D Mollweide coordinates.
+        /// </summary>
+        /// <param name="points">List of unit vectors on the sphere.</param>
+        /// <param name="options">Projection options (central meridian offset, etc.).</param>
+        /// <returns>Array of projected 2D points.</returns>
+        public static Vector2[] ProjectPolyline(List<Double3> points, ProjectionOptions? options = null) {
+            if (points == null || points.Count == 0) return Array.Empty<Vector2>();
+            
+            var result = new Vector2[points.Count];
+            for (int i = 0; i < points.Count; i++)
+                result[i] = Project(points[i], options);
+            
+            return result;
+        }
+
+        /// <summary>
+        /// Projects a list of 3D unit vectors to 2D Mollweide coordinates, scaled by radius.
+        /// </summary>
+        /// <param name="points">List of unit vectors on the sphere.</param>
+        /// <param name="radius">Scale factor (typically the sphere radius).</param>
+        /// <param name="options">Projection options (central meridian offset, etc.).</param>
+        /// <returns>Array of projected 2D points scaled by radius.</returns>
+        public static Vector2[] ProjectPolylineScaled(List<Double3> points, float radius, ProjectionOptions? options = null) {
+            if (points == null || points.Count == 0) return Array.Empty<Vector2>();
+            
+            var result = new Vector2[points.Count];
+            for (int i = 0; i < points.Count; i++) {
+                Vector2 p = Project(points[i], options);
+                result[i] = new Vector2(p.x * radius, p.y * radius);
+            }
+            
+            return result;
+        }
+
+        #endregion
+
         #region Polygon
 
         /// <summary>
@@ -217,33 +284,153 @@ namespace Basanos.Utilities.Mathematics.Projection {
             if (!crossesAntimeridian) return new []{ Mollweide.ProjectSimplePolygon(offsetBoundary, centralMeridianOffsetDegrees) };
 
             // 3. Parse spherical polygons into mollweide projections
-            var (left, right, seams) = Sphere.SplitPolygonAtAntimeridian(boundary, crossingData, 1);
+            var isLoop = Sphere.SplitShape(offsetBoundary, out var seams, out var shapes);
             
-            Double3 GetPosition(int index) => index == 0 ? centre : index < 0 ? seams[(index * -1) - 1] : boundary[index - 1];
-            Vector2 Project(Double3 A, double quadrant) {
-                var options = new ProjectionOptions() { CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad };
-                if (Sphere.IsOnAntimeridian(A)) options.Longitude = quadrant;
+            var array = new List<Vector2>[shapes.Count];
+            for (int i = 0; i < shapes.Count; i++) {
+                array[i] = new List<Vector2>();
                 
-                return Mollweide.Project(A, options);
-            }
+                var shape = shapes[i];
 
-            var array = new List<Vector2>[] { new List<Vector2>(), new List<Vector2>() };
-            
-            var lists = new[] { left, right };
-            for (int l = 0; l < 2; l++) {
-                var list = lists[l];
-                double quadrant = l == 1 ? Math.PI : -Math.PI;
-                
-                for (int index = 0; index < list.Vertices.Count; index++) {
-                    int i = list.Vertices[index];
-                    var A = GetPosition(i);
-                    var projectedA = Project(A, quadrant);
+                var cartesian = shape.Select(point => point.IsSeam ? seams[point.Index] : offsetBoundary[point.Index]);
+                var geographic = Geographic.ProjectPolyline(cartesian);
                     
-                    array[l].Add(projectedA);
+                // Project geographic coordinates
+                for (int j = 0; j < geographic.Count; j++) {
+                    var (phi, lambda) = geographic[j];
+                    var projected = Mollweide.Project(phi, lambda);
+                    
+                    array[i].Add(projected);
                 }
             }
+            
+            // Vector2 Project(Double3 A, double quadrant) {
+            //     var options = new ProjectionOptions() { CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad };
+            //     if (Sphere.IsOnAntimeridian(A)) options.Longitude = quadrant;
+            //     
+            //     return Mollweide.Project(A, options);
+            // }
+
+            // var array = new List<Vector2>[] { new List<Vector2>(), new List<Vector2>() };
+            //
+            // var lists = new[] { left, right };
+            // for (int l = 0; l < 2; l++) {
+            //     var list = lists[l];
+            //     double quadrant = l == 1 ? Math.PI : -Math.PI;
+            //     
+            //     for (int index = 0; index < list.Count; index++) {
+            //         var i = list[index];
+            //         var A = i.IsSeam ? seams[i.Index] : boundary[i.Index];
+            //         var projectedA = Project(A, quadrant);
+            //         
+            //         array[l].Add(projectedA);
+            //     }
+            // }
 
             return array;
+        }
+        
+        
+        // Signed area: < 0 => clockwise (for typical screen coordinate system with +Y up)
+        private static float SignedArea(Vector2[] p) {
+            double a = 0.0;
+            for (int i = 0; i < p.Length; i++) {
+                Vector2 c = p[i];
+                Vector2 n = p[(i + 1) % p.Length];
+                a += (double)c.x * n.y - (double)n.x * c.y;
+            }
+            
+            return (float)(0.5 * a);
+        }
+        
+        private static Vector2 OutwardNormal(Vector2 dir, bool polygonIsClockwise) {
+            // Left normal = (-y, x), Right normal = (y, -x)
+            Vector2 left = new Vector2(-dir.y, dir.x);
+            Vector2 right = new Vector2(dir.y, -dir.x);
+            
+            return polygonIsClockwise ? left : right;
+        }
+        
+        private static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+        
+        // Returns per-vertex A such that: outerVertex = p[i] + A[i] * halfThickness
+        // - points: projected polygon vertices in Mollweide XY (in order)
+        // - miterLimit: clamps spikes at sharp angles (e.g., 4..10)
+        public static Vector2[] ComputeOutwardStrokeVectors(Vector2[] points, float miterLimit = 6f) {
+            if (points == null) throw new ArgumentNullException(nameof(points));
+            int n = points.Length;
+            if (n < 3) throw new ArgumentException("Need at least 3 points for a polygon.");
+
+            bool isClockwise = SignedArea(points) < 0f;
+
+            Vector2[] A = new Vector2[n];
+
+            for (int i = 0; i < n; i++) {
+                Vector2 prev = points[(i - 1 + n) % n];
+                Vector2 curr = points[i];
+                Vector2 next = points[(i + 1) % n];
+
+                Vector2 e0 = curr - prev;
+                Vector2 e1 = next - curr;
+
+                float e0Len = e0.magnitude;
+                float e1Len = e1.magnitude;
+
+                // Degenerate handling: if a segment is too small, fall back to whatever exists
+                if (e0Len < 1e-8f && e1Len < 1e-8f) {
+                    A[i] = Vector2.zero;
+                    continue;
+                }
+
+                Vector2 d0 = (e0Len < 1e-8f) ? e1.normalized : (e0 / e0Len);
+                Vector2 d1 = (e1Len < 1e-8f) ? d0 : (e1 / e1Len);
+
+                // Outward normals depend on polygon winding:
+                // CCW polygon => interior is left => outward is right normal
+                // CW polygon  => interior is right => outward is left normal
+                Vector2 n0 = OutwardNormal(d0, isClockwise);
+                Vector2 n1 = OutwardNormal(d1, isClockwise);
+
+                // Determine if corner is concave (relative to polygon interior).
+                // For CCW, cross(d0,d1) > 0 means left turn (convex); < 0 concave.
+                // For CW it's inverted.
+                float turn = Cross(d0, d1);
+                bool isConcave = isClockwise ? (turn > 0f) : (turn < 0f);
+
+                // If concave, a miter can flip/overextend outward; bevel it.
+                if (isConcave) {
+                    A[i] = n1; // simple, stable bevel-ish choice
+                    continue;
+                }
+
+                // Miter join:
+                Vector2 miter = (n0 + n1);
+                float miterMag = miter.magnitude;
+
+                // Nearly straight or 180°; use either normal
+                if (miterMag < 1e-8f) {
+                    A[i] = n1;
+                    continue;
+                }
+
+                miter /= miterMag;
+
+                // Scale factor so that (miter * halfThickness * miterLen) matches the offset distance.
+                // Common formula: miterLen = 1 / dot(miter, n1)
+                float denom = Vector2.Dot(miter, n1);
+                if (Mathf.Abs(denom) < 1e-6f) {
+                    A[i] = n1; // avoid blow-up
+                    continue;
+                }
+
+                float miterLen = 1f / denom;
+
+                // Miter limit (prevents long spikes at acute angles)
+                if (Mathf.Abs(miterLen) > miterLimit) A[i] = n1; // bevel fallback
+                else A[i] = miter * miterLen;
+            }
+
+            return A;
         }
         
         #endregion

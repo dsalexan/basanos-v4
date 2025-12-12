@@ -1,11 +1,9 @@
 ﻿using System;
 using Basanos.Runtime;
 using Basanos.Topology.DualSubdividedIcosahedron;
-using Basanos.Topology.Selection;
 using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
-using Object = UnityEngine.Object;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -13,34 +11,36 @@ using UnityEditor;
 namespace Basanos.Interaction.Runtime.Rendering {
     /// <summary>
     /// Renders a brush preview on the sphere surface.
-    /// Supports both simple circle rendering and region contour rendering.
+    /// Supports both simple circle rendering (with antimeridian handling) and region contour rendering.
     /// </summary>
+    /// <remarks>
+    /// This is a composite renderer that delegates to SmallCircleRenderer or CellCollectionRenderer
+    /// based on the configured brush mode.
+    /// </remarks>
     public class BrushRenderer : MonoBehaviour {
         #region Fields
 
         [Header("References")]
         [Tooltip("Interaction settings for radius, resolution, and projection type.")]
         [SerializeField] public InteractionSettings interactionSettings;
-        
-        [Tooltip("Circle renderer for simple brush mode.")]
-        [SerializeField] public LineRenderer circleRenderer;
 
         [Header("Brush Settings")]
-        [SerializeField] public BrushMode brushMode = BrushMode.CircleOnSphere;
-        
-        [Header("Region Contour Settings")]
-        public Color contourColor = new Color(0f, 0f, 0f, 0.85f);
-        public float contourLineWidth = 2f;
-        
-        private SphericalPolygonOutline _regionRenderer;
+        [SerializeField] public BrushMode brushMode = BrushMode.Circle;
+
+        [Header("Appearance")]
+        [SerializeField] public Color color = new Color(0f, 0f, 0f, 0.85f);
+        [SerializeField] public float lineWidth = 2f;
+
+        private SmallCircleRenderer _circleRenderer;
+        private CellCollectionRenderer _contourRenderer;
 
         #endregion
 
         #region Enums
 
         public enum BrushMode {
-            CircleOnSphere,
-            RegionContour
+            Circle,
+            Contour
         }
 
         #endregion
@@ -48,8 +48,10 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #region Unity Lifecycle
 
         private void OnDestroy() {
-            _regionRenderer?.Dispose();
-            _regionRenderer = null;
+            if (_circleRenderer != null) SafeDestroy(_circleRenderer.gameObject);
+            if (_contourRenderer != null) SafeDestroy(_contourRenderer.gameObject);
+            _circleRenderer = null;
+            _contourRenderer = null;
         }
 
         #endregion
@@ -68,16 +70,26 @@ namespace Basanos.Interaction.Runtime.Rendering {
             var collection = new CellCollection(topology, cells);
 
             switch (brushMode) {
-                case BrushMode.CircleOnSphere:
-                    DrawCircle(centerVertex, collection);
-                    _regionRenderer?.Hide();
+                case BrushMode.Circle:
+                    EnsureCircleRenderer();
+                    _contourRenderer?.Hide();
+
+                    var centerDir = collection.Primal.GetVertex(centerVertex).normalized;
+                    // var cell = collection.Dual.Cells[71]; 
+                    // centerDir = cell.Centre.normalized;
+                    
+                    double maxAngle = ComputeMaxAngle(centerDir, collection);
+                    // maxAngle = ComputeMaxAngle(centerDir, new CellCollection(topology, cell.Index));
+                    // maxAngle = 30 * Double3.Deg2Rad;
+                    
+                    _circleRenderer.Draw(centerDir, maxAngle);
                     break;
 
-                case BrushMode.RegionContour:
-                    _regionRenderer ??= new SphericalPolygonOutline(contourColor, contourLineWidth);
-                    _regionRenderer.UpdateMesh(collection, interactionSettings.GetRadius(), interactionSettings.ProjectionType);
-                    
-                    if (circleRenderer != null) circleRenderer.enabled = false;
+                case BrushMode.Contour:
+                    EnsureContourRenderer();
+                    _circleRenderer?.Hide();
+
+                    _contourRenderer.Draw(collection);
                     break;
             }
         }
@@ -87,8 +99,8 @@ namespace Basanos.Interaction.Runtime.Rendering {
         /// </summary>
         public void Hide() {
             gameObject.SetActive(false);
-            if (circleRenderer != null) circleRenderer.enabled = false;
-            _regionRenderer?.Hide();
+            _circleRenderer?.Hide();
+            _contourRenderer?.Hide();
         }
 
         #endregion
@@ -96,15 +108,9 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #region Private Methods
 
         /// <summary>
-        /// Draws a circle on the sphere surface at the given vertex based on the region extent.
+        /// Computes the maximum angular extent of the region around the center direction.
         /// </summary>
-        private void DrawCircle(Vertex centerVertex, CellCollection collection) {
-            EnsureCircleRenderer();
-            if (circleRenderer == null) return;
-
-            float sphereRadius = interactionSettings.GetRadius();
-            var centerDir = collection.Primal.GetVertex(centerVertex).normalized;
-
+        private static double ComputeMaxAngle(Double3 centerDir, CellCollection collection) {
             double maxAngle = 0d;
             foreach (int cellIndex in collection.Set) {
                 var cell = collection.Dual.GetCell(cellIndex);
@@ -113,88 +119,87 @@ namespace Basanos.Interaction.Runtime.Rendering {
                 if (angle > maxAngle) maxAngle = angle;
             }
 
-            // Fallback: approximate a reasonable brush size from growth radius if region is a single cell.
-            if (maxAngle <= 0d) {
-                int frequency = collection.Primal.Frequency;
-                double cellSpacing = (1.051 / Math.Max(1, frequency)) * 0.75; // approximate edge length on unit sphere
-                maxAngle = cellSpacing;
-            }
+            if (maxAngle > 0d) return maxAngle;
 
-            const int segments = 64;
-            circleRenderer.positionCount = segments + 1;
-            circleRenderer.enabled = true;
-
-            // Build a tangent frame around the center direction.
-            Double3 tangent = Double3.Cross(Double3.up, centerDir);
-            if (tangent.sqrMagnitude < 1e-6) tangent = Double3.Cross(Double3.forward, centerDir);
-            tangent = tangent.normalized;
-            Double3 bitangent = Double3.Cross(centerDir, tangent).normalized;
-
-            for (int i = 0; i <= segments; i++) {
-                double t = (Math.PI * 2d * i) / segments;
-                Double3 offsetDir = (tangent * Math.Cos(t) + bitangent * Math.Sin(t)) * Math.Sin(maxAngle) + centerDir * Math.Cos(maxAngle);
-                Vector3 worldPos = (Vector3)(offsetDir.normalized * sphereRadius);
-                circleRenderer.SetPosition(i, worldPos);
-            }
+            int frequency = collection.Primal.Frequency;
+            double cellSpacing = (1.051 / Math.Max(1, frequency)) * 0.75;
+            return cellSpacing;
         }
 
         /// <summary>
-        /// Ensures a LineRenderer exists and is configured for circle rendering.
+        /// Ensures the SmallCircleRenderer exists and is configured.
         /// </summary>
         private void EnsureCircleRenderer() {
-            if (circleRenderer == null) {
-                circleRenderer = gameObject.GetComponent<LineRenderer>();
-                if (circleRenderer == null) circleRenderer = gameObject.AddComponent<LineRenderer>();
-                circleRenderer.hideFlags = HideFlags.HideAndDontSave;
-            }
+            if (_circleRenderer != null) return;
 
-            circleRenderer.loop = true;
-            circleRenderer.useWorldSpace = true;
-            circleRenderer.widthMultiplier = contourLineWidth;
-            circleRenderer.startColor = contourColor;
-            circleRenderer.endColor = contourColor;
-            if (circleRenderer.sharedMaterial == null) {
-                var material = new Material(Shader.Find("Sprites/Default"));
-                material.hideFlags = HideFlags.HideAndDontSave;
-                circleRenderer.sharedMaterial = material;
-            }
+            var go = new GameObject("BrushCircle");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.transform.SetParent(transform, false);
+
+            _circleRenderer = go.AddComponent<SmallCircleRenderer>();
+            _circleRenderer.Settings = interactionSettings;
+            _circleRenderer.Color = color;
+            _circleRenderer.LineWidth = lineWidth;
         }
 
+        /// <summary>
+        /// Ensures the CellCollectionRenderer exists and is configured.
+        /// </summary>
+        private void EnsureContourRenderer() {
+            if (_contourRenderer != null) return;
+
+            var go = new GameObject("BrushContour");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.transform.SetParent(transform, false);
+
+            _contourRenderer = go.AddComponent<CellCollectionRenderer>();
+            _contourRenderer.Settings = interactionSettings;
+            _contourRenderer.Color = color;
+            _contourRenderer.LineWidth = lineWidth;
+        }
+
+        /// <summary>
+        /// Safely destroys a Unity object.
+        /// </summary>
+        private static void SafeDestroy(UnityEngine.Object obj) {
+            if (obj == null) return;
 #if UNITY_EDITOR
+            if (!Application.isPlaying) {
+                DestroyImmediate(obj);
+                return;
+            }
+#endif
+            Destroy(obj);
+        }
+
+        #endregion
+
+#if UNITY_EDITOR
+        #region Editor Cleanup
+
         /// <summary>
         /// Editor-only cleanup helpers to remove hidden BrushRenderer leftovers on domain reload.
         /// </summary>
+        [InitializeOnLoad]
         private static class EditorCleanup {
-            [InitializeOnLoadMethod]
-            private static void Register() {
+            static EditorCleanup() {
                 EditorApplication.delayCall += CleanupHiddenBrushRenderers;
                 AssemblyReloadEvents.beforeAssemblyReload += CleanupHiddenBrushRenderers;
                 EditorApplication.quitting += CleanupHiddenBrushRenderers;
             }
 
             public static void CleanupHiddenBrushRenderers() {
-                // FindObjectsOfTypeAll must be deferred out of constructors; delayCall ensures safe timing.
                 var objects = Resources.FindObjectsOfTypeAll<GameObject>();
                 foreach (var obj in objects) {
                     if (obj == null) continue;
-                    if (obj.name != "BrushRenderer") continue;
+                    if (obj.name != "BrushRenderer" && obj.name != "BrushCircle" && obj.name != "BrushContour") continue;
                     if ((obj.hideFlags & HideFlags.HideAndDontSave) == 0) continue;
                     SafeDestroy(obj);
                 }
             }
-
-            private static void SafeDestroy(UnityEngine.Object obj) {
-                if (obj == null) return;
-                if (!Application.isPlaying) {
-                    Object.DestroyImmediate(obj);
-                    return;
-                }
-                Object.Destroy(obj);
-            }
         }
-#endif
 
         #endregion
+#endif
     }
 }
-

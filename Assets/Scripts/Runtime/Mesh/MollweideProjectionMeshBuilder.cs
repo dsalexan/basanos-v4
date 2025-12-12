@@ -35,6 +35,8 @@ namespace Basanos.Runtime {
                 var cell = dualMesh.Cells[cellIndex];
                 if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
 
+                // if (cellIndex != 71) continue;
+
                 // Use ProjectPolygon which handles both simple and split polygons
                 var projectedPolygons = Mollweide.ProjectPolygon(cell.Centre, cell.Boundary, centralMeridianOffset);
 

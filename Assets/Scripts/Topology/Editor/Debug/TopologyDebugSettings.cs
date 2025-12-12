@@ -22,6 +22,7 @@ namespace Basanos.Topology.Editor.Debug {
         // PLANET SETTINGS
         [SerializeField] int _resolution = 5;
         [SerializeField] float _radius = 1f;
+        [SerializeField] PlanetMeshSettings.GridMode _gridMode = PlanetMeshSettings.GridMode.Triangular;
         // RANDOM SETTINGS
         [SerializeField] int _seed = -1;
         // INTERACTION SETTINGS
@@ -34,6 +35,7 @@ namespace Basanos.Topology.Editor.Debug {
         [SerializeField] bool _drawVertex = true;
         [SerializeField] bool _drawFace = true;
         [SerializeField] bool _drawDualCell = true;
+        [SerializeField] public bool _drawCellVertices = true;
         [SerializeField] bool _drawNeighbourhood = false;
         [SerializeField] bool _drawRegionBoundary = false;
         [SerializeField] public bool _drawGrowthLabels = false;
@@ -78,6 +80,14 @@ namespace Basanos.Topology.Editor.Debug {
         public int Resolution {
             get => _usePlanetSettings ? PlanetSettings.GetInstance().GetResolution() : Mathf.Max(0, _resolution);
             set => _resolution = Mathf.Max(0, value);
+        }
+
+        /// <summary>
+        /// Gets or sets the grid/projection mode used for debug drawing.
+        /// </summary>
+        public PlanetMeshSettings.GridMode GridMode {
+            get => _usePlanetSettings ? PlanetSettings.GetInstance().GetGridMode() : _gridMode;
+            set => _gridMode = value;
         }
 
         /// <summary>

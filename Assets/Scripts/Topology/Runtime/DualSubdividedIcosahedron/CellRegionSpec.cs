@@ -51,7 +51,7 @@ namespace Basanos.Runtime {
 
                     var (radius, randomness) = GrowthOptions.Value;
                     var collection = new CellCollection(topology, baseIndex);
-                    var grownSet = collection.Grow(radius, new(randomness, seed));
+                    var grownSet = collection.Grow(radius, new(CellCollection.FrontierType.Noise, (float)randomness, seed));
                     return new HashSet<int>(grownSet);
 
                 default:
