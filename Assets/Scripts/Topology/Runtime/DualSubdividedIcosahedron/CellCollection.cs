@@ -271,7 +271,70 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
                             nextWaveSet.Add(cell);
                         }
                     }
-                } else throw new Exception("Unsupported growth type: " + type);
+                } else {
+                    // 2. Apply fractal/random filter to the nextWave
+                    Debug.Assert(randomness is not null or 0, "Randomness must be set for fractal growth.");
+                    
+                    // 2.A. Calculate wave frequency
+                    //
+                    //  0..1 wave depth (0 near seed, 1 at outermost)
+                    double t = radius > 0 ? (double)wave / radius : 0.0;
+
+                    // Base keep chance curve (before noise influence):
+                    // near center: 1.0; near edge: ~0.5
+                    double baseThreshold = 1.0 - 0.5 * (t * t);
+
+                    // Frequency controls how wiggly the continents are.
+                    // You can expose these as parameters if you want.
+                    float baseFrequency = 1.5f;    // low-ish: big blobs
+                    float highFrequency = 5.0f;    // higher: more noisy coasts
+                    double frequency = DoubleUtils.Lerp(baseFrequency, highFrequency, randomness ?? 0);
+                    
+                    foreach (var cell in candidates) {
+                        // (pure BFS)
+                        if (randomness <= 0) {
+                            nextWave.Add(cell);
+                            nextWaveSet.Add(cell);
+                            continue;
+                        }
+
+                        // --- 1) Hole-filling / smoothing: if almost surrounded, always keep ---
+                        var neighbourhood = Dual.Neighbourhood[cell];
+                        int solidNeighbors = 0;
+                        foreach (var n in neighbourhood) {
+                            if (result.Contains(n) || nextWaveSet.Contains(n)) solidNeighbors++;
+                        }
+
+                        // Tune this threshold:
+                        //  - 3 is lenient (fills small bays/holes easily)
+                        //  - 4 is stricter
+                        if (solidNeighbors >= 4) {
+                            nextWave.Add(cell);
+                            nextWaveSet.Add(cell);
+                            continue;
+                        }
+
+                        // --- 2) Fractal/noise-based coastal shaping ---
+                        
+                        // Coherent noise in [-1, 1]
+                        if (!noiseCacheFlag[cell]) {
+                            noiseCache[cell] = Math.Clamp(perlinNoise.Sample(Dual.Cells[cell].Centre * frequency), -1d, 1d);
+                            noiseCacheFlag[cell] = true;
+                        }
+                        double noise = noiseCache[cell];
+                        
+                        // Convert to "land affinity" in [0, 1] (0: sea, 1: land)
+                        //       We build a landAffinity value in [0,1] where high = easier to grow.
+                        double landAffinity = 0.5 * (noise + 1.0);
+                        
+                        // Optionally sharpen landAffinity to create clearer land/sea bands:
+                        double sharpness = DoubleUtils.Lerp(1.0, 2.5, randomness ?? 0);
+                        landAffinity = Math.Pow(landAffinity, 1d / sharpness);
+
+                        double effectiveThreshold = baseThreshold;
+                        if (landAffinity <= effectiveThreshold) nextWave.Add(cell);
+                    }
+                }
                 
                 // 3. Add wave to result, and set as new frontier
                 result.UnionWith(nextWave);

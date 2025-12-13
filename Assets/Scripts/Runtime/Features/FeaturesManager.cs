@@ -1,20 +1,63 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using Basanos.Runtime.Features.Kinematics;
 using UnityEngine;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 namespace Basanos.Runtime.Features {
+    #region Editor Reload Handler
+#if UNITY_EDITOR
+    /// <summary>
+    /// Handles domain reload in the editor to ensure features are recreated after code changes.
+    /// </summary>
+    [InitializeOnLoad]
+    static class FeaturesManagerEditorReloadHandler {
+        static FeaturesManagerEditorReloadHandler() {
+            // Subscribe to editor update to handle reload after domain reload completes
+            EditorApplication.delayCall += OnDomainReloadComplete;
+        }
+
+        static void OnDomainReloadComplete() {
+            if (Application.isPlaying) return;
+            
+            // Find all FeaturesManager instances in the scene
+            var managers = UnityEngine.Object.FindObjectsByType<FeaturesManager>(FindObjectsSortMode.None);
+            foreach (var manager in managers) {
+                manager.EditorRebuildFeatures();
+            }
+        }
+    }
+#endif
+    #endregion
     /// <summary>
     /// Manages all geological features and their GameObjects.
     /// Responds to timeline changes by creating/destroying feature GameObjects.
+    /// Uses ScriptableObject for editor persistence and JSON for runtime persistence.
     /// </summary>
     public class FeaturesManager : MonoBehaviour {
+        #region Constants
+        private const string RUNTIME_SAVE_FILENAME = "features.json";
+        #endregion
+
         #region Fields
         private static FeaturesManager _instance;
+        
         [SerializeField]
-        private List<Feature> _features = new();
+        [Tooltip("Reference to the FeaturesData ScriptableObject asset")]
+        private FeaturesData _featuresData;
+
+        /// <summary>
+        /// Runtime copy of features. In editor mode, this mirrors the ScriptableObject.
+        /// In runtime builds, this is loaded from/saved to JSON.
+        /// </summary>
+        private List<Feature> _runtimeFeatures = new();
 
         private Dictionary<string, GameObject> _activeFeatureObjects = new();
+        private bool _isInitialized;
         #endregion
 
         #region Properties
@@ -37,7 +80,12 @@ namespace Basanos.Runtime.Features {
         /// <summary>
         /// Gets all features managed by this manager.
         /// </summary>
-        public IReadOnlyList<Feature> Features => _features;
+        public IReadOnlyList<Feature> Features => _runtimeFeatures;
+
+        /// <summary>
+        /// Gets the path to the runtime save file.
+        /// </summary>
+        private string RuntimeSavePath => Path.Combine(Application.persistentDataPath, RUNTIME_SAVE_FILENAME);
         #endregion
 
         #region Unity Lifecycle
@@ -48,31 +96,33 @@ namespace Basanos.Runtime.Features {
             }
             _instance = this;
 
-            // Rebuild dictionary from existing child GameObjects (after Unity reload)
-            RebuildActiveFeatureObjectsDict();
+            LoadFeatures();
+            DestroyAllFeatureObjects();  // Clean slate on reload
+            _isInitialized = true;
+            
+            // Recreate features immediately to maintain parity with data
+            UpdateActiveFeatures();
+            if (Timeline.Instance != null) {
+                UpdateAllKinematics(Timeline.Instance.CurrentTime);
+            }
         }
 
         /// <summary>
-        /// Rebuilds the _activeFeatureObjects dictionary from child GameObjects.
-        /// This is necessary after Unity reload since the dictionary is not serialized.
-        /// Also cleans up any orphaned GameObjects that don't have a corresponding Feature.
+        /// Destroys all existing feature GameObjects and clears the dictionary.
+        /// Called on reload to ensure a clean slate before recreating features.
+        /// Preserves KinematicsManager and other non-feature children.
         /// </summary>
-        void RebuildActiveFeatureObjectsDict() {
+        void DestroyAllFeatureObjects() {
             _activeFeatureObjects.Clear();
             
+            // Destroy all FeatureObject children, but preserve KinematicsManager
             var featureObjects = GetComponentsInChildren<FeatureObject>();
-            var validFeatureIDs = new HashSet<string>(_features.Select(f => f.ID));
-            
             foreach (var featureObject in featureObjects) {
-                if (string.IsNullOrEmpty(featureObject.FeatureID)) {
-                    // Orphaned GameObject with no feature ID, destroy it
+                if (featureObject != null && featureObject.gameObject != null) {
+                    // Skip if this object has KinematicsManager
+                    if (featureObject.GetComponent<KinematicsManager>() != null) continue;
+                    
                     DestroyImmediate(featureObject.gameObject);
-                } else if (!validFeatureIDs.Contains(featureObject.FeatureID)) {
-                    // GameObject exists but feature was deleted, clean up
-                    DestroyImmediate(featureObject.gameObject);
-                } else {
-                    // Valid feature, add to dictionary
-                    _activeFeatureObjects[featureObject.FeatureID] = featureObject.gameObject;
                 }
             }
         }
@@ -86,18 +136,180 @@ namespace Basanos.Runtime.Features {
         }
 
         void Start() {
-            // Initial update to show features at current time
             UpdateActiveFeatures();
+        }
+
+        void OnApplicationQuit() {
+            SaveFeatures();
+        }
+
+        void OnApplicationPause(bool pauseStatus) {
+            if (pauseStatus) SaveFeatures();
+        }
+        #endregion
+
+        #region Persistence
+        /// <summary>
+        /// Loads features from the appropriate source based on the current context.
+        /// In editor: loads from ScriptableObject.
+        /// At runtime: loads from JSON if it exists, otherwise from ScriptableObject.
+        /// </summary>
+        void LoadFeatures() {
+            _runtimeFeatures.Clear();
+
+#if UNITY_EDITOR
+            // In editor, always use the ScriptableObject directly
+            if (_featuresData != null) {
+                // Create a deep copy to avoid modifying the asset directly during play mode
+                if (Application.isPlaying) {
+                    _runtimeFeatures = DeepCopyFeatures(_featuresData.Features);
+                } else {
+                    _runtimeFeatures = _featuresData.Features;
+                }
+            }
+#else
+            // In runtime build, try to load from JSON first
+            if (File.Exists(RuntimeSavePath)) {
+                LoadFromJson();
+            } else if (_featuresData != null) {
+                // Fall back to ScriptableObject data
+                _runtimeFeatures = DeepCopyFeatures(_featuresData.Features);
+            }
+#endif
+        }
+
+        /// <summary>
+        /// Saves features to the appropriate storage based on the current context.
+        /// </summary>
+        public void SaveFeatures() {
+            if (!_isInitialized) return;
+
+#if UNITY_EDITOR
+            if (Application.isPlaying) {
+                // During play mode, save to JSON for runtime persistence
+                SaveToJson();
+            } else {
+                // In edit mode, save to ScriptableObject
+                SaveToScriptableObject();
+            }
+#else
+            // In runtime build, always save to JSON
+            SaveToJson();
+#endif
+        }
+
+        /// <summary>
+        /// Saves features to the ScriptableObject asset (editor only).
+        /// </summary>
+        void SaveToScriptableObject() {
+#if UNITY_EDITOR
+            if (_featuresData == null) {
+                Debug.LogWarning("FeaturesManager: No FeaturesData asset assigned. Cannot save features.");
+                return;
+            }
+
+            _featuresData.ClearFeatures();
+            foreach (var feature in _runtimeFeatures) {
+                _featuresData.AddFeature(feature);
+            }
+            
+            EditorUtility.SetDirty(_featuresData);
+#endif
+        }
+
+        /// <summary>
+        /// Saves features to a JSON file for runtime persistence.
+        /// </summary>
+        void SaveToJson() {
+            try {
+                var wrapper = new FeaturesWrapper { Features = _runtimeFeatures };
+                var json = JsonUtility.ToJson(wrapper, prettyPrint: true);
+                File.WriteAllText(RuntimeSavePath, json);
+            } catch (Exception e) {
+                Debug.LogError($"FeaturesManager: Failed to save features to JSON: {e.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Loads features from a JSON file.
+        /// </summary>
+        void LoadFromJson() {
+            try {
+                var json = File.ReadAllText(RuntimeSavePath);
+                var wrapper = JsonUtility.FromJson<FeaturesWrapper>(json);
+                if (wrapper?.Features != null) {
+                    _runtimeFeatures = wrapper.Features;
+                }
+            } catch (Exception e) {
+                Debug.LogError($"FeaturesManager: Failed to load features from JSON: {e.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Creates a deep copy of the features list.
+        /// </summary>
+        List<Feature> DeepCopyFeatures(List<Feature> source) {
+            if (source == null) return new List<Feature>();
+            
+            var copy = new List<Feature>(source.Count);
+            foreach (var feature in source) {
+                // Deep copy rotations list including Color and IsPreviewVisible
+                var rotationsCopy = feature.Rotations?
+                    .Select(r => new FeatureKinematics.FeatureRotation(r.Axis, r.AngularVelocity, r.Color, r.IsPreviewVisible))
+                    .ToList() ?? new List<FeatureKinematics.FeatureRotation>();
+                
+                copy.Add(new Feature(
+                    feature.ID,
+                    feature.Type,
+                    new List<Utilities.Mathematics.Double3>(feature.SphericalPolygon),
+                    feature.StartTimestamp,
+                    feature.EndTimestamp,
+                    feature.VisualColor,
+                    rotationsCopy
+                ));
+            }
+            return copy;
+        }
+
+        /// <summary>
+        /// Marks the data as dirty, triggering auto-save in appropriate context.
+        /// </summary>
+        void MarkDirty() {
+#if UNITY_EDITOR
+            if (!Application.isPlaying && _featuresData != null) {
+                SaveToScriptableObject();
+            }
+#endif
+        }
+
+        /// <summary>
+        /// Clears the runtime save file.
+        /// </summary>
+        public void ClearRuntimeSave() {
+            if (File.Exists(RuntimeSavePath)) {
+                File.Delete(RuntimeSavePath);
+            }
+        }
+
+        /// <summary>
+        /// Wrapper class for JSON serialization of features list.
+        /// </summary>
+        [Serializable]
+        private class FeaturesWrapper {
+            public List<Feature> Features = new();
         }
         #endregion
 
         #region Event Handlers
+
         /// <summary>
         /// Handles timeline changes by updating active features.
         /// </summary>
         void HandleTimeChanged(double newTime) {
             UpdateActiveFeatures();
+            UpdateAllKinematics(newTime);
         }
+
         #endregion
 
         #region Feature Updates
@@ -111,17 +323,13 @@ namespace Basanos.Runtime.Features {
 
             var activeFeatureIDs = new HashSet<string>();
 
-            // Find all features that should be active
-            foreach (var feature in _features) {
+            foreach (var feature in _runtimeFeatures) {
                 if (timeline.IsFeatureActive(feature)) {
                     activeFeatureIDs.Add(feature.ID);
-                    
-                    // Create GameObject if it doesn't exist
                     if (!_activeFeatureObjects.ContainsKey(feature.ID)) CreateFeatureObject(feature);
                 }
             }
 
-            // Destroy GameObjects for features that are no longer active
             var inactiveIDs = _activeFeatureObjects.Keys.Where(id => !activeFeatureIDs.Contains(id)).ToList();
             foreach (var id in inactiveIDs) DestroyFeatureObject(id);
         }
@@ -149,12 +357,10 @@ namespace Basanos.Runtime.Features {
         void DestroyFeatureObject(string featureID) {
             GameObject go = null;
             
-            // Try to get from dictionary first
             if (_activeFeatureObjects.TryGetValue(featureID, out go)) {
                 _activeFeatureObjects.Remove(featureID);
                 if (go != null) DestroyImmediate(go);
             } else {
-                // Dictionary might be out of sync, search through children
                 var featureObjects = GetComponentsInChildren<FeatureObject>();
                 foreach (var featureObject in featureObjects) {
                     if (featureObject.FeatureID == featureID) {
@@ -166,16 +372,30 @@ namespace Basanos.Runtime.Features {
         }
 
         /// <summary>
+        /// Updates kinematics for all active feature objects.
+        /// </summary>
+        /// <param name="currentTime">Current time in millions of years ago (Ma).</param>
+        void UpdateAllKinematics(double currentTime) {
+            foreach (var kvp in _activeFeatureObjects) {
+                var featureObject = kvp.Value?.GetComponent<FeatureObject>();
+                if (featureObject != null) {
+                    featureObject.UpdateKinematics(currentTime);
+                }
+            }
+        }
+
+        /// <summary>
         /// Adds a new feature to the manager.
         /// </summary>
         public void AddFeature(Feature feature) {
             if (feature == null) return;
-            if (_features.Any(f => f.ID == feature.ID)) {
+            if (_runtimeFeatures.Any(f => f.ID == feature.ID)) {
                 Debug.LogWarning($"Feature with ID {feature.ID} already exists.");
                 return;
             }
 
-            _features.Add(feature);
+            _runtimeFeatures.Add(feature);
+            MarkDirty();
             UpdateActiveFeatures();
         }
 
@@ -183,10 +403,11 @@ namespace Basanos.Runtime.Features {
         /// Removes a feature from the manager.
         /// </summary>
         public void RemoveFeature(string featureID) {
-            var feature = _features.FirstOrDefault(f => f.ID == featureID);
+            var feature = _runtimeFeatures.FirstOrDefault(f => f.ID == featureID);
             if (feature != null) {
-                _features.Remove(feature);
+                _runtimeFeatures.Remove(feature);
                 DestroyFeatureObject(featureID);
+                MarkDirty();
             }
         }
 
@@ -201,14 +422,14 @@ namespace Basanos.Runtime.Features {
         /// Gets all features of a specific type.
         /// </summary>
         public List<Feature> GetFeaturesByType(FeatureType type) {
-            return _features.Where(f => f.Type == type).ToList();
+            return _runtimeFeatures.Where(f => f.Type == type).ToList();
         }
 
         /// <summary>
         /// Gets a feature by its ID.
         /// </summary>
         public Feature GetFeature(string featureID) {
-            return _features.FirstOrDefault(f => f.ID == featureID);
+            return _runtimeFeatures.FirstOrDefault(f => f.ID == featureID);
         }
 
         /// <summary>
@@ -216,7 +437,8 @@ namespace Basanos.Runtime.Features {
         /// </summary>
         public void ClearFeatures() {
             foreach (var id in _activeFeatureObjects.Keys.ToList()) DestroyFeatureObject(id);
-            _features.Clear();
+            _runtimeFeatures.Clear();
+            MarkDirty();
         }
 
         /// <summary>
@@ -228,7 +450,7 @@ namespace Basanos.Runtime.Features {
             foreach (var kvp in _activeFeatureObjects) {
                 var featureObject = kvp.Value.GetComponent<FeatureObject>();
                 if (featureObject != null) {
-                    var feature = _features.FirstOrDefault(f => f.ID == kvp.Key);
+                    var feature = _runtimeFeatures.FirstOrDefault(f => f.ID == kvp.Key);
                     if (feature != null) featureObject.Initialize(feature, planetSettings.GetResolution(), planetSettings.GetRadius());
                 }
             }
@@ -239,21 +461,45 @@ namespace Basanos.Runtime.Features {
         /// Creates the GameObject if it doesn't exist yet.
         /// </summary>
         public void UpdateFeatureVisualization(string featureID) {
-            var feature = _features.FirstOrDefault(f => f.ID == featureID);
+            var feature = _runtimeFeatures.FirstOrDefault(f => f.ID == featureID);
             if (feature == null) return;
 
             if (_activeFeatureObjects.TryGetValue(featureID, out var go)) {
                 var planetSettings = PlanetSettings.GetInstance();
-                
-                // Object already exists, just update it
                 var featureObject = go.GetComponent<FeatureObject>();
                 if (featureObject != null) featureObject.UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
             } else {
-                // Feature doesn't have a GameObject yet, create it
                 CreateFeatureObject(feature);
             }
         }
+
+        /// <summary>
+        /// Notifies the manager that a feature has been modified.
+        /// Call this after directly modifying a Feature's properties.
+        /// </summary>
+        public void NotifyFeatureModified(string featureID) {
+            MarkDirty();
+            UpdateFeatureVisualization(featureID);
+        }
+        #endregion
+
+        #region Editor Support
+#if UNITY_EDITOR
+        /// <summary>
+        /// Called from editor after domain reload to rebuild all feature GameObjects.
+        /// </summary>
+        public void EditorRebuildFeatures() {
+            if (Application.isPlaying) return;
+            
+            LoadFeatures();
+            DestroyAllFeatureObjects();
+            UpdateActiveFeatures();
+            
+            if (Timeline.Instance != null) {
+                UpdateAllKinematics(Timeline.Instance.CurrentTime);
+            }
+        }
+#endif
         #endregion
     }
 }
-

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Kinematics;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
@@ -12,29 +13,54 @@ namespace Basanos.Runtime.Features {
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public class FeatureObject : MonoBehaviour {
         #region Fields
+
         [SerializeField]
         private string _featureID;
         
         private Feature Feature;
         private MeshFilter _meshFilter;
         private MeshRenderer _meshRenderer;
+        private FeatureKinematics _kinematics;
+
         #endregion
 
         #region Properties
+
         /// <summary>
         /// Gets the ID of the feature this object represents.
         /// </summary>
         public string FeatureID => _featureID;
+
+        /// <summary>
+        /// Gets the kinematics component for this feature.
+        /// </summary>
+        public FeatureKinematics Kinematics => _kinematics;
+
+        /// <summary>
+        /// Gets the current temporal state of this feature based on the timeline.
+        /// </summary>
+        public TemporalState CurrentTemporalState {
+            get {
+                if (Feature == null || Timeline.Instance == null) return TemporalState.NonExistent;
+                return Feature.GetTemporalState(Timeline.Instance.CurrentTime);
+            }
+        }
+
         #endregion
 
         #region Unity Lifecycle
+
         void Awake() {
             _meshFilter = GetComponent<MeshFilter>();
             _meshRenderer = GetComponent<MeshRenderer>();
+            _kinematics = GetComponent<FeatureKinematics>();
+            if (_kinematics == null) _kinematics = gameObject.AddComponent<FeatureKinematics>();
         }
+
         #endregion
 
         #region Public API
+
         /// <summary>
         /// Initializes this feature object with feature data and sphere radius.
         /// </summary>
@@ -46,11 +72,23 @@ namespace Basanos.Runtime.Features {
             // Ensure components are available (Awake might not have been called yet)
             if (_meshFilter == null) _meshFilter = GetComponent<MeshFilter>();
             if (_meshRenderer == null) _meshRenderer = GetComponent<MeshRenderer>();
+            if (_kinematics == null) {
+                _kinematics = GetComponent<FeatureKinematics>();
+                if (_kinematics == null) _kinematics = gameObject.AddComponent<FeatureKinematics>();
+            }
 
             gameObject.name = $"Feature_{feature.Type}_{feature.ID.Substring(0, 8)}";
             
+            // Initialize kinematics
+            _kinematics.Initialize(feature);
+            
             GenerateMesh(resolution, sphereRadius);
             SetupMaterial();
+            
+            // Apply initial kinematics if timeline exists
+            if (Timeline.Instance != null) {
+                UpdateKinematics(Timeline.Instance.CurrentTime);
+            }
         }
 
         /// <summary>
@@ -80,6 +118,44 @@ namespace Basanos.Runtime.Features {
                 SetupMaterial();
             }
         }
+
+        /// <summary>
+        /// Updates the kinematics (rotation) for this feature based on the given time.
+        /// </summary>
+        /// <param name="currentTime">Current time in millions of years ago (Ma).</param>
+        public void UpdateKinematics(double currentTime) {
+            if (_kinematics == null || Feature == null) return;
+            
+            // Update temporal state visibility
+            var temporalState = Feature.GetTemporalState(currentTime);
+            UpdateTemporalVisibility(temporalState);
+            
+            // Only update kinematics if feature is active
+            if (temporalState == TemporalState.Active) {
+                _kinematics.UpdateKinematics(currentTime);
+            }
+        }
+
+        /// <summary>
+        /// Updates the visibility of the feature based on its temporal state.
+        /// </summary>
+        /// <param name="state">The temporal state to apply.</param>
+        public void UpdateTemporalVisibility(TemporalState state) {
+            if (_meshRenderer == null) return;
+            
+            bool isVisible = state == TemporalState.Active;
+            _meshRenderer.enabled = isVisible;
+        }
+
+        /// <summary>
+        /// Gets the feature's polygon rotated to the specified time.
+        /// </summary>
+        /// <param name="time">Time in millions of years ago (Ma).</param>
+        /// <returns>List of rotated polygon vertices, or null if not available.</returns>
+        public List<Double3> GetRotatedPolygon(double time) {
+            return _kinematics?.GetRotatedPolygon(time);
+        }
+
         #endregion
 
         #region Internals

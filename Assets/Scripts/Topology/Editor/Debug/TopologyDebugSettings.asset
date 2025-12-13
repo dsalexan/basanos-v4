@@ -20,8 +20,8 @@ MonoBehaviour:
   _gridMode: 1
   _seed: -1
   _faceID: 11
-  _i: 38
-  _j: 26
+  _i: 12
+  _j: 2
   _growthRadius: 11
   _growthRandomness: 0
   _drawVertex: 0

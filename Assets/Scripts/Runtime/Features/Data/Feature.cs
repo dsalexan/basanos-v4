@@ -1,10 +1,25 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Kinematics;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Serialization;
 
 namespace Basanos.Runtime.Features {
+    #region Enums
+
+    /// <summary>
+    /// Represents the temporal existence state of a feature at a given time.
+    /// </summary>
+    public enum TemporalState {
+        /// <summary>Feature does not exist at the current time (before start or after end).</summary>
+        NonExistent,
+        /// <summary>Feature exists and is active at the current time.</summary>
+        Active
+    }
+
+    #endregion
+
     /// <summary>
     /// Represents a geological feature on the planet surface.
     /// Features exist within a specific time range and have a spherical polygon geometry.
@@ -45,6 +60,23 @@ namespace Basanos.Runtime.Features {
         /// </summary>
         public Color VisualColor;
 
+        #region Kinematics
+
+        /// <summary>
+        /// List of rotations applied to this feature.
+        /// All rotations are composed simultaneously using quaternion multiplication.
+        /// </summary>
+        public List<FeatureKinematics.FeatureRotation> Rotations = new();
+
+        /// <summary>
+        /// Gets whether this feature has any rotations defined.
+        /// </summary>
+        public bool HasRotations => Rotations != null && Rotations.Count > 0;
+
+        #endregion
+
+        #region Constructors
+
         /// <summary>
         /// Creates a new feature with default values.
         /// </summary>
@@ -55,6 +87,7 @@ namespace Basanos.Runtime.Features {
             StartTimestamp = 0.0;
             EndTimestamp = 0.0;
             VisualColor = Color.gray;
+            Rotations = new List<FeatureKinematics.FeatureRotation>();
         }
 
         /// <summary>
@@ -67,7 +100,25 @@ namespace Basanos.Runtime.Features {
             StartTimestamp = startTimestamp;
             EndTimestamp = endTimestamp;
             VisualColor = color;
+            Rotations = new List<FeatureKinematics.FeatureRotation>();
         }
+
+        /// <summary>
+        /// Creates a new feature with specified parameters including kinematics.
+        /// </summary>
+        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, double startTimestamp, double endTimestamp, Color color, List<FeatureKinematics.FeatureRotation> rotations) {
+            ID = id;
+            Type = type;
+            SphericalPolygon = sphericalPolygon;
+            StartTimestamp = startTimestamp;
+            EndTimestamp = endTimestamp;
+            VisualColor = color;
+            Rotations = rotations ?? new List<FeatureKinematics.FeatureRotation>();
+        }
+
+        #endregion
+
+        #region Temporal State
 
         /// <summary>
         /// Checks if this feature is active at the given time.
@@ -77,6 +128,18 @@ namespace Basanos.Runtime.Features {
         public bool IsActiveAtTime(double time) {
             return time >= StartTimestamp && time <= EndTimestamp;
         }
+
+        /// <summary>
+        /// Gets the temporal existence state of this feature at the given time.
+        /// </summary>
+        /// <param name="time">Time in millions of years ago (Ma).</param>
+        /// <returns>TemporalState indicating whether the feature exists at the given time.</returns>
+        public TemporalState GetTemporalState(double time) {
+            if (time < StartTimestamp || time > EndTimestamp) return TemporalState.NonExistent;
+            return TemporalState.Active;
+        }
+
+        #endregion
     }
 }
 
