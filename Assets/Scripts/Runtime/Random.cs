@@ -1,6 +1,6 @@
 ﻿using JetBrains.Annotations;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     public class Random {
         public struct Options {
             public double Weight;

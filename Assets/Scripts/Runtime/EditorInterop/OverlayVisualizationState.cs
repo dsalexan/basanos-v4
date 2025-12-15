@@ -1,7 +1,7 @@
 using Basanos.Utilities.Mathematics.Projection;
 using UnityEngine;
 
-namespace Basanos.Runtime
+namespace Basanos.Runtime.Planet
 {
     /// <summary>
     /// Shared state for overlay visualization editor tools and scene view overlays.

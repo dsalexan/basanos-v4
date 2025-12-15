@@ -1,7 +1,7 @@
 using Basanos.Topology.SubdividedIcosahedron;
 using UnityEngine;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Builds triangular mesh from subdivided icosahedron.
     /// </summary>

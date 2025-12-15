@@ -7,7 +7,7 @@ using Basanos.Utilities.Mathematics.Projection;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Builds a 2D Mollweide projection mesh from dual subdivided icosahedron.
     /// The Mollweide projection is an equal-area pseudocylindrical map projection.

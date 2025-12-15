@@ -6,7 +6,7 @@ using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Builds hexagonal mesh from dual subdivided icosahedron.
     /// </summary>

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Generates icosphere meshes using iterative subdivision.
     /// </summary>

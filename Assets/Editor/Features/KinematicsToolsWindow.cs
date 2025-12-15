@@ -1,10 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Interaction.Runtime;
-using Basanos.Runtime;
-using Basanos.Runtime.Features;
-using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet;
+using Basanos.Runtime.Planet.Kinematics;
+using Basanos.Runtime.Planet.Kinematics.Forces;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -26,9 +25,9 @@ namespace Basanos.Editor.Features {
         private int _selectedFeatureIndex = -1;
         private double _timelineValue = 0.0;
         
-        // Force type tab selection (0 = Point Forces, 1 = Trench Forces, 2 = Rotational Forces)
+        // Force type tab selection (0 = Point Forces, 1 = Trench Forces, 2 = Rotational Forces, 3 = Stress Analysis)
         private int _forceTypeTab = 0;
-        private static readonly string[] _forceTypeTabs = { "Point Forces", "Trench Forces", "Rotational Forces" };
+        private static readonly string[] _forceTypeTabs = { "Point Forces", "Trench Forces", "Rotational Forces", "Stress Analysis" };
         
         // Point force list selection
         private int _selectedForceIndex = 0;
@@ -139,7 +138,7 @@ namespace Basanos.Editor.Features {
                         DrawTrenchVelocityInput();
                         EditorGUILayout.Space(5);
                     }
-                } else {
+                } else if (_forceTypeTab == 2) {
                     // Rotational Forces tab
                     DrawRotationalForcesList();
                     EditorGUILayout.Space(10);
@@ -153,11 +152,17 @@ namespace Basanos.Editor.Features {
                         DrawRotationalVelocityInput();
                         EditorGUILayout.Space(5);
                     }
+                } else {
+                    // Stress Analysis tab
+                    DrawStressAnalysisUI();
                 }
                 
-                DrawKinematicsInfo();
-                EditorGUILayout.Space(5);
-                DrawKinematicsUtilityButtons();
+                // Only show kinematics info for force tabs
+                if (_forceTypeTab < 3) {
+                    DrawKinematicsInfo();
+                    EditorGUILayout.Space(5);
+                    DrawKinematicsUtilityButtons();
+                }
             }
 
             EditorGUILayout.EndScrollView();

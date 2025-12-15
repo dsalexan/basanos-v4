@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet.Kinematics.Forces;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Serialization;
 
-namespace Basanos.Runtime.Features {
+namespace Basanos.Runtime.Planet {
     #region Enums
 
     /// <summary>
@@ -103,6 +103,21 @@ namespace Basanos.Runtime.Features {
 
         #endregion
 
+        #region Stress Analysis
+        
+        /// <summary>
+        /// List of nested craton feature IDs that should be treated as rigid blocks.
+        /// These features will use rigid body DOFs (rotation only) in stress analysis.
+        /// </summary>
+        public List<string> NestedCratonIDs = new();
+        
+        /// <summary>
+        /// Gets whether this feature has any nested cratons defined.
+        /// </summary>
+        public bool HasNestedCratons => NestedCratonIDs != null && NestedCratonIDs.Count > 0;
+        
+        #endregion
+
         #region Constructors
 
         /// <summary>
@@ -118,6 +133,7 @@ namespace Basanos.Runtime.Features {
             Forces = new List<PointTractionForce>();
             TrenchForces = new List<TrenchTractionForce>();
             RotationalForces = new List<RotationalAxisForce>();
+            NestedCratonIDs = new List<string>();
         }
 
         /// <summary>
@@ -133,6 +149,7 @@ namespace Basanos.Runtime.Features {
             Forces = new List<PointTractionForce>();
             TrenchForces = new List<TrenchTractionForce>();
             RotationalForces = new List<RotationalAxisForce>();
+            NestedCratonIDs = new List<string>();
         }
 
         /// <summary>
@@ -148,6 +165,7 @@ namespace Basanos.Runtime.Features {
             Forces = forces ?? new List<PointTractionForce>();
             TrenchForces = new List<TrenchTractionForce>();
             RotationalForces = new List<RotationalAxisForce>();
+            NestedCratonIDs = new List<string>();
         }
 
         #endregion

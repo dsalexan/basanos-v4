@@ -1,4 +1,4 @@
-namespace Basanos.Runtime.Features {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Types of geological features on the planet surface.
     /// </summary>

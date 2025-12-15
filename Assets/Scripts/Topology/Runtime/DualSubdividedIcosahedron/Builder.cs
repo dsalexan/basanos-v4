@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
@@ -36,12 +36,17 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
                 (int i, int j) = kvp.Value;
                 
                 Vertex vertex = new Vertex(face, new int2(i, j), dual.Frequency);
+                Double3 centre = primal.Vertices[vertexIndex].normalized;
+                var (e1, e2) = Cell.ComputeOrthonormalBasis(centre);
+                
                 var cell = new Cell {
                     Index = vertexIndex,
                     Vertex = vertex,
-                    Centre = primal.Vertices[vertexIndex],
+                    Centre = centre,
                     Boundary = dual.GetBoundary(vertex),
-                    Neighbourhood = dual.GetNeighbourhood(vertex)
+                    Neighbourhood = dual.GetNeighbourhood(vertex),
+                    E1 = e1,
+                    E2 = e2
                 };
                 cell.IsPentagon = cell.Neighbourhood.Count == 5;
                 

@@ -1,7 +1,7 @@
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features.Kinematics.Forces {
+namespace Basanos.Runtime.Planet.Kinematics.Forces {
     #region PointTractionForce
     
     /// <summary>

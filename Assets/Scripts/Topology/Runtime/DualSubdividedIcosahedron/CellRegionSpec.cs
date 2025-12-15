@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     public struct CellRegionSpec {
         public enum RegionMode {
             Single,

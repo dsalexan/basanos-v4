@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Manages the global timeline for geological features.
     /// Provides a single time value that determines which features are active.

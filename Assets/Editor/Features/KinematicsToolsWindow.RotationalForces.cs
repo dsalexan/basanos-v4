@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Features;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet;
+using Basanos.Runtime.Planet.Kinematics.Forces;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;

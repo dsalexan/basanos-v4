@@ -2,7 +2,7 @@ using System;
 using System.Reflection;
 using Basanos.Interaction.Editor.UI;
 using Basanos.Interaction.Runtime;
-using Basanos.Runtime;
+using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics.Projection;
 using UnityEditor;
 using UnityEngine;

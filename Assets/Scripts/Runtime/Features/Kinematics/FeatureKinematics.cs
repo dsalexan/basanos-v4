@@ -1,9 +1,9 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet.Kinematics.Forces;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features.Kinematics {
+namespace Basanos.Runtime.Planet.Kinematics {
     #region FeatureKinematics
     
     /// <summary>

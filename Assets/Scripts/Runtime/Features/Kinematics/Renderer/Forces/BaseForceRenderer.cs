@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
+namespace Basanos.Runtime.Planet.Kinematics.Renderer.Forces {
     #region Scaled Values
     
     /// <summary>

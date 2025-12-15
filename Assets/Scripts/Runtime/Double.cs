@@ -1,4 +1,4 @@
-﻿namespace Basanos.Runtime {
+﻿namespace Basanos.Runtime.Planet {
     public class Utils {
         public static double Lerp(double a, double b, double t) {
             return a * (1.0 - t) + b * t;

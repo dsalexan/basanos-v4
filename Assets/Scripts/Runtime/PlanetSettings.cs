@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Global planet configuration settings.
     /// Stores fundamental planet properties used across the application.
@@ -32,6 +32,10 @@ namespace Basanos.Runtime {
 
         [Tooltip("Visualization mode for the planet.")]
         public PlanetMeshSettings.DisplayMode Display = PlanetMeshSettings.DisplayMode.MeshOnly;
+
+        [Header("Cell Coloring")]
+        [Tooltip("Method for determining cell colors.")]
+        public PlanetMeshSettings.CellColorMode ColorMode = PlanetMeshSettings.CellColorMode.CellIndex;
         #endregion
 
         #region Accessors
@@ -88,6 +92,11 @@ namespace Basanos.Runtime {
             if (PlanetMaterial == null) throw new InvalidOperationException("PlanetSettings.PlanetMaterial is not assigned.");
             return PlanetMaterial;
         }
+
+        /// <summary>
+        /// Gets the cell color mode.
+        /// </summary>
+        public PlanetMeshSettings.CellColorMode GetColorMode() => ColorMode;
         #endregion
     }
 }

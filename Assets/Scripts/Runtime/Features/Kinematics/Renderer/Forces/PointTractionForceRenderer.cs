@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet.Kinematics.Forces;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
+namespace Basanos.Runtime.Planet.Kinematics.Renderer.Forces {
     #region Motion Arc Mode
     
     /// <summary>

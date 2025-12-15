@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEngine;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Runtime component for planet mesh rendering. Executes in both editor and play mode.
     /// </summary>
@@ -79,13 +79,13 @@ namespace Basanos.Runtime {
         }
 
         /// <summary>
-        /// It computes the color of each cell based on its index.
-        /// It also takes in consideration the cell "state" (atm, just if it is selected or not).
+        /// Computes the color of each cell based on the specified color mode.
         /// </summary>
-        /// <param name="resolution"></param>
-        /// <param name="selectedRegion"></param>
-        /// <returns></returns>
-        public new Color[] ComputeCellsColors(int resolution, HashSet<int>? selectedRegion = null) {
+        /// <param name="resolution">Grid resolution level.</param>
+        /// <param name="colorMode">The color mode to use for cell coloring.</param>
+        /// <param name="selectedRegion">Optional set of selected cell indices (used for SelectedRegion mode).</param>
+        /// <returns>Array of colors indexed by cell index.</returns>
+        public Color[] ComputeCellsColors(int resolution, PlanetMeshSettings.CellColorMode colorMode, HashSet<int> selectedRegion = null) {
             var dualMesh = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
                 
             // Build cell color array based on mode
@@ -93,12 +93,24 @@ namespace Basanos.Runtime {
 
             // Build color for each cell
             for (int cellIndex = 0; cellIndex < dualMesh.Cells.Length; cellIndex++) {
-                colors[cellIndex] = CellColor.Compute(dualMesh, cellIndex, new() {
-                    IsSelected = selectedRegion == null ? null : selectedRegion.Contains 
+                colors[cellIndex] = CellColor.Compute(dualMesh, cellIndex, new CellColor.ComputeOptions {
+                    IsSelected = selectedRegion == null ? null : selectedRegion.Contains,
+                    ColorMode = colorMode,
+                    Resolution = resolution
                 });
             }
 
             return colors;
+        }
+
+        /// <summary>
+        /// Computes the color of each cell based on cell index (legacy method).
+        /// </summary>
+        /// <param name="resolution">Grid resolution level.</param>
+        /// <param name="selectedRegion">Optional set of selected cell indices.</param>
+        /// <returns>Array of colors indexed by cell index.</returns>
+        public Color[] ComputeCellsColors(int resolution, HashSet<int> selectedRegion) {
+            return ComputeCellsColors(resolution, PlanetMeshSettings.CellColorMode.CellIndex, selectedRegion);
         }
 
         /// <summary>

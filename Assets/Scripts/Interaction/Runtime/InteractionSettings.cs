@@ -1,5 +1,5 @@
 
-using Basanos.Runtime;
+using Basanos.Runtime.Planet;
 using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics.Projection;
 using UnityEngine;

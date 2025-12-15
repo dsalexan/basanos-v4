@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using Basanos.Runtime;
+using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
 using UnityEngine;

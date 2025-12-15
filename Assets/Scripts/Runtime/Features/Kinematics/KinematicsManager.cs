@@ -1,11 +1,11 @@
-using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
+using Basanos.Runtime.Planet.Kinematics.Renderer.Forces;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
 
-namespace Basanos.Runtime.Features.Kinematics {
+namespace Basanos.Runtime.Planet.Kinematics {
     #region Editor Reload Handler
 #if UNITY_EDITOR
     /// <summary>

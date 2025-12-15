@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.Serialization;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Configuration for planet mesh generation and visualization.
     /// </summary>
@@ -29,6 +29,20 @@ namespace Basanos.Runtime {
             MeshOnly,
             /// <summary>Render mesh with H3 grid overlay.</summary>
             H3Overlay
+        }
+
+        /// <summary>
+        /// Mode for determining cell colors.
+        /// </summary>
+        public enum CellColorMode {
+            /// <summary>Color based on cell index (rainbow distribution). Selected cells show as blue gradient.</summary>
+            CellIndex,
+            /// <summary>Color based on stiffness value from planet data.</summary>
+            Stiffness,
+            /// <summary>Color based on thickness value from planet data.</summary>
+            Thickness,
+            /// <summary>Color based on feature membership. Uses feature's visual color or light grey if not part of any feature.</summary>
+            Features
         }
         #endregion
 
@@ -61,6 +75,10 @@ namespace Basanos.Runtime {
         [Header("Display")]
         [Tooltip("Visualization mode for the planet.")]
         public DisplayMode Display = DisplayMode.MeshOnly;
+
+        [Header("Cell Coloring")]
+        [Tooltip("Method for determining cell colors.")]
+        public CellColorMode ColorMode = CellColorMode.CellIndex;
         #endregion
     }
 }

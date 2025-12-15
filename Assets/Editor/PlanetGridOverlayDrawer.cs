@@ -2,7 +2,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using System.Collections.Generic;
-using Basanos.Runtime;
+using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 
 namespace Basanos.Editor {

@@ -1,6 +1,6 @@
-using Basanos.Runtime;
-using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
+using Basanos.Runtime.Planet;
+using Basanos.Runtime.Planet.Kinematics;
+using Basanos.Runtime.Planet.Kinematics.Renderer.Forces;
 using UnityEditor;
 using UnityEngine;
 

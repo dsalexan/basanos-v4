@@ -1,11 +1,12 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Planet.Kinematics;
+using Basanos.Runtime.Planet.Kinematics.StressAnalysis;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// MonoBehaviour component for rendering a geological feature as a GameObject.
     /// Generates and displays a mesh from the feature's spherical polygon.
@@ -21,6 +22,12 @@ namespace Basanos.Runtime.Features {
         private MeshFilter _meshFilter;
         private MeshRenderer _meshRenderer;
         private FeatureKinematics _kinematics;
+        
+        // Stress visualization
+        private CellCollection _cellCollection;
+        private Dictionary<int, int> _cellToVertexStart;
+        private QuasiStaticAnalysis.AnalysisResult _stressResult;
+        private bool _isShowingStress;
 
         #endregion
 
@@ -156,11 +163,150 @@ namespace Basanos.Runtime.Features {
             return _kinematics?.GetRotatedPolygon(time);
         }
 
+        /// <summary>
+        /// Gets the cell collection for this feature (lazily created).
+        /// </summary>
+        public CellCollection GetCellCollection(int resolution) {
+            if (_cellCollection == null && Feature?.SphericalPolygon != null) {
+                _cellCollection = CellCollection.FromPolygon(resolution, Feature.SphericalPolygon);
+            }
+            return _cellCollection;
+        }
+
+        /// <summary>
+        /// Gets the underlying feature data.
+        /// </summary>
+        public Feature GetFeature() => Feature;
+
+        /// <summary>
+        /// Gets whether stress visualization is currently shown.
+        /// </summary>
+        public bool IsShowingStress => _isShowingStress;
+
+        #endregion
+
+        #region Stress Visualization
+
+        /// <summary>
+        /// Applies stress visualization colors to the mesh.
+        /// </summary>
+        /// <param name="stressResult">Analysis results with stress values.</param>
+        /// <param name="stressType">Type of stress to visualize.</param>
+        /// <param name="colorScheme">Color scheme to use.</param>
+        /// <param name="useLogScale">Whether to use logarithmic scaling.</param>
+        public void ApplyStressVisualization(
+            QuasiStaticAnalysis.AnalysisResult stressResult,
+            StressPostprocessor.StressType stressType = StressPostprocessor.StressType.MaxPrincipal,
+            StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed,
+            bool useLogScale = false) {
+            
+            if (stressResult == null || !stressResult.Success) return;
+            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            if (_cellCollection == null) return;
+            
+            _stressResult = stressResult;
+            
+            // Get stress values (recompute if different type requested)
+            var stresses = stressType == StressPostprocessor.StressType.MaxPrincipal
+                ? stressResult.CellStress
+                : StressPostprocessor.RecomputeStressScalars(stressResult, stressType);
+            
+            var (minStress, maxStress) = StressPostprocessor.GetStressRange(stresses);
+            
+            // Compute colors per cell
+            var cellColors = StressPostprocessor.ComputeStressColors(
+                stresses, minStress, maxStress, colorScheme, useLogScale);
+            
+            // Apply colors to mesh vertices
+            ApplyCellColorsToMesh(cellColors);
+            
+            _isShowingStress = true;
+        }
+
+        /// <summary>
+        /// Clears stress visualization and restores original colors.
+        /// </summary>
+        public void ClearStressVisualization() {
+            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            
+            // Restore solid color from feature
+            var mesh = _meshFilter.mesh;
+            var colors = new Color[mesh.vertexCount];
+            Color baseColor = Feature?.VisualColor ?? Color.gray;
+            
+            for (int i = 0; i < colors.Length; i++) {
+                colors[i] = baseColor;
+            }
+            
+            mesh.colors = colors;
+            _isShowingStress = false;
+        }
+
+        /// <summary>
+        /// Applies displacement visualization to the mesh.
+        /// </summary>
+        public void ApplyDisplacementVisualization(
+            QuasiStaticAnalysis.AnalysisResult stressResult,
+            StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed) {
+            
+            if (stressResult == null || !stressResult.Success) return;
+            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            if (_cellCollection == null) return;
+            
+            var displacementColors = StressPostprocessor.ComputeDisplacementColors(stressResult, colorScheme);
+            ApplyCellColorsToMesh(displacementColors);
+            
+            _isShowingStress = true;
+        }
+
+        /// <summary>
+        /// Applies per-cell colors to mesh vertices.
+        /// </summary>
+        private void ApplyCellColorsToMesh(Dictionary<int, Color> cellColors) {
+            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            
+            var mesh = _meshFilter.mesh;
+            var colors = new Color[mesh.vertexCount];
+            Color defaultColor = Feature?.VisualColor ?? Color.gray;
+            
+            // Initialize with default color
+            for (int i = 0; i < colors.Length; i++) {
+                colors[i] = defaultColor;
+            }
+            
+            // Map cell colors to vertices using _cellToVertexStart
+            if (_cellToVertexStart != null) {
+                var dual = _cellCollection.Dual;
+                
+                foreach (var kvp in cellColors) {
+                    int cellIndex = kvp.Key;
+                    Color cellColor = kvp.Value;
+                    
+                    if (!_cellToVertexStart.TryGetValue(cellIndex, out int vertexStart)) continue;
+                    
+                    var cell = dual.GetCell(cellIndex);
+                    if (cell == null || cell.Boundary == null) continue;
+                    
+                    // Color all vertices belonging to this cell
+                    int numVerts = cell.Boundary.Count;
+                    for (int i = 0; i < numVerts; i++) {
+                        int vertIndex = vertexStart + i;
+                        if (vertIndex < colors.Length) {
+                            colors[vertIndex] = cellColor;
+                        }
+                    }
+                }
+            }
+            
+            mesh.colors = colors;
+        }
+
         #endregion
 
         #region Internals
         /// <summary>
         /// Generates a mesh from the feature's base polygon.
+        /// Tracks cell-to-vertex mapping for stress visualization.
         /// </summary>
         void GenerateMesh(int resolution, float sphereRadius) {
             if (Feature?.SphericalPolygon == null || Feature.SphericalPolygon.Count < 3) {
@@ -169,32 +315,36 @@ namespace Basanos.Runtime.Features {
             }
 
             // Create BarycentricPolygon from base polygon
-            var collection = CellCollection.FromPolygon(resolution, Feature.SphericalPolygon);
-            if (collection == null) {
+            _cellCollection = CellCollection.FromPolygon(resolution, Feature.SphericalPolygon);
+            if (_cellCollection == null) {
                 Debug.LogError($"Failed to create cell collection from polygon for feature {Feature.ID}");
                 return;
             }
 
-            var dual = collection.Dual;
+            var dual = _cellCollection.Dual;
             var vertices = new List<Vector3>();
             var normals = new List<Vector3>();
+            var colors = new List<Color>();
             var triangles = new List<int>();
-            var vertexLookup = new Dictionary<Double3, int>();
+            
+            // Track cell to vertex mapping for stress visualization
+            _cellToVertexStart = new Dictionary<int, int>();
 
-            foreach (var cellIndex in collection.Set) {
+            foreach (var cellIndex in _cellCollection.Set) {
                 var cell = dual.GetCell(cellIndex);
                 if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
 
+                // Record starting vertex index for this cell
+                _cellToVertexStart[cellIndex] = vertices.Count;
+                
                 var cellVertexIndices = new List<int>(cell.Boundary.Count);
                 foreach (var boundaryPoint in cell.Boundary) {
                     var scaled = boundaryPoint * sphereRadius;
-                    if (!vertexLookup.TryGetValue(scaled, out var index)) {
-                        var vertex = scaled.ToVector3();
-                        index = vertices.Count;
-                        vertexLookup[scaled] = index;
-                        vertices.Add(vertex);
-                        normals.Add(vertex.normalized);
-                    }
+                    var vertex = scaled.ToVector3();
+                    int index = vertices.Count;
+                    vertices.Add(vertex);
+                    normals.Add(vertex.normalized);
+                    colors.Add(Feature.VisualColor);
                     cellVertexIndices.Add(index);
                 }
 
@@ -215,6 +365,7 @@ namespace Basanos.Runtime.Features {
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
             mesh.SetNormals(normals);
+            mesh.SetColors(colors);
             mesh.RecalculateBounds();
 
             _meshFilter.mesh = mesh;

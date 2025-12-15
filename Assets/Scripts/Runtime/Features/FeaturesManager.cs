@@ -2,14 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet.Kinematics;
+using Basanos.Runtime.Planet.Kinematics.Forces;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
 
-namespace Basanos.Runtime.Features {
+namespace Basanos.Runtime.Planet {
     #region Editor Reload Handler
 #if UNITY_EDITOR
     /// <summary>

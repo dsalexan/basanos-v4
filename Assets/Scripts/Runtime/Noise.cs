@@ -1,6 +1,6 @@
 ﻿using Basanos.Utilities.Mathematics;
 
-namespace Basanos.Runtime {
+namespace Basanos.Runtime.Planet {
     public class Noise {
         /// <summary>
         /// Stable hash-based random in [0,1). We use this for "coin flips"

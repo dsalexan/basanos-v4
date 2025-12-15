@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
-using Basanos.Runtime;
+using Basanos.Runtime.Planet;
 using UnityEditor;
 using UnityEngine;
 

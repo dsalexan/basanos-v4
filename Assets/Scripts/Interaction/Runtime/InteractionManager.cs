@@ -1,6 +1,6 @@
 using System;
 using Basanos.Interaction.Runtime.Rendering;
-using Basanos.Runtime;
+using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Icosahedron;
 using Basanos.Topology.SubdividedIcosahedron;

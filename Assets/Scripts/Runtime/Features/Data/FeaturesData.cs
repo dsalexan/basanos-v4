@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features {
+namespace Basanos.Runtime.Planet {
     /// <summary>
     /// ScriptableObject that stores all geological features.
     /// Provides persistence across sessions and can be shared across scenes.

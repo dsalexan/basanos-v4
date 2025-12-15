@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Features.Kinematics {
+namespace Basanos.Runtime.Planet.Kinematics {
     /// <summary>
     /// Provides static utility methods for spherical rotation operations.
     /// Used for plate tectonics and feature movement calculations.

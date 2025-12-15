@@ -1,8 +1,9 @@
 using UnityEditor;
 using UnityEngine;
 using System.IO;
-using Basanos.Runtime;
-using Basanos.Runtime.Features;
+using System.Collections.Generic;
+using Basanos.Runtime.Planet;
+using Basanos.Interaction.Runtime;
 
 namespace Basanos.Editor {
     /// <summary>
@@ -13,6 +14,7 @@ namespace Basanos.Editor {
         #region Fields
         public const string PLANET_SETTINGS_PATH = "Assets/Settings/PlanetSettings.asset";
         public const string MESH_SETTINGS_PATH = "Assets/Settings/PlanetMeshSettings.asset";
+        public const string PLANET_DATA_PATH = "Assets/Settings/PlanetData.asset";
         public const string MESH_PATH = "Assets/Generated/Planet/Icosphere.asset";
         public const string MATERIAL_PATH = "Assets/Generated/Planet/DefaultPlanet.mat";
 
@@ -24,6 +26,13 @@ namespace Basanos.Editor {
         bool _meshGenerationFoldout = true;
         Mesh _generatedMesh;
         Vector2 _scrollPos;
+
+        // Planet Data fields
+        PlanetDataStore _currentDataStore;
+        bool _planetDataFoldout = true;
+        int _templateResolution = 3;
+        float _oceanicRatio = 0.7f;
+        string _csvFilePath = "";
         #endregion
 
         #region Menu
@@ -38,6 +47,7 @@ namespace Basanos.Editor {
         #region Unity
         void OnEnable() {
             LoadOrCreateSettings();
+            LoadOrCreateDataStore();
             if (_generatedMesh == null) _generatedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(MESH_PATH);
         }
 
@@ -59,6 +69,7 @@ namespace Basanos.Editor {
 
             DrawPlanetPropertiesSection();
             DrawMeshGenerationSection();
+            DrawPlanetDataSection();
 
             EditorGUILayout.EndScrollView();
         }
@@ -131,6 +142,7 @@ namespace Basanos.Editor {
             var planetMaterialProp = _serializedPlanetSettings.FindProperty("PlanetMaterial");
             var centralMeridianProp = _serializedPlanetSettings.FindProperty("CentralMeridianOffset");
             var displayProp = _serializedPlanetSettings.FindProperty("Display");
+            var colorModeProp = _serializedPlanetSettings.FindProperty("ColorMode");
 
             // Visualization Mode
             EditorGUI.BeginChangeCheck();
@@ -159,6 +171,11 @@ namespace Basanos.Editor {
             // Display Mode
             EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(displayProp);
+            if (EditorGUI.EndChangeCheck()) settingsChanged = true;
+
+            // Cell Color Mode
+            EditorGUI.BeginChangeCheck();
+            EditorGUILayout.PropertyField(colorModeProp, new GUIContent("Cell Color Mode"));
             if (EditorGUI.EndChangeCheck()) settingsChanged = true;
 
             EditorGUILayout.Space(5);
@@ -198,6 +215,113 @@ namespace Basanos.Editor {
                 EditorGUILayout.HelpBox($"Generated mesh: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles", MessageType.Info);
             }
 
+            EditorGUI.indentLevel--;
+        }
+
+        /// <summary>
+        /// Draws the planet data management section.
+        /// </summary>
+        void DrawPlanetDataSection() {
+            _planetDataFoldout = EditorGUILayout.Foldout(_planetDataFoldout, "Planet Data", true, EditorStyles.foldoutHeader);
+            if (!_planetDataFoldout) return;
+
+            EditorGUI.indentLevel++;
+            EditorGUILayout.Space(5);
+
+            // Data Store Asset Field
+            EditorGUILayout.BeginHorizontal();
+            EditorGUI.BeginChangeCheck();
+            _currentDataStore = (PlanetDataStore)EditorGUILayout.ObjectField(
+                "Data Store", _currentDataStore, typeof(PlanetDataStore), false);
+            if (EditorGUI.EndChangeCheck() && _currentDataStore != null) {
+                ReloadDataToProvider();
+            }
+
+            if (GUILayout.Button("Create New", GUILayout.Width(80))) {
+                CreateNewDataStore();
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(5);
+
+            // Data Information Panel
+            if (_currentDataStore != null) {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField("Data Store Info", EditorStyles.boldLabel);
+                EditorGUI.indentLevel++;
+                EditorGUILayout.LabelField("Resolution:", _currentDataStore.DataResolution.ToString());
+                EditorGUILayout.LabelField("Cell Count:", _currentDataStore.CellCount.ToString());
+                EditorGUILayout.LabelField("Has Data:", _currentDataStore.HasData ? "Yes" : "No");
+                if (!string.IsNullOrEmpty(_csvFilePath)) {
+                    EditorGUILayout.LabelField("Last CSV:", Path.GetFileName(_csvFilePath));
+                    EditorGUILayout.LabelField("", _csvFilePath, EditorStyles.miniLabel);
+                }
+                EditorGUI.indentLevel--;
+                EditorGUILayout.EndVertical();
+            } else {
+                EditorGUILayout.HelpBox("No data store loaded. Create a new one or assign an existing asset.", MessageType.Info);
+            }
+
+            EditorGUILayout.Space(10);
+
+            // CSV Operations
+            EditorGUILayout.LabelField("CSV Operations", EditorStyles.boldLabel);
+
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Load from CSV", GUILayout.Height(24))) {
+                LoadDataFromCSV();
+            }
+            EditorGUI.BeginDisabledGroup(_currentDataStore == null || !_currentDataStore.HasData);
+            if (GUILayout.Button("Save to CSV", GUILayout.Height(24))) {
+                SaveDataToCSV();
+            }
+            EditorGUI.EndDisabledGroup();
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(5);
+
+            // Template Export
+            EditorGUILayout.LabelField("Export Template", EditorStyles.boldLabel);
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("Resolution:", GUILayout.Width(70));
+            _templateResolution = EditorGUILayout.IntSlider(_templateResolution, 0, 10);
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Export Blank Template", GUILayout.Height(24))) {
+                ExportDataTemplate();
+            }
+            if (GUILayout.Button("Export Randomized", GUILayout.Height(24))) {
+                ExportRandomizedTemplate();
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("Oceanic Ratio:", GUILayout.Width(90));
+            _oceanicRatio = EditorGUILayout.Slider(_oceanicRatio, 0f, 1f);
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(10);
+
+            // Runtime Controls
+            EditorGUILayout.LabelField("Runtime Controls", EditorStyles.boldLabel);
+
+            EditorGUILayout.BeginHorizontal();
+            EditorGUI.BeginDisabledGroup(_currentDataStore == null);
+            if (GUILayout.Button("Reload to Provider", GUILayout.Height(24))) {
+                ReloadDataToProvider();
+            }
+            if (GUILayout.Button("Clear Data", GUILayout.Height(24))) {
+                ClearData();
+            }
+            EditorGUI.EndDisabledGroup();
+            EditorGUILayout.EndHorizontal();
+
+            if (GUILayout.Button("Validate CSV File...", GUILayout.Height(24))) {
+                ValidateCSVFile();
+            }
+
+            EditorGUILayout.Space(5);
             EditorGUI.indentLevel--;
         }
         #endregion
@@ -357,6 +481,7 @@ namespace Basanos.Editor {
             _meshSettings.CentralMeridianOffset = _planetSettings.CentralMeridianOffset;
             _meshSettings.PlanetMaterial = _planetSettings.PlanetMaterial;
             _meshSettings.Display = _planetSettings.Display;
+            _meshSettings.ColorMode = _planetSettings.ColorMode;
 
             EditorUtility.SetDirty(_meshSettings);
         }
@@ -418,12 +543,229 @@ namespace Basanos.Editor {
 
             renderer.ApplyMesh(mesh, material, cellIndices);
 
-            Color[] cellColors = renderer.ComputeCellsColors(meshSettings.Resolution, null);
+            // Get selected region from InteractionController if available
+            HashSet<int> selectedRegion = null;
+            var interactionController = Object.FindFirstObjectByType<InteractionController>();
+            if (interactionController != null && interactionController.SelectedRegionCells.Count > 0) {
+                selectedRegion = interactionController.SelectedRegionCells;
+            }
+
+            Color[] cellColors = renderer.ComputeCellsColors(meshSettings.Resolution, meshSettings.ColorMode, selectedRegion);
             renderer.UpdateCellColors(cellColors);
 
             Selection.activeGameObject = planetGO;
 
             Debug.Log($"Placed Planet in scene with mesh '{mesh.name}'.");
+        }
+        #endregion
+
+        #region Planet Data
+        /// <summary>
+        /// Creates a new PlanetDataStore asset at the default path.
+        /// </summary>
+        void CreateNewDataStore() {
+            string savePath = EditorUtility.SaveFilePanelInProject(
+                "Create Planet Data Store",
+                "PlanetData",
+                "asset",
+                "Choose a location for the new Planet Data Store",
+                "Assets/Settings");
+
+            if (string.IsNullOrEmpty(savePath)) return;
+
+            _currentDataStore = CreateInstance<PlanetDataStore>();
+            int resolution = _planetSettings != null ? _planetSettings.GetResolution() : 3;
+            _currentDataStore.Initialize(resolution);
+
+            EnsureDirectoryExists(savePath);
+            AssetDatabase.CreateAsset(_currentDataStore, savePath);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+
+            ReloadDataToProvider();
+            Debug.Log($"Created new PlanetDataStore at {savePath} with resolution {resolution}");
+        }
+
+        /// <summary>
+        /// Opens a file dialog and loads planet data from a CSV file.
+        /// </summary>
+        void LoadDataFromCSV() {
+            string path = EditorUtility.OpenFilePanel(
+                "Load Planet Data CSV",
+                Application.dataPath,
+                "csv");
+
+            if (string.IsNullOrEmpty(path)) return;
+
+            // Create or reuse data store
+            if (_currentDataStore == null) {
+                _currentDataStore = CreateInstance<PlanetDataStore>();
+                EnsureDirectoryExists(PLANET_DATA_PATH);
+                AssetDatabase.CreateAsset(_currentDataStore, PLANET_DATA_PATH);
+            }
+
+            var loadedStore = PlanetDataIO.LoadFromCSV(path, _currentDataStore);
+            if (loadedStore != null) {
+                _csvFilePath = path;
+                EditorUtility.SetDirty(_currentDataStore);
+                AssetDatabase.SaveAssets();
+                ReloadDataToProvider();
+                Debug.Log($"Loaded planet data from {path}");
+            } else {
+                EditorUtility.DisplayDialog("Load Failed", 
+                    $"Failed to load planet data from:\n{path}\n\nCheck the console for details.", 
+                    "OK");
+            }
+        }
+
+        /// <summary>
+        /// Opens a save dialog and exports planet data to a CSV file.
+        /// </summary>
+        void SaveDataToCSV() {
+            if (_currentDataStore == null || !_currentDataStore.HasData) {
+                EditorUtility.DisplayDialog("No Data", "No planet data to save.", "OK");
+                return;
+            }
+
+            string defaultName = !string.IsNullOrEmpty(_csvFilePath) 
+                ? Path.GetFileName(_csvFilePath) 
+                : "PlanetData.csv";
+            string defaultDir = !string.IsNullOrEmpty(_csvFilePath) 
+                ? Path.GetDirectoryName(_csvFilePath) 
+                : Application.dataPath;
+
+            string path = EditorUtility.SaveFilePanel(
+                "Save Planet Data CSV",
+                defaultDir,
+                defaultName,
+                "csv");
+
+            if (string.IsNullOrEmpty(path)) return;
+
+            if (PlanetDataIO.SaveToCSV(_currentDataStore, path)) {
+                _csvFilePath = path;
+                Debug.Log($"Saved planet data to {path}");
+            } else {
+                EditorUtility.DisplayDialog("Save Failed", 
+                    $"Failed to save planet data to:\n{path}\n\nCheck the console for details.", 
+                    "OK");
+            }
+        }
+
+        /// <summary>
+        /// Exports a blank CSV template with default values at the specified resolution.
+        /// </summary>
+        void ExportDataTemplate() {
+            string path = EditorUtility.SaveFilePanel(
+                "Export Blank Template",
+                Application.dataPath,
+                $"PlanetTemplate_R{_templateResolution}.csv",
+                "csv");
+
+            if (string.IsNullOrEmpty(path)) return;
+
+            if (PlanetDataIO.ExportTemplate(_templateResolution, path)) {
+                EditorUtility.DisplayDialog("Template Exported", 
+                    $"Blank template exported to:\n{path}", 
+                    "OK");
+            } else {
+                EditorUtility.DisplayDialog("Export Failed", 
+                    $"Failed to export template.\n\nCheck the console for details.", 
+                    "OK");
+            }
+        }
+
+        /// <summary>
+        /// Exports a randomized CSV template for testing purposes.
+        /// </summary>
+        void ExportRandomizedTemplate() {
+            string path = EditorUtility.SaveFilePanel(
+                "Export Randomized Template",
+                Application.dataPath,
+                $"PlanetRandom_R{_templateResolution}.csv",
+                "csv");
+
+            if (string.IsNullOrEmpty(path)) return;
+
+            if (PlanetDataIO.ExportRandomizedTemplate(_templateResolution, path, _oceanicRatio)) {
+                EditorUtility.DisplayDialog("Template Exported", 
+                    $"Randomized template (oceanic ratio: {_oceanicRatio:P0}) exported to:\n{path}", 
+                    "OK");
+            } else {
+                EditorUtility.DisplayDialog("Export Failed", 
+                    $"Failed to export template.\n\nCheck the console for details.", 
+                    "OK");
+            }
+        }
+
+        /// <summary>
+        /// Reloads the current data store to the PlanetDataProvider singleton.
+        /// </summary>
+        void ReloadDataToProvider() {
+            if (_currentDataStore == null) {
+                Debug.LogWarning("No data store to reload.");
+                return;
+            }
+
+            PlanetDataProvider.Instance.SetGlobalStore(_currentDataStore);
+            Debug.Log($"Reloaded PlanetDataProvider with store (resolution: {_currentDataStore.DataResolution}, cells: {_currentDataStore.CellCount})");
+        }
+
+        /// <summary>
+        /// Clears all data from the current data store after confirmation.
+        /// </summary>
+        void ClearData() {
+            if (_currentDataStore == null) return;
+
+            bool confirmed = EditorUtility.DisplayDialog(
+                "Clear Data",
+                $"Are you sure you want to clear all {_currentDataStore.CellCount} cells from the data store?\n\nThis cannot be undone.",
+                "Clear",
+                "Cancel");
+
+            if (!confirmed) return;
+
+            Undo.RecordObject(_currentDataStore, "Clear Planet Data");
+            _currentDataStore.Clear();
+            _csvFilePath = "";
+            EditorUtility.SetDirty(_currentDataStore);
+            AssetDatabase.SaveAssets();
+            Debug.Log("Planet data cleared.");
+        }
+
+        /// <summary>
+        /// Opens a file dialog and validates a CSV file without loading it.
+        /// </summary>
+        void ValidateCSVFile() {
+            string path = EditorUtility.OpenFilePanel(
+                "Validate Planet Data CSV",
+                Application.dataPath,
+                "csv");
+
+            if (string.IsNullOrEmpty(path)) return;
+
+            if (PlanetDataIO.ValidateCSV(path, out string errorMessage)) {
+                EditorUtility.DisplayDialog("Validation Passed", 
+                    $"CSV file is valid:\n{Path.GetFileName(path)}", 
+                    "OK");
+            } else {
+                EditorUtility.DisplayDialog("Validation Failed", 
+                    $"CSV file is invalid:\n{Path.GetFileName(path)}\n\nError: {errorMessage}", 
+                    "OK");
+            }
+        }
+
+        /// <summary>
+        /// Loads the default data store if it exists.
+        /// </summary>
+        void LoadOrCreateDataStore() {
+            if (_currentDataStore == null) {
+                _currentDataStore = AssetDatabase.LoadAssetAtPath<PlanetDataStore>(PLANET_DATA_PATH);
+            }
+
+            if (_currentDataStore != null) {
+                ReloadDataToProvider();
+            }
         }
         #endregion
     }
@@ -460,6 +802,79 @@ namespace Basanos.Editor {
 
             PlanetMeshAutoRedraw.RedrawDeferred();
             return paths;
+        }
+    }
+
+    /// <summary>
+    /// Listens to selection and timeline changes and updates cell colors accordingly.
+    /// </summary>
+    [InitializeOnLoad]
+    static class SelectionColorUpdater {
+        static InteractionController _controller;
+        static PlanetRenderer _renderer;
+        static bool _timelineSubscribed;
+
+        static SelectionColorUpdater() {
+            EditorApplication.delayCall += Initialize;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+        }
+
+        static void OnPlayModeStateChanged(PlayModeStateChange state) {
+            if (state == PlayModeStateChange.EnteredEditMode || state == PlayModeStateChange.EnteredPlayMode) {
+                _timelineSubscribed = false;
+                EditorApplication.delayCall += Initialize;
+            }
+        }
+
+        static void Initialize() {
+            // Unsubscribe from old controller if any
+            if (_controller != null) {
+                _controller.SelectedRegionChanged -= OnSelectionChanged;
+            }
+
+            // Find the InteractionController
+            _controller = Object.FindFirstObjectByType<InteractionController>();
+            if (_controller != null) {
+                _controller.SelectedRegionChanged += OnSelectionChanged;
+            }
+
+            // Subscribe to timeline changes for feature color updates
+            if (!_timelineSubscribed && Timeline.Instance != null) {
+                Timeline.Instance.OnTimeChanged += OnTimelineChanged;
+                _timelineSubscribed = true;
+            }
+        }
+
+        static void OnSelectionChanged(CellRegionSpec? spec, HashSet<int> cells) {
+            UpdateCellColors(cells);
+        }
+
+        static void OnTimelineChanged(double newTime) {
+            // Invalidate feature color cache when timeline changes
+            CellColor.InvalidateFeatureColorCache();
+            
+            // Update colors with current selection
+            HashSet<int> selectedCells = null;
+            if (_controller != null && _controller.SelectedRegionCells.Count > 0) {
+                selectedCells = _controller.SelectedRegionCells;
+            }
+            UpdateCellColors(selectedCells);
+        }
+
+        static void UpdateCellColors(HashSet<int> selectedCells) {
+            // Find the PlanetRenderer
+            _renderer = Object.FindFirstObjectByType<PlanetRenderer>();
+            if (_renderer == null) return;
+
+            // Get settings
+            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>(PlanetSettingsWindow.MESH_SETTINGS_PATH);
+            if (meshSettings == null) return;
+
+            // Compute and apply colors
+            Color[] cellColors = _renderer.ComputeCellsColors(meshSettings.Resolution, meshSettings.ColorMode, selectedCells);
+            _renderer.UpdateCellColors(cellColors);
+
+            SceneView.RepaintAll();
         }
     }
     #endregion
