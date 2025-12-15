@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -250,14 +251,14 @@ namespace Basanos.Runtime.Features {
         /// </summary>
         List<Feature> DeepCopyFeatures(List<Feature> source) {
             if (source == null) return new List<Feature>();
-            
+
             var copy = new List<Feature>(source.Count);
             foreach (var feature in source) {
-                // Deep copy rotations list including Color and IsPreviewVisible
-                var rotationsCopy = feature.Rotations?
-                    .Select(r => new FeatureKinematics.FeatureRotation(r.Axis, r.AngularVelocity, r.Color, r.IsPreviewVisible))
-                    .ToList() ?? new List<FeatureKinematics.FeatureRotation>();
-                
+                // Deep copy forces list including Color and IsPreviewVisible
+                var forcesCopy = feature.Forces?
+                    .Select(f => new PointTractionForce(f.AnchorPoint, f.Velocity, f.Color, f.IsPreviewVisible))
+                    .ToList() ?? new List<PointTractionForce>();
+
                 copy.Add(new Feature(
                     feature.ID,
                     feature.Type,
@@ -265,7 +266,7 @@ namespace Basanos.Runtime.Features {
                     feature.StartTimestamp,
                     feature.EndTimestamp,
                     feature.VisualColor,
-                    rotationsCopy
+                    forcesCopy
                 ));
             }
             return copy;

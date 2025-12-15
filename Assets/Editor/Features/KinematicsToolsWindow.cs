@@ -4,6 +4,7 @@ using Basanos.Interaction.Runtime;
 using Basanos.Runtime;
 using Basanos.Runtime.Features;
 using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -11,11 +12,13 @@ using UnityEditor;
 using UnityEngine;
 
 namespace Basanos.Editor.Features {
+    #region KinematicsToolsWindow
+    
     /// <summary>
     /// Editor window for managing feature kinematics (rotation parameters).
     /// Provides tools for setting rotation axis, angular velocity, and visualizing rotation state.
     /// </summary>
-    public class KinematicsToolsWindow : EditorWindow {
+    public partial class KinematicsToolsWindow : EditorWindow {
         #region Fields
 
         private Vector2 _scrollPos;
@@ -23,14 +26,29 @@ namespace Basanos.Editor.Features {
         private int _selectedFeatureIndex = -1;
         private double _timelineValue = 0.0;
         
-        // Rotation list selection
-        private int _selectedRotationIndex = 0;
-        private Vector2 _rotationListScrollPos;
+        // Force type tab selection (0 = Point Forces, 1 = Trench Forces, 2 = Rotational Forces)
+        private int _forceTypeTab = 0;
+        private static readonly string[] _forceTypeTabs = { "Point Forces", "Trench Forces", "Rotational Forces" };
+        
+        // Point force list selection
+        private int _selectedForceIndex = 0;
+        private Vector2 _forceListScrollPos;
+        
+        // Trench force list selection
+        private int _selectedTrenchForceIndex = 0;
+        private Vector2 _trenchForceListScrollPos;
+        
+        // Trench force endpoint setting mode (0 = none, 1 = setting start, 2 = setting end)
+        private int _trenchEndpointMode = 0;
+        
+        // Rotational force list selection
+        private int _selectedRotationalForceIndex = 0;
+        private Vector2 _rotationalForceListScrollPos;
         
         // Kinematics input mode
         private bool _useGeographicInput = false;
-        private double _axisLatitude = 90.0;  // Default to north pole (Y-axis)
-        private double _axisLongitude = 0.0;
+        private double _anchorLatitude = 0.0;
+        private double _anchorLongitude = 0.0;
         
         // Interaction references for "From Selection" feature
         private InteractionManager _interactionManager;
@@ -90,17 +108,51 @@ namespace Basanos.Editor.Features {
             
             if (_selectedFeature != null) {
                 EditorGUILayout.Space(10);
-                DrawRotationsList();
-                EditorGUILayout.Space(10);
                 
-                // Only show rotation editing if there's a selected rotation
-                if (_selectedFeature.HasRotations && _selectedRotationIndex >= 0 && _selectedRotationIndex < _selectedFeature.Rotations.Count) {
-                    DrawRotationAxisInput();
-                    EditorGUILayout.Space(5);
-                    DrawAxisPresetButtons();
-                    EditorGUILayout.Space(5);
-                    DrawAngularVelocityInput();
-                    EditorGUILayout.Space(5);
+                // Force type tabs
+                _forceTypeTab = GUILayout.Toolbar(_forceTypeTab, _forceTypeTabs);
+                EditorGUILayout.Space(5);
+                
+                if (_forceTypeTab == 0) {
+                    // Point Forces tab
+                    DrawForcesList();
+                    EditorGUILayout.Space(10);
+                    
+                    // Only show force editing if there's a selected force
+                    if (_selectedFeature.HasForces && _selectedForceIndex >= 0 && _selectedForceIndex < _selectedFeature.Forces.Count) {
+                        DrawAnchorPointInput();
+                        EditorGUILayout.Space(5);
+                        DrawAnchorPresetButtons();
+                        EditorGUILayout.Space(5);
+                        DrawVelocityInput();
+                        EditorGUILayout.Space(5);
+                    }
+                } else if (_forceTypeTab == 1) {
+                    // Trench Forces tab
+                    DrawTrenchForcesList();
+                    EditorGUILayout.Space(10);
+                    
+                    // Only show trench editing if there's a selected trench force
+                    if (_selectedFeature.HasTrenchForces && _selectedTrenchForceIndex >= 0 && _selectedTrenchForceIndex < _selectedFeature.TrenchForces.Count) {
+                        DrawTrenchEndpointsInput();
+                        EditorGUILayout.Space(5);
+                        DrawTrenchVelocityInput();
+                        EditorGUILayout.Space(5);
+                    }
+                } else {
+                    // Rotational Forces tab
+                    DrawRotationalForcesList();
+                    EditorGUILayout.Space(10);
+                    
+                    // Only show rotational editing if there's a selected rotational force
+                    if (_selectedFeature.HasRotationalForces && _selectedRotationalForceIndex >= 0 && _selectedRotationalForceIndex < _selectedFeature.RotationalForces.Count) {
+                        DrawRotationalAxisInput();
+                        EditorGUILayout.Space(5);
+                        DrawRotationalAxisPresetButtons();
+                        EditorGUILayout.Space(5);
+                        DrawRotationalVelocityInput();
+                        EditorGUILayout.Space(5);
+                    }
                 }
                 
                 DrawKinematicsInfo();
@@ -118,7 +170,7 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Kinematics Tools", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
-            EditorGUILayout.HelpBox("Configure rotation parameters for geological features. Set the Euler pole (rotation axis) and angular velocity for plate motion.", MessageType.Info);
+            EditorGUILayout.HelpBox("Configure force parameters for geological features. Set the anchor point (target location) and velocity for plate motion.", MessageType.Info);
             EditorGUILayout.Space(10);
         }
 
@@ -157,7 +209,7 @@ namespace Basanos.Editor.Features {
             if (EditorGUI.EndChangeCheck()) {
                 if (_selectedFeatureIndex >= 0 && _selectedFeatureIndex < features.Count) {
                     _selectedFeature = features[_selectedFeatureIndex];
-                    SyncGeographicFromAxis();
+                    SyncGeographicFromAnchor();
                     UpdatePreview();
                 } else {
                     _selectedFeature = null;
@@ -179,332 +231,10 @@ namespace Basanos.Editor.Features {
 
         #endregion
 
-        #region Rotations List
-
-        /// <summary>
-        /// Draws the list of rotations for the selected feature.
-        /// </summary>
-        void DrawRotationsList() {
-            EditorGUILayout.LabelField("Rotations", EditorStyles.boldLabel);
-            
-            if (_selectedFeature.Rotations == null) {
-                _selectedFeature.Rotations = new List<FeatureKinematics.FeatureRotation>();
-            }
-            
-            // Add rotation button and Show/Hide All buttons
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("+ Add Rotation", GUILayout.Height(25))) {
-                Undo.RecordObject(FeaturesManager.Instance, "Add Rotation");
-                // Auto-assign color from palette
-                int colorIndex = _selectedFeature.Rotations.Count % FeatureKinematics.FeatureRotation.DefaultColors.Length;
-                Color autoColor = FeatureKinematics.FeatureRotation.DefaultColors[colorIndex];
-                _selectedFeature.Rotations.Add(new FeatureKinematics.FeatureRotation(Double3.up, 0.0, autoColor, true));
-                _selectedRotationIndex = _selectedFeature.Rotations.Count - 1;
-                SyncGeographicFromAxis();
-                EditorUtility.SetDirty(FeaturesManager.Instance);
-                UpdatePreview();
-            }
-            EditorGUILayout.EndHorizontal();
-            
-            if (_selectedFeature.Rotations.Count == 0) {
-                EditorGUILayout.HelpBox("No rotations defined. Add a rotation to configure plate motion.", MessageType.Info);
-                return;
-            }
-            
-            // Show All / Hide All buttons
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Show All", GUILayout.Height(20))) {
-                Undo.RecordObject(FeaturesManager.Instance, "Show All Rotations");
-                for (int i = 0; i < _selectedFeature.Rotations.Count; i++) {
-                    var rot = _selectedFeature.Rotations[i];
-                    _selectedFeature.Rotations[i] = new FeatureKinematics.FeatureRotation(rot.Axis, rot.AngularVelocity, rot.Color, true);
-                }
-                EditorUtility.SetDirty(FeaturesManager.Instance);
-                UpdatePreview();
-            }
-            if (GUILayout.Button("Hide All", GUILayout.Height(20))) {
-                Undo.RecordObject(FeaturesManager.Instance, "Hide All Rotations");
-                for (int i = 0; i < _selectedFeature.Rotations.Count; i++) {
-                    var rot = _selectedFeature.Rotations[i];
-                    _selectedFeature.Rotations[i] = new FeatureKinematics.FeatureRotation(rot.Axis, rot.AngularVelocity, rot.Color, false);
-                }
-                EditorUtility.SetDirty(FeaturesManager.Instance);
-                UpdatePreview();
-            }
-            EditorGUILayout.EndHorizontal();
-            
-            // Clamp selected index
-            if (_selectedRotationIndex >= _selectedFeature.Rotations.Count) {
-                _selectedRotationIndex = _selectedFeature.Rotations.Count - 1;
-            }
-            if (_selectedRotationIndex < 0) {
-                _selectedRotationIndex = 0;
-            }
-            
-            EditorGUILayout.Space(5);
-            
-            // List of rotations
-            _rotationListScrollPos = EditorGUILayout.BeginScrollView(_rotationListScrollPos, GUILayout.MaxHeight(180));
-            
-            for (int i = 0; i < _selectedFeature.Rotations.Count; i++) {
-                var rotation = _selectedFeature.Rotations[i];
-                bool isSelected = i == _selectedRotationIndex;
-                
-                EditorGUILayout.BeginHorizontal(isSelected ? EditorStyles.helpBox : EditorStyles.inspectorDefaultMargins);
-                
-                // Visibility toggle (eye icon via checkbox)
-                EditorGUI.BeginChangeCheck();
-                bool isVisible = EditorGUILayout.Toggle(rotation.IsPreviewVisible, GUILayout.Width(20));
-                if (EditorGUI.EndChangeCheck()) {
-                    Undo.RecordObject(FeaturesManager.Instance, "Toggle Rotation Visibility");
-                    _selectedFeature.Rotations[i] = new FeatureKinematics.FeatureRotation(rotation.Axis, rotation.AngularVelocity, rotation.Color, isVisible);
-                    EditorUtility.SetDirty(FeaturesManager.Instance);
-                    UpdatePreview();
-                }
-                
-                // Color field
-                EditorGUI.BeginChangeCheck();
-                Color newColor = EditorGUILayout.ColorField(GUIContent.none, rotation.Color, false, false, false, GUILayout.Width(40));
-                if (EditorGUI.EndChangeCheck()) {
-                    Undo.RecordObject(FeaturesManager.Instance, "Change Rotation Color");
-                    _selectedFeature.Rotations[i] = new FeatureKinematics.FeatureRotation(rotation.Axis, rotation.AngularVelocity, newColor, rotation.IsPreviewVisible);
-                    EditorUtility.SetDirty(FeaturesManager.Instance);
-                    UpdatePreview();
-                }
-                
-                // Selection indicator
-                if (isSelected) {
-                    EditorGUILayout.LabelField("►", GUILayout.Width(15));
-                } else {
-                    EditorGUILayout.LabelField(" ", GUILayout.Width(15));
-                }
-                
-                // Rotation info button
-                var (lat, lon) = Sphere.ToGeographic(rotation.Axis);
-                string axisInfo = $"({lat:F1}°, {lon:F1}°)";
-                string velocityInfo = $"ω: {rotation.AngularVelocity:F2}°/My";
-                
-                if (GUILayout.Button($"[{i}] {axisInfo} | {velocityInfo}", isSelected ? EditorStyles.boldLabel : EditorStyles.label)) {
-                    _selectedRotationIndex = i;
-                    SyncGeographicFromAxis();
-                    UpdatePreview();
-                }
-                
-                // Remove button
-                if (GUILayout.Button("✕", GUILayout.Width(25))) {
-                    Undo.RecordObject(FeaturesManager.Instance, "Remove Rotation");
-                    _selectedFeature.Rotations.RemoveAt(i);
-                    if (_selectedRotationIndex >= _selectedFeature.Rotations.Count) {
-                        _selectedRotationIndex = System.Math.Max(0, _selectedFeature.Rotations.Count - 1);
-                    }
-                    if (_selectedFeature.Rotations.Count > 0) {
-                        SyncGeographicFromAxis();
-                    }
-                    EditorUtility.SetDirty(FeaturesManager.Instance);
-                    UpdatePreview();
-                    GUIUtility.ExitGUI();
-                }
-                
-                EditorGUILayout.EndHorizontal();
-            }
-            
-            EditorGUILayout.EndScrollView();
-        }
-
-        #endregion
-
-        #region Rotation Axis Input
-
-        /// <summary>
-        /// Draws the rotation axis input controls.
-        /// </summary>
-        void DrawRotationAxisInput() {
-            EditorGUILayout.LabelField("Rotation Axis", EditorStyles.boldLabel);
-            
-            // Input mode toggle
-            _useGeographicInput = EditorGUILayout.Toggle("Use Geographic Input", _useGeographicInput);
-            
-            EditorGUI.BeginChangeCheck();
-            
-            if (_useGeographicInput) {
-                DrawGeographicAxisInput();
-            } else {
-                DrawCartesianAxisInput();
-            }
-        }
-
-        /// <summary>
-        /// Draws geographic (latitude/longitude) axis input.
-        /// </summary>
-        void DrawGeographicAxisInput() {
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("Latitude:", GUILayout.Width(60));
-            _axisLatitude = EditorGUILayout.DoubleField(_axisLatitude, GUILayout.Width(80));
-            EditorGUILayout.LabelField("°", GUILayout.Width(15));
-            EditorGUILayout.LabelField("Longitude:", GUILayout.Width(70));
-            _axisLongitude = EditorGUILayout.DoubleField(_axisLongitude, GUILayout.Width(80));
-            EditorGUILayout.LabelField("°", GUILayout.Width(15));
-            EditorGUILayout.EndHorizontal();
-            
-            if (EditorGUI.EndChangeCheck()) {
-                var currentRotation = GetSelectedRotation();
-                if (currentRotation == null) return;
-                
-                // Clamp latitude to valid range
-                _axisLatitude = System.Math.Clamp(_axisLatitude, -90.0, 90.0);
-                _axisLongitude = System.Math.Clamp(_axisLongitude, -180.0, 180.0);
-                
-                // Convert geographic to cartesian and update rotation
-                Double3 newAxis = Sphere.FromGeographic(_axisLatitude, _axisLongitude);
-                SetSelectedRotation(new FeatureKinematics.FeatureRotation(newAxis, currentRotation.Value.AngularVelocity));
-                EditorUtility.SetDirty(FeaturesManager.Instance);
-                UpdatePreview();
-            }
-        }
-
-        /// <summary>
-        /// Draws cartesian (x, y, z) axis input.
-        /// </summary>
-        void DrawCartesianAxisInput() {
-            var currentRotation = GetSelectedRotation();
-            if (currentRotation == null) return;
-            
-            Double3 currentAxis = currentRotation.Value.Axis;
-            
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("X:", GUILayout.Width(20));
-            double x = EditorGUILayout.DoubleField(currentAxis.x, GUILayout.Width(70));
-            EditorGUILayout.LabelField("Y:", GUILayout.Width(20));
-            double y = EditorGUILayout.DoubleField(currentAxis.y, GUILayout.Width(70));
-            EditorGUILayout.LabelField("Z:", GUILayout.Width(20));
-            double z = EditorGUILayout.DoubleField(currentAxis.z, GUILayout.Width(70));
-            EditorGUILayout.EndHorizontal();
-            
-            if (EditorGUI.EndChangeCheck()) {
-                Double3 newAxis = new Double3(x, y, z);
-                if (newAxis.sqrMagnitude > Double3.kEpsilon) {
-                    SetSelectedRotation(new FeatureKinematics.FeatureRotation(newAxis.normalized, currentRotation.Value.AngularVelocity));
-                    SyncGeographicFromAxis();
-                    EditorUtility.SetDirty(FeaturesManager.Instance);
-                    UpdatePreview();
-                }
-            }
-            
-            // Keep geographic values synced
-            SyncGeographicFromAxis();
-        }
-
-        #endregion
-
-        #region Angular Velocity
-
-        /// <summary>
-        /// Draws the angular velocity input field.
-        /// </summary>
-        void DrawAngularVelocityInput() {
-            var currentRotation = GetSelectedRotation();
-            if (currentRotation == null) return;
-            
-            EditorGUILayout.LabelField("Angular Velocity", EditorStyles.boldLabel);
-            
-            EditorGUI.BeginChangeCheck();
-            
-            EditorGUILayout.BeginHorizontal();
-            double velocity = EditorGUILayout.DoubleField("Speed (deg/My)", currentRotation.Value.AngularVelocity);
-            EditorGUILayout.EndHorizontal();
-            
-            EditorGUILayout.LabelField("(Positive = counterclockwise from axis)", EditorStyles.miniLabel);
-            
-            if (EditorGUI.EndChangeCheck()) {
-                SetSelectedRotation(new FeatureKinematics.FeatureRotation(currentRotation.Value.Axis, velocity));
-                EditorUtility.SetDirty(FeaturesManager.Instance);
-                UpdatePreview();
-            }
-        }
-
-        #endregion
-
-        #region Axis Presets
-
-        /// <summary>
-        /// Draws preset buttons for common axis configurations.
-        /// </summary>
-        void DrawAxisPresetButtons() {
-            EditorGUILayout.LabelField("Axis Presets", EditorStyles.boldLabel);
-            
-            EditorGUILayout.BeginHorizontal();
-            
-            if (GUILayout.Button("Y-Axis (Polar)", GUILayout.Height(25))) {
-                SetRotationAxis(Double3.up);
-            }
-            
-            if (GUILayout.Button("X-Axis", GUILayout.Height(25))) {
-                SetRotationAxis(Double3.right);
-            }
-            
-            if (GUILayout.Button("Z-Axis", GUILayout.Height(25))) {
-                SetRotationAxis(Double3.forward);
-            }
-            
-            EditorGUILayout.EndHorizontal();
-            
-            // From Selection button (uses centroid of current selection)
-            bool hasSelection = _currentSelection != null && _currentSelectionCells != null && _currentSelectionCells.Count > 0;
-            EditorGUI.BeginDisabledGroup(!hasSelection);
-            if (GUILayout.Button("From Selection (Centroid)", GUILayout.Height(25))) {
-                SetAxisFromSelection();
-            }
-            EditorGUI.EndDisabledGroup();
-            
-            if (!hasSelection) {
-                EditorGUILayout.LabelField("(Use Interaction tools to select cells)", EditorStyles.miniLabel);
-            }
-        }
-
-        /// <summary>
-        /// Sets the rotation axis to the specified value.
-        /// </summary>
-        void SetRotationAxis(Double3 axis) {
-            var currentRotation = GetSelectedRotation();
-            if (currentRotation == null) return;
-            
-            SetSelectedRotation(new FeatureKinematics.FeatureRotation(axis.normalized, currentRotation.Value.AngularVelocity));
-            SyncGeographicFromAxis();
-            EditorUtility.SetDirty(FeaturesManager.Instance);
-            UpdatePreview();
-        }
-
-        /// <summary>
-        /// Sets the rotation axis from the current cell selection centroid.
-        /// </summary>
-        void SetAxisFromSelection() {
-            if (_selectedFeature == null || _currentSelection == null || _currentSelectionCells == null || _currentSelectionCells.Count == 0) return;
-            
-            // Calculate centroid of selected cells
-            var dual = Builder.GetOrBuild(_currentSelection.Value.Vertex.Resolution);
-            Double3 centroid = Double3.zero;
-            int count = 0;
-            
-            foreach (var cellIndex in _currentSelectionCells) {
-                var cell = dual.GetCell(cellIndex);
-                if (cell != null) {
-                    centroid += cell.Centre;
-                    count++;
-                }
-            }
-            
-            if (count > 0) {
-                centroid = (centroid / count).normalized;
-                SetRotationAxis(centroid);
-            }
-        }
-
-        #endregion
-
         #region Info Display
 
         /// <summary>
-        /// Draws info display showing geographic coords and computed rotation.
+        /// Draws info display showing geographic coords and computed movement.
         /// </summary>
         void DrawKinematicsInfo() {
             EditorGUILayout.LabelField("Info", EditorStyles.boldLabel);
@@ -512,45 +242,89 @@ namespace Basanos.Editor.Features {
             // Draw box around info
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             
-            // Show total rotations count
-            int rotationCount = _selectedFeature.HasRotations ? _selectedFeature.Rotations.Count : 0;
-            EditorGUILayout.LabelField($"Total Rotations: {rotationCount}");
+            // Show total forces count
+            int forceCount = _selectedFeature.HasForces ? _selectedFeature.Forces.Count : 0;
+            int trenchCount = _selectedFeature.HasTrenchForces ? _selectedFeature.TrenchForces.Count : 0;
+            int rotationalCount = _selectedFeature.HasRotationalForces ? _selectedFeature.RotationalForces.Count : 0;
+            EditorGUILayout.LabelField($"Point: {forceCount} | Trench: {trenchCount} | Rotational: {rotationalCount}");
             
-            var currentRotation = GetSelectedRotation();
-            if (currentRotation != null) {
-                EditorGUILayout.LabelField($"Selected Rotation: [{_selectedRotationIndex}]");
-                
-                // Display axis as geographic coordinates
-                Double3 axis = currentRotation.Value.Axis;
-                var (lon, lat) = Sphere.ToGeographic(axis);
-                
-                string latDir = lat >= 0 ? "N" : "S";
-                string lonDir = lon >= 0 ? "E" : "W";
-                EditorGUILayout.LabelField($"Axis (Geographic): {System.Math.Abs(lat):F1}°{latDir}, {System.Math.Abs(lon):F1}°{lonDir}");
-                
-                // Display axis as cartesian (normalized)
-                EditorGUILayout.LabelField($"Axis (Cartesian): ({axis.x:F3}, {axis.y:F3}, {axis.z:F3})");
-                
-                // Display axis magnitude (should be 1.0 if normalized)
-                double magnitude = axis.magnitude;
-                string magnitudeStatus = System.Math.Abs(magnitude - 1.0) < 0.001 ? "✓" : "⚠";
-                EditorGUILayout.LabelField($"Axis Magnitude: {magnitude:F4} {magnitudeStatus}");
+            if (_forceTypeTab == 0) {
+                // Point force info
+                var currentForce = GetSelectedForce();
+                if (currentForce != null) {
+                    EditorGUILayout.LabelField($"Selected Point Force: [{_selectedForceIndex}]");
+                    
+                    // Display anchor as geographic coordinates
+                    Double3 anchor = currentForce.AnchorPoint;
+                    var (lat, lon) = Sphere.ToGeographic(anchor);
+                    
+                    string latDir = lat >= 0 ? "N" : "S";
+                    string lonDir = lon >= 0 ? "E" : "W";
+                    EditorGUILayout.LabelField($"Anchor (Geographic): {System.Math.Abs(lat):F1}°{latDir}, {System.Math.Abs(lon):F1}°{lonDir}");
+                    
+                    // Display anchor as cartesian (normalized)
+                    EditorGUILayout.LabelField($"Anchor (Cartesian): ({anchor.x:F3}, {anchor.y:F3}, {anchor.z:F3})");
+                    
+                    // Display anchor magnitude (should be 1.0 if normalized)
+                    double magnitude = anchor.magnitude;
+                    string magnitudeStatus = System.Math.Abs(magnitude - 1.0) < 0.001 ? "✓" : "⚠";
+                    EditorGUILayout.LabelField($"Anchor Magnitude: {magnitude:F4} {magnitudeStatus}");
+                }
+            } else if (_forceTypeTab == 1) {
+                // Trench force info
+                var currentTrench = GetSelectedTrenchForce();
+                if (currentTrench != null) {
+                    EditorGUILayout.LabelField($"Selected Trench Force: [{_selectedTrenchForceIndex}]");
+                    
+                    // Display midpoint as geographic coordinates
+                    Double3 midpoint = currentTrench.Midpoint;
+                    var (lat, lon) = Sphere.ToGeographic(midpoint);
+                    
+                    string latDir = lat >= 0 ? "N" : "S";
+                    string lonDir = lon >= 0 ? "E" : "W";
+                    EditorGUILayout.LabelField($"Midpoint: {System.Math.Abs(lat):F1}°{latDir}, {System.Math.Abs(lon):F1}°{lonDir}");
+                    
+                    // Display arc length
+                    double arcLengthDeg = currentTrench.ArcLengthRadians * Double3.Rad2Deg;
+                    EditorGUILayout.LabelField($"Arc Length: {arcLengthDeg:F2}°");
+                }
+            } else {
+                // Rotational force info
+                var currentRotational = GetSelectedRotationalForce();
+                if (currentRotational != null) {
+                    EditorGUILayout.LabelField($"Selected Rotational Force: [{_selectedRotationalForceIndex}]");
+                    
+                    // Display axis as geographic coordinates (Euler pole)
+                    Double3 axis = currentRotational.Axis;
+                    var (lat, lon) = Sphere.ToGeographic(axis);
+                    
+                    string latDir = lat >= 0 ? "N" : "S";
+                    string lonDir = lon >= 0 ? "E" : "W";
+                    EditorGUILayout.LabelField($"Euler Pole: {System.Math.Abs(lat):F1}°{latDir}, {System.Math.Abs(lon):F1}°{lonDir}");
+                    
+                    // Display axis as cartesian (normalized)
+                    EditorGUILayout.LabelField($"Axis (Cartesian): ({axis.x:F3}, {axis.y:F3}, {axis.z:F3})");
+                    
+                    // Display axis magnitude (should be 1.0 if normalized)
+                    double magnitude = axis.magnitude;
+                    string magnitudeStatus = System.Math.Abs(magnitude - 1.0) < 0.001 ? "✓" : "⚠";
+                    EditorGUILayout.LabelField($"Axis Magnitude: {magnitude:F4} {magnitudeStatus}");
+                }
             }
             
             EditorGUILayout.Space(3);
             
-            // Compute total rotation at current timeline (sum of all rotations)
+            // Compute total movement at current timeline (sum of all velocities)
             double deltaTime = _timelineValue - _selectedFeature.StartTimestamp;
-            double totalRotation = 0;
-            if (_selectedFeature.HasRotations) {
-                foreach (var rot in _selectedFeature.Rotations) {
-                    totalRotation += rot.AngularVelocity * deltaTime;
+            double totalMovement = 0;
+            if (_selectedFeature.HasForces) {
+                foreach (var force in _selectedFeature.Forces) {
+                    totalMovement += force.Velocity * deltaTime;
                 }
             }
-            double rotationAtCurrentTime = totalRotation;
             
             EditorGUILayout.LabelField($"Time since start: {deltaTime:F2} My");
-            EditorGUILayout.LabelField($"Rotation at current time: {rotationAtCurrentTime:F2}°");
+            EditorGUILayout.LabelField($"Total movement at current time: {totalMovement:F2}°");
             
             // Show temporal state
             var temporalState = _selectedFeature.GetTemporalState(_timelineValue);
@@ -570,9 +344,9 @@ namespace Basanos.Editor.Features {
         void DrawKinematicsUtilityButtons() {
             EditorGUILayout.BeginHorizontal();
             
-            // Normalize Axis button
-            if (GUILayout.Button("Normalize Axis", GUILayout.Height(25))) {
-                NormalizeAxis();
+            // Normalize Anchor button
+            if (GUILayout.Button("Normalize Anchor", GUILayout.Height(25))) {
+                NormalizeAnchor();
             }
             
             // Apply & Update button
@@ -584,67 +358,21 @@ namespace Basanos.Editor.Features {
             
             EditorGUILayout.Space(5);
             
-            // Preview options (motion arc mode)
+            // Preview options
             DrawPreviewOptions();
         }
 
         /// <summary>
-        /// Draws the preview options (composite toggle, motion arc mode dropdown, and fixed length toggle).
+        /// Normalizes the anchor point to unit length.
         /// </summary>
-        void DrawPreviewOptions() {
-            bool hasKinematicsManager = KinematicsManager.Instance != null;
+        void NormalizeAnchor() {
+            var currentForce = GetSelectedForce();
+            if (currentForce == null) return;
             
-            EditorGUI.BeginDisabledGroup(!hasKinematicsManager);
-            
-            var renderer = KinematicsManager.Instance?.PreviewRenderer;
-            if (renderer != null) {
-                // Composite rotation toggle
-                EditorGUI.BeginChangeCheck();
-                renderer.ShowCompositeRotation = EditorGUILayout.Toggle("Show Composite", renderer.ShowCompositeRotation);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-                
-                // Disable motion mode when composite is active (forces Cell mode)
-                EditorGUI.BeginDisabledGroup(renderer.ShowCompositeRotation);
-                
-                // Motion arc mode dropdown
-                EditorGUI.BeginChangeCheck();
-                renderer.MotionMode = (MotionArcMode)EditorGUILayout.EnumPopup("Motion Arc Mode", renderer.MotionMode);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-                
-                EditorGUI.EndDisabledGroup();
-                
-                // Fixed arc length toggle (available in all modes including composite)
-                EditorGUI.BeginChangeCheck();
-                renderer.UseFixedArcLength = EditorGUILayout.Toggle("Fixed Arc Length", renderer.UseFixedArcLength);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-            }
-            
-            EditorGUI.EndDisabledGroup();
-            
-            if (!hasKinematicsManager) {
-                EditorGUILayout.HelpBox("Add KinematicsManager as a child of FeaturesManager to enable preview.", MessageType.Info);
-            }
-            
-            EditorGUILayout.HelpBox("Use visibility toggles (✓) next to each rotation to show/hide individual rotations.", MessageType.None);
-        }
-
-        /// <summary>
-        /// Normalizes the rotation axis to unit length.
-        /// </summary>
-        void NormalizeAxis() {
-            var currentRotation = GetSelectedRotation();
-            if (currentRotation == null) return;
-            
-            Double3 axis = currentRotation.Value.Axis;
-            if (axis.sqrMagnitude > Double3.kEpsilon) {
-                SetSelectedRotation(new FeatureKinematics.FeatureRotation(axis.normalized, currentRotation.Value.AngularVelocity));
-                SyncGeographicFromAxis();
+            Double3 anchor = currentForce.AnchorPoint;
+            if (anchor.sqrMagnitude > Double3.kEpsilon) {
+                SetSelectedForce(new PointTractionForce(anchor.normalized, currentForce.Velocity));
+                SyncGeographicFromAnchor();
                 EditorUtility.SetDirty(FeaturesManager.Instance);
             }
         }
@@ -663,8 +391,8 @@ namespace Basanos.Editor.Features {
             EditorUtility.SetDirty(featuresManager);
             SceneView.RepaintAll();
             
-            int rotationCount = _selectedFeature.HasRotations ? _selectedFeature.Rotations.Count : 0;
-            Debug.Log($"Applied kinematics changes to feature {_selectedFeature.ID}: {rotationCount} rotation(s)");
+            int forceCount = _selectedFeature.HasForces ? _selectedFeature.Forces.Count : 0;
+            Debug.Log($"Applied kinematics changes to feature {_selectedFeature.ID}: {forceCount} force(s)");
         }
 
         #endregion
@@ -672,40 +400,58 @@ namespace Basanos.Editor.Features {
         #region Helpers
 
         /// <summary>
-        /// Gets the currently selected rotation, or null if none.
+        /// Gets the currently selected force, or null if none.
         /// </summary>
-        FeatureKinematics.FeatureRotation? GetSelectedRotation() {
-            if (_selectedFeature == null || !_selectedFeature.HasRotations) return null;
-            if (_selectedRotationIndex < 0 || _selectedRotationIndex >= _selectedFeature.Rotations.Count) return null;
-            return _selectedFeature.Rotations[_selectedRotationIndex];
+        PointTractionForce? GetSelectedForce() {
+            if (_selectedFeature == null || !_selectedFeature.HasForces) return null;
+            if (_selectedForceIndex < 0 || _selectedForceIndex >= _selectedFeature.Forces.Count) return null;
+            return _selectedFeature.Forces[_selectedForceIndex];
         }
 
         /// <summary>
-        /// Sets the currently selected rotation, preserving Color and IsPreviewVisible.
+        /// Sets the currently selected force, preserving Color and IsPreviewVisible.
         /// </summary>
-        void SetSelectedRotation(FeatureKinematics.FeatureRotation rotation) {
-            if (_selectedFeature == null || !_selectedFeature.HasRotations) return;
-            if (_selectedRotationIndex < 0 || _selectedRotationIndex >= _selectedFeature.Rotations.Count) return;
+        void SetSelectedForce(PointTractionForce force) {
+            if (_selectedFeature == null || !_selectedFeature.HasForces) return;
+            if (_selectedForceIndex < 0 || _selectedForceIndex >= _selectedFeature.Forces.Count) return;
             
             // Preserve existing Color and IsPreviewVisible if not explicitly set
-            var existing = _selectedFeature.Rotations[_selectedRotationIndex];
-            _selectedFeature.Rotations[_selectedRotationIndex] = new FeatureKinematics.FeatureRotation(
-                rotation.Axis,
-                rotation.AngularVelocity,
+            var existing = _selectedFeature.Forces[_selectedForceIndex];
+            _selectedFeature.Forces[_selectedForceIndex] = new PointTractionForce(
+                force.AnchorPoint,
+                force.Velocity,
                 existing.Color,
                 existing.IsPreviewVisible
             );
         }
 
         /// <summary>
-        /// Syncs the geographic latitude/longitude cache from the current axis.
+        /// Syncs the geographic latitude/longitude cache from the current anchor.
         /// </summary>
-        void SyncGeographicFromAxis() {
-            var rotation = GetSelectedRotation();
-            if (rotation == null) return;
-            var (lon, lat) = Sphere.ToGeographic(rotation.Value.Axis);
-            _axisLatitude = lat;
-            _axisLongitude = lon;
+        void SyncGeographicFromAnchor() {
+            var force = GetSelectedForce();
+            if (force == null) return;
+            var (lat, lon) = Sphere.ToGeographic(force.AnchorPoint);
+            _anchorLatitude = lat;
+            _anchorLongitude = lon;
+        }
+
+        /// <summary>
+        /// Gets the currently selected rotational force, or null if none.
+        /// </summary>
+        RotationalAxisForce GetSelectedRotationalForce() {
+            if (_selectedFeature == null || !_selectedFeature.HasRotationalForces) return null;
+            if (_selectedRotationalForceIndex < 0 || _selectedRotationalForceIndex >= _selectedFeature.RotationalForces.Count) return null;
+            return _selectedFeature.RotationalForces[_selectedRotationalForceIndex];
+        }
+
+        /// <summary>
+        /// Sets the currently selected rotational force.
+        /// </summary>
+        void SetSelectedRotationalForce(RotationalAxisForce force) {
+            if (_selectedFeature == null || !_selectedFeature.HasRotationalForces) return;
+            if (_selectedRotationalForceIndex < 0 || _selectedRotationalForceIndex >= _selectedFeature.RotationalForces.Count) return;
+            _selectedFeature.RotationalForces[_selectedRotationalForceIndex] = force;
         }
 
         void AutoFindInteractionTargets() {
@@ -743,47 +489,7 @@ namespace Basanos.Editor.Features {
         }
 
         #endregion
-
-        #region Preview Management
-
-        /// <summary>
-        /// Shows the preview for the currently selected feature.
-        /// </summary>
-        void ShowPreview() {
-            var kinematicsManager = KinematicsManager.Instance;
-            if (kinematicsManager == null || _selectedFeature == null) return;
-            
-            var planetSettings = PlanetSettings.GetInstance();
-            float sphereRadius = planetSettings != null ? planetSettings.GetRadius() : 1f;
-            
-            kinematicsManager.ShowPreview(_selectedFeature, sphereRadius);
-        }
-
-        /// <summary>
-        /// Hides the preview.
-        /// </summary>
-        void HidePreview() {
-            var kinematicsManager = KinematicsManager.Instance;
-            if (kinematicsManager != null) {
-                kinematicsManager.HidePreview();
-            }
-        }
-
-        /// <summary>
-        /// Updates the preview for the selected feature.
-        /// Always calls ShowPreview to ensure the preview is created/updated.
-        /// </summary>
-        void UpdatePreview() {
-            if (_selectedFeature == null) {
-                HidePreview();
-                return;
-            }
-            
-            // Always call ShowPreview - it handles both creation and update
-            ShowPreview();
-            SceneView.RepaintAll();
-        }
-
-        #endregion
     }
+    
+    #endregion
 }

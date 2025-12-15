@@ -1,3 +1,4 @@
+using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 #if UNITY_EDITOR
@@ -28,8 +29,12 @@ namespace Basanos.Runtime.Features.Kinematics {
     }
 #endif
     #endregion
+    
+    #region KinematicsManager
+    
     /// <summary>
     /// Manages kinematics visualization objects such as rotation axis and arc previews.
+    /// Uses specialized renderers for each force type.
     /// Should be added as a child of FeaturesManager in the scene hierarchy.
     /// </summary>
     public class KinematicsManager : MonoBehaviour {
@@ -55,9 +60,13 @@ namespace Basanos.Runtime.Features.Kinematics {
         #region Fields
 
         private GameObject _previewContainer;
-        private KinematicsPreviewRenderer _previewRenderer;
         private Feature _currentPreviewFeature;
         private bool _isPreviewActive;
+        
+        // Specialized renderers
+        private PointTractionForceRenderer _pointTractionRenderer;
+        private TrenchTractionForceRenderer _trenchTractionRenderer;
+        private RotationalAxisForceRenderer _rotationalAxisRenderer;
 
         #endregion
 
@@ -74,9 +83,19 @@ namespace Basanos.Runtime.Features.Kinematics {
         public Feature CurrentPreviewFeature => _currentPreviewFeature;
 
         /// <summary>
-        /// Gets the preview renderer instance, or null if not created yet.
+        /// Gets the point traction force renderer, or null if not created yet.
         /// </summary>
-        public KinematicsPreviewRenderer PreviewRenderer => _previewRenderer;
+        public PointTractionForceRenderer PointTractionRenderer => _pointTractionRenderer;
+        
+        /// <summary>
+        /// Gets the trench traction force renderer, or null if not created yet.
+        /// </summary>
+        public TrenchTractionForceRenderer TrenchTractionRenderer => _trenchTractionRenderer;
+        
+        /// <summary>
+        /// Gets the rotational axis force renderer, or null if not created yet.
+        /// </summary>
+        public RotationalAxisForceRenderer RotationalAxisRenderer => _rotationalAxisRenderer;
 
         #endregion
 
@@ -120,17 +139,28 @@ namespace Basanos.Runtime.Features.Kinematics {
             _isPreviewActive = true;
 
             EnsurePreviewContainer();
-            EnsurePreviewRenderer();
+            EnsureRenderers();
 
             Double3? centroid = CalculateFeatureCentroid(feature);
             int resolution = PlanetSettings.GetInstance()?.GetResolution() ?? 4;
-            _previewRenderer.SetupPreview(
-                feature.Rotations, 
-                sphereRadius, 
-                centroid,
-                feature.SphericalPolygon,
-                resolution
-            );
+            
+            // Setup each specialized renderer with appropriate force data
+            // Always call Setup() even with empty/null lists - Setup() handles clearing internally
+            if (_pointTractionRenderer != null) {
+                _pointTractionRenderer.Setup(feature.Forces, sphereRadius, centroid, resolution, 
+                                            feature.SphericalPolygon);
+            }
+            
+            if (_trenchTractionRenderer != null) {
+                _trenchTractionRenderer.Setup(feature.TrenchForces, sphereRadius, centroid, 
+                                             feature.SphericalPolygon, resolution);
+            }
+            
+            if (_rotationalAxisRenderer != null) {
+                _rotationalAxisRenderer.Setup(feature.RotationalForces, sphereRadius, centroid, resolution,
+                                             feature.SphericalPolygon);
+            }
+            
             _previewContainer.SetActive(true);
         }
 
@@ -144,28 +174,40 @@ namespace Basanos.Runtime.Features.Kinematics {
             if (_previewContainer != null) {
                 _previewContainer.SetActive(false);
             }
+            
+            // Clear all renderers
+            _pointTractionRenderer?.Clear();
+            _trenchTractionRenderer?.Clear();
+            _rotationalAxisRenderer?.Clear();
         }
 
         /// <summary>
-        /// Updates the preview for the current feature with new rotation data.
+        /// Updates the preview for the current feature with new force data.
         /// </summary>
-        /// <param name="feature">The feature with updated rotation data.</param>
+        /// <param name="feature">The feature with updated force data.</param>
         /// <param name="sphereRadius">The radius of the planet sphere.</param>
         public void UpdatePreview(Feature feature, float sphereRadius) {
             if (!_isPreviewActive || feature == null) return;
 
             _currentPreviewFeature = feature;
 
-            if (_previewRenderer != null) {
-                Double3? centroid = CalculateFeatureCentroid(feature);
-                int resolution = PlanetSettings.GetInstance()?.GetResolution() ?? 4;
-                _previewRenderer.SetupPreview(
-                    feature.Rotations, 
-                    sphereRadius, 
-                    centroid,
-                    feature.SphericalPolygon,
-                    resolution
-                );
+            Double3? centroid = CalculateFeatureCentroid(feature);
+            int resolution = PlanetSettings.GetInstance()?.GetResolution() ?? 4;
+            
+            // Always call Setup() even with empty/null lists - Setup() handles clearing internally
+            if (_pointTractionRenderer != null) {
+                _pointTractionRenderer.Setup(feature.Forces, sphereRadius, centroid, resolution,
+                                            feature.SphericalPolygon);
+            }
+            
+            if (_trenchTractionRenderer != null) {
+                _trenchTractionRenderer.Setup(feature.TrenchForces, sphereRadius, centroid,
+                                             feature.SphericalPolygon, resolution);
+            }
+            
+            if (_rotationalAxisRenderer != null) {
+                _rotationalAxisRenderer.Setup(feature.RotationalForces, sphereRadius, centroid, resolution,
+                                             feature.SphericalPolygon);
             }
         }
 
@@ -220,14 +262,30 @@ namespace Basanos.Runtime.Features.Kinematics {
         }
 
         /// <summary>
-        /// Ensures the preview renderer component exists.
+        /// Ensures all specialized renderers exist.
         /// </summary>
-        void EnsurePreviewRenderer() {
-            if (_previewRenderer == null && _previewContainer != null) {
-                _previewRenderer = _previewContainer.GetComponent<KinematicsPreviewRenderer>();
-                if (_previewRenderer == null) {
-                    _previewRenderer = _previewContainer.AddComponent<KinematicsPreviewRenderer>();
-                }
+        void EnsureRenderers() {
+            if (_previewContainer == null) return;
+            
+            // Point Traction Force Renderer
+            if (_pointTractionRenderer == null) {
+                var pointObj = new GameObject("PointTractionForces");
+                pointObj.transform.SetParent(_previewContainer.transform, worldPositionStays: false);
+                _pointTractionRenderer = pointObj.AddComponent<PointTractionForceRenderer>();
+            }
+            
+            // Trench Traction Force Renderer
+            if (_trenchTractionRenderer == null) {
+                var trenchObj = new GameObject("TrenchTractionForces");
+                trenchObj.transform.SetParent(_previewContainer.transform, worldPositionStays: false);
+                _trenchTractionRenderer = trenchObj.AddComponent<TrenchTractionForceRenderer>();
+            }
+            
+            // Rotational Axis Force Renderer
+            if (_rotationalAxisRenderer == null) {
+                var rotationalObj = new GameObject("RotationalAxisForces");
+                rotationalObj.transform.SetParent(_previewContainer.transform, worldPositionStays: false);
+                _rotationalAxisRenderer = rotationalObj.AddComponent<RotationalAxisForceRenderer>();
             }
         }
 
@@ -237,14 +295,30 @@ namespace Basanos.Runtime.Features.Kinematics {
         /// </summary>
         void DestroyAllPreviewObjects() {
             // Clear references
-            _previewRenderer = null;
+            _pointTractionRenderer = null;
+            _trenchTractionRenderer = null;
+            _rotationalAxisRenderer = null;
             _previewContainer = null;
             _currentPreviewFeature = null;
             _isPreviewActive = false;
             
-            // Destroy all KinematicsPreviewRenderer children
-            var previewRenderers = GetComponentsInChildren<KinematicsPreviewRenderer>();
-            foreach (var renderer in previewRenderers) {
+            // Destroy specialized renderer children
+            var pointRenderers = GetComponentsInChildren<PointTractionForceRenderer>();
+            foreach (var renderer in pointRenderers) {
+                if (renderer != null && renderer.gameObject != null) {
+                    DestroyImmediate(renderer.gameObject);
+                }
+            }
+            
+            var trenchRenderers = GetComponentsInChildren<TrenchTractionForceRenderer>();
+            foreach (var renderer in trenchRenderers) {
+                if (renderer != null && renderer.gameObject != null) {
+                    DestroyImmediate(renderer.gameObject);
+                }
+            }
+            
+            var rotationalRenderers = GetComponentsInChildren<RotationalAxisForceRenderer>();
+            foreach (var renderer in rotationalRenderers) {
                 if (renderer != null && renderer.gameObject != null) {
                     DestroyImmediate(renderer.gameObject);
                 }
@@ -277,4 +351,6 @@ namespace Basanos.Runtime.Features.Kinematics {
 #endif
         #endregion
     }
+    
+    #endregion
 }

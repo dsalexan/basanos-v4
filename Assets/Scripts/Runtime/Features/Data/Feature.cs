@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -20,12 +20,16 @@ namespace Basanos.Runtime.Features {
 
     #endregion
 
+    #region Feature
+    
     /// <summary>
     /// Represents a geological feature on the planet surface.
     /// Features exist within a specific time range and have a spherical polygon geometry.
     /// </summary>
     [Serializable]
     public class Feature {
+        #region Fields
+        
         /// <summary>
         /// Unique identifier for this feature.
         /// </summary>
@@ -60,18 +64,42 @@ namespace Basanos.Runtime.Features {
         /// </summary>
         public Color VisualColor;
 
+        #endregion
+
         #region Kinematics
 
         /// <summary>
-        /// List of rotations applied to this feature.
-        /// All rotations are composed simultaneously using quaternion multiplication.
+        /// List of point forces applied to this feature.
+        /// Forces are converted to rotations and composed using quaternion multiplication.
         /// </summary>
-        public List<FeatureKinematics.FeatureRotation> Rotations = new();
+        public List<PointTractionForce> Forces = new();
 
         /// <summary>
-        /// Gets whether this feature has any rotations defined.
+        /// Gets whether this feature has any point forces defined.
         /// </summary>
-        public bool HasRotations => Rotations != null && Rotations.Count > 0;
+        public bool HasForces => Forces != null && Forces.Count > 0;
+        
+        /// <summary>
+        /// List of trench forces applied to this feature.
+        /// Trench forces apply traction along a line segment (great circle arc).
+        /// </summary>
+        public List<TrenchTractionForce> TrenchForces = new();
+        
+        /// <summary>
+        /// Gets whether this feature has any trench forces defined.
+        /// </summary>
+        public bool HasTrenchForces => TrenchForces != null && TrenchForces.Count > 0;
+        
+        /// <summary>
+        /// List of rotational axis forces applied to this feature.
+        /// Rotational forces define an Euler pole and angular velocity for plate rotation.
+        /// </summary>
+        public List<RotationalAxisForce> RotationalForces = new();
+        
+        /// <summary>
+        /// Gets whether this feature has any rotational axis forces defined.
+        /// </summary>
+        public bool HasRotationalForces => RotationalForces != null && RotationalForces.Count > 0;
 
         #endregion
 
@@ -87,7 +115,9 @@ namespace Basanos.Runtime.Features {
             StartTimestamp = 0.0;
             EndTimestamp = 0.0;
             VisualColor = Color.gray;
-            Rotations = new List<FeatureKinematics.FeatureRotation>();
+            Forces = new List<PointTractionForce>();
+            TrenchForces = new List<TrenchTractionForce>();
+            RotationalForces = new List<RotationalAxisForce>();
         }
 
         /// <summary>
@@ -100,20 +130,24 @@ namespace Basanos.Runtime.Features {
             StartTimestamp = startTimestamp;
             EndTimestamp = endTimestamp;
             VisualColor = color;
-            Rotations = new List<FeatureKinematics.FeatureRotation>();
+            Forces = new List<PointTractionForce>();
+            TrenchForces = new List<TrenchTractionForce>();
+            RotationalForces = new List<RotationalAxisForce>();
         }
 
         /// <summary>
         /// Creates a new feature with specified parameters including kinematics.
         /// </summary>
-        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, double startTimestamp, double endTimestamp, Color color, List<FeatureKinematics.FeatureRotation> rotations) {
+        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, double startTimestamp, double endTimestamp, Color color, List<PointTractionForce> forces) {
             ID = id;
             Type = type;
             SphericalPolygon = sphericalPolygon;
             StartTimestamp = startTimestamp;
             EndTimestamp = endTimestamp;
             VisualColor = color;
-            Rotations = rotations ?? new List<FeatureKinematics.FeatureRotation>();
+            Forces = forces ?? new List<PointTractionForce>();
+            TrenchForces = new List<TrenchTractionForce>();
+            RotationalForces = new List<RotationalAxisForce>();
         }
 
         #endregion
@@ -141,5 +175,6 @@ namespace Basanos.Runtime.Features {
 
         #endregion
     }
+    
+    #endregion
 }
-

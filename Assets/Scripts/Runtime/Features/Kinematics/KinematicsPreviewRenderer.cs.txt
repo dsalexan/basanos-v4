@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics {
+    #region Legacy KinematicsPreviewRenderer
+    
     /// <summary>
-    /// Mode for displaying motion arc arrows.
+    /// [DEPRECATED] Mode for displaying motion arc arrows.
+    /// Use <see cref="Renderer.Forces.MotionArcMode"/> from the new renderer system instead.
     /// </summary>
+    [Obsolete("Use Basanos.Runtime.Features.Kinematics.Renderer.Forces.MotionArcMode instead.")]
     public enum MotionArcMode {
         /// <summary>Single arc from feature centroid.</summary>
         Single,
@@ -18,9 +23,16 @@ namespace Basanos.Runtime.Features.Kinematics {
     }
 
     /// <summary>
-    /// Renders kinematics preview visualization including rotation axis and rotation arc.
+    /// [DEPRECATED] Renders kinematics preview visualization including rotation axis and rotation arc.
+    /// This class has been replaced by specialized force renderers:
+    /// <list type="bullet">
+    ///   <item><see cref="Renderer.Forces.PointTractionForceRenderer"/> - for point traction forces</item>
+    ///   <item><see cref="Renderer.Forces.TrenchTractionForceRenderer"/> - for trench traction forces</item>
+    ///   <item><see cref="Renderer.Forces.RotationalAxisForceRenderer"/> - for rotational axis forces</item>
+    /// </list>
     /// Uses 3D mesh for axis arrow and LineRenderer for rotation arc.
     /// </summary>
+    [Obsolete("Use specialized force renderers (PointTractionForceRenderer, TrenchTractionForceRenderer, RotationalAxisForceRenderer) instead.")]
     public class KinematicsPreviewRenderer : MonoBehaviour {
         #region Configuration
 
@@ -82,6 +94,16 @@ namespace Basanos.Runtime.Features.Kinematics {
         [Tooltip("When true, shows a single composite rotation combining all individual rotations")]
         public bool ShowCompositeRotation = false;
         public Color CompositeRotationColor = new Color(1f, 1f, 1f, 1f); // White
+        [Tooltip("When true, calculates composite rotation per-cell instead of using a single global axis")]
+        public bool UsePerCellComposite = false;
+        
+        [Header("Stress Visualization")]
+        [Tooltip("When true, shows stress heat map on cells based on force propagation")]
+        public bool ShowStress = false;
+        [Tooltip("Color for low stress (0.0)")]
+        public Color LowStressColor = new Color(0.2f, 0.8f, 0.2f, 0.6f); // Green
+        [Tooltip("Color for high stress (1.0)")]
+        public Color HighStressColor = new Color(1f, 0.2f, 0.2f, 0.8f); // Red
 
         #endregion
 
@@ -163,6 +185,29 @@ namespace Basanos.Runtime.Features.Kinematics {
         // Centroid markers (for Single mode)
         private List<GameObject> _centroidMarkerObjects = new List<GameObject>();
         private List<LineRenderer> _centroidMarkerRenderers = new List<LineRenderer>();
+        
+        // Anchor markers (shows force anchor points on sphere)
+        private List<GameObject> _anchorMarkerObjects = new List<GameObject>();
+        private List<MeshFilter> _anchorMarkerMeshFilters = new List<MeshFilter>();
+        private List<MeshRenderer> _anchorMarkerMeshRenderers = new List<MeshRenderer>();
+        private List<Mesh> _anchorMarkerMeshes = new List<Mesh>();
+        
+        // Stress markers (heat map on cells)
+        private List<GameObject> _stressMarkerObjects = new List<GameObject>();
+        private List<MeshFilter> _stressMarkerMeshFilters = new List<MeshFilter>();
+        private List<MeshRenderer> _stressMarkerMeshRenderers = new List<MeshRenderer>();
+        private List<Mesh> _stressMarkerMeshes = new List<Mesh>();
+        private Dictionary<int, StressCalculator.CellStress> _cachedStress;
+        
+        // Trench visualization objects
+        private List<GameObject> _trenchLineObjects = new List<GameObject>();
+        private List<LineRenderer> _trenchLineRenderers = new List<LineRenderer>();
+        private List<GameObject> _trenchEndpointObjects = new List<GameObject>();
+        private List<MeshFilter> _trenchEndpointMeshFilters = new List<MeshFilter>();
+        private List<MeshRenderer> _trenchEndpointMeshRenderers = new List<MeshRenderer>();
+        private List<Mesh> _trenchEndpointMeshes = new List<Mesh>();
+        private List<GameObject> _trenchTractionObjects = new List<GameObject>();
+        private List<LineRenderer> _trenchTractionRenderers = new List<LineRenderer>();
 
         private Material _axisMaterial;
         private List<Material> _axisMaterials = new List<Material>();
@@ -192,16 +237,32 @@ namespace Basanos.Runtime.Features.Kinematics {
         #region Public API
 
         /// <summary>
-        /// Sets up the preview visualization for the given rotation parameters.
+        /// Sets up the preview visualization for the given force parameters.
         /// </summary>
-        /// <param name="axis">The rotation axis (Euler pole).</param>
-        /// <param name="angularVelocity">Angular velocity in degrees per million years.</param>
-        /// <param name="rotations">List of rotations to visualize.</param>
+        /// <param name="forces">List of point forces to visualize.</param>
         /// <param name="sphereRadius">The radius of the planet sphere.</param>
         /// <param name="featureCentroid">Optional centroid of the feature to align the arc with.</param>
         /// <param name="featurePolygon">Optional polygon vertices for boundary mode.</param>
         /// <param name="resolution">Mesh resolution for boundary cell calculation.</param>
-        public void SetupPreview(List<FeatureKinematics.FeatureRotation> rotations, float sphereRadius, 
+        public void SetupPreview(List<PointTractionForce> forces, float sphereRadius, 
+                                 Double3? featureCentroid = null, 
+                                 List<Double3> featurePolygon = null, 
+                                 int resolution = 0) {
+            SetupPreview(forces, null, sphereRadius, featureCentroid, featurePolygon, resolution);
+        }
+        
+        /// <summary>
+        /// Sets up the preview visualization for point forces and trench forces.
+        /// </summary>
+        /// <param name="forces">List of point forces to visualize.</param>
+        /// <param name="trenchForces">List of trench forces to visualize.</param>
+        /// <param name="sphereRadius">The radius of the planet sphere.</param>
+        /// <param name="featureCentroid">Optional centroid of the feature to align the arc with.</param>
+        /// <param name="featurePolygon">Optional polygon vertices for boundary mode.</param>
+        /// <param name="resolution">Mesh resolution for boundary cell calculation.</param>
+        public void SetupPreview(List<PointTractionForce> forces, 
+                                 List<TrenchTractionForce> trenchForces,
+                                 float sphereRadius, 
                                  Double3? featureCentroid = null, 
                                  List<Double3> featurePolygon = null, 
                                  int resolution = 0) {
@@ -211,57 +272,91 @@ namespace Basanos.Runtime.Features.Kinematics {
             ClearMotionArcs();
             ClearCellArcs();
             ClearCentroidMarkers();
+            ClearAnchorMarkers();
+            ClearStressMarkers();
+            ClearTrenchVisualization();
             
             // Compute all scaled values based on planet radius and resolution
             ComputeScaledValues(sphereRadius, resolution);
             
             EnsureMaterials();
             
-            if (rotations == null || rotations.Count == 0) return;
+            // Get centroid for axis calculation (required for force-to-rotation conversion)
+            Double3 centroid = featureCentroid ?? Double3.up;
             
-            // Composite rotation mode: show single combined rotation, hide individuals
+            // Trench forces visualization (always shown regardless of point forces or composite mode)
+            if (trenchForces != null && trenchForces.Count > 0) {
+                SetupTrenchVisualization(trenchForces, sphereRadius, featureCentroid, featurePolygon, resolution);
+            }
+            
+            // Early return if no point forces
+            bool hasPointForces = forces != null && forces.Count > 0;
+            if (!hasPointForces) return;
+            
+            // Show stress visualization if enabled
+            if (ShowStress && featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
+                SetupStressVisualization(forces, sphereRadius, featurePolygon, resolution, centroid);
+            }
+            
+            // Composite mode: show single combined rotation, hide individuals
             if (ShowCompositeRotation) {
-                var (compositeAxis, compositeVelocity) = CalculateCompositeRotation(rotations);
-                
-                if (Math.Abs(compositeVelocity) > 0.001) {
-                    // Draw composite axis arrow and rotation circle
-                    SetupAxisArrowForRotation(compositeAxis, sphereRadius, 0, CompositeRotationColor, 1f);
-                    SetupRotationCircleForRotation(compositeAxis, sphereRadius, featureCentroid, 0, CompositeRotationColor, 1f);
+                if (UsePerCellComposite) {
+                    // Per-cell composite: each cell calculates its own composite displacement
+                    // No axis or rotation circle, only motion arcs
+                    if (featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
+                        SetupPerCellCompositeArcs(forces, sphereRadius, featurePolygon, resolution, centroid);
+                    }
+                } else {
+                    // Global composite: single axis and velocity for all cells
+                    var (compositeAxis, compositeVelocity) = CalculateCompositeRotation(forces, centroid);
                     
-                    // Force Cell mode for composite rotation motion arcs
-                    if (featureCentroid.HasValue && featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
-                        SetupCellMotionArcs(compositeAxis, compositeVelocity, sphereRadius, 
-                                           featureCentroid.Value, featurePolygon, resolution, CompositeRotationColor);
+                    if (Math.Abs(compositeVelocity) > 0.001) {
+                        // Draw composite axis arrow and rotation circle
+                        SetupAxisArrowForRotation(compositeAxis, sphereRadius, 0, CompositeRotationColor, 1f);
+                        SetupRotationCircleForRotation(compositeAxis, sphereRadius, featureCentroid, 0, CompositeRotationColor, 1f);
+                        
+                        // Force Cell mode for composite motion arcs
+                        if (featureCentroid.HasValue && featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
+                            SetupCellMotionArcs(compositeAxis, compositeVelocity, sphereRadius, 
+                                               featureCentroid.Value, featurePolygon, resolution, CompositeRotationColor);
+                        }
                     }
                 }
                 return;
             }
             
-            // Individual rotations mode: draw axis arrow, rotation circle, and motion arc for each visible rotation
-            for (int i = 0; i < rotations.Count; i++) {
-                var rotation = rotations[i];
+            // Individual forces mode: draw anchor marker, axis arrow, rotation circle, and motion arc for each visible force
+            for (int i = 0; i < forces.Count; i++) {
+                var force = forces[i];
                 
-                // Skip hidden rotations
-                if (!rotation.IsPreviewVisible) continue;
+                // Skip hidden forces
+                if (!force.IsPreviewVisible) continue;
                 
-                float opacityMultiplier = i == 0 ? 1f : 0.85f; // First rotation full opacity, others 85%
+                float opacityMultiplier = i == 0 ? 1f : 0.85f; // First force full opacity, others 85%
                 
-                // Use rotation's own color
-                SetupAxisArrowForRotation(rotation.Axis, sphereRadius, i, rotation.Color, opacityMultiplier);
-                SetupRotationCircleForRotation(rotation.Axis, sphereRadius, featureCentroid, i, rotation.Color, opacityMultiplier);
+                // Convert force to rotation axis
+                Double3 axis = force.GetRotationAxis(centroid);
+                double angularVelocity = force.GetAngularVelocity(centroid);
                 
-                // Draw motion arc for THIS rotation based on mode
+                // Draw anchor point marker
+                SetupAnchorMarker(force.AnchorPoint, sphereRadius, force.Color, opacityMultiplier);
+                
+                // Draw axis arrow and rotation circle
+                SetupAxisArrowForRotation(axis, sphereRadius, i, force.Color, opacityMultiplier);
+                SetupRotationCircleForRotation(axis, sphereRadius, featureCentroid, i, force.Color, opacityMultiplier);
+                
+                // Draw motion arc for THIS force based on mode
                 if (featureCentroid.HasValue) {
                     if (MotionMode == MotionArcMode.Cell && featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
                         // Cell mode: arcs from ALL cells (most discreet)
-                        SetupCellMotionArcs(rotation.Axis, rotation.AngularVelocity, sphereRadius, featureCentroid.Value, featurePolygon, resolution, rotation.Color);
+                        SetupCellMotionArcs(axis, angularVelocity, sphereRadius, featureCentroid.Value, featurePolygon, resolution, force.Color);
                     } else if (MotionMode == MotionArcMode.Boundary && featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
                         // Boundary mode: arcs from boundary cells facing movement
-                        SetupBoundaryMotionArcs(rotation.Axis, rotation.AngularVelocity, sphereRadius, featureCentroid.Value, featurePolygon, resolution, rotation.Color);
+                        SetupBoundaryMotionArcs(axis, angularVelocity, sphereRadius, featureCentroid.Value, featurePolygon, resolution, force.Color);
                     } else {
                         // Single mode: single arc from centroid + centroid marker circle
-                        SetupMotionArcForRotation(rotation.Axis, rotation.AngularVelocity, sphereRadius, featureCentroid.Value, i, rotation.Color);
-                        SetupCentroidMarker(featureCentroid.Value, sphereRadius, rotation.Color);
+                        SetupMotionArcForRotation(axis, angularVelocity, sphereRadius, featureCentroid.Value, i, force.Color);
+                        SetupCentroidMarker(featureCentroid.Value, sphereRadius, force.Color);
                     }
                 }
             }
@@ -276,6 +371,9 @@ namespace Basanos.Runtime.Features.Kinematics {
             ClearBoundaryArcs();
             ClearCellArcs();
             ClearCentroidMarkers();
+            ClearAnchorMarkers();
+            ClearStressMarkers();
+            ClearTrenchVisualization();
         }
         
         /// <summary>
@@ -376,6 +474,533 @@ namespace Basanos.Runtime.Features.Kinematics {
             }
             _centroidMarkerObjects.Clear();
             _centroidMarkerRenderers.Clear();
+        }
+        
+        void ClearAnchorMarkers() {
+            foreach (var obj in _anchorMarkerObjects) {
+                if (obj != null) DestroyImmediate(obj);
+            }
+            foreach (var mesh in _anchorMarkerMeshes) {
+                if (mesh != null) DestroyImmediate(mesh);
+            }
+            _anchorMarkerObjects.Clear();
+            _anchorMarkerMeshFilters.Clear();
+            _anchorMarkerMeshRenderers.Clear();
+            _anchorMarkerMeshes.Clear();
+        }
+        
+        void ClearStressMarkers() {
+            foreach (var obj in _stressMarkerObjects) {
+                if (obj != null) DestroyImmediate(obj);
+            }
+            foreach (var mesh in _stressMarkerMeshes) {
+                if (mesh != null) DestroyImmediate(mesh);
+            }
+            _stressMarkerObjects.Clear();
+            _stressMarkerMeshFilters.Clear();
+            _stressMarkerMeshRenderers.Clear();
+            _stressMarkerMeshes.Clear();
+            _cachedStress = null;
+        }
+
+        #endregion
+
+        #region Anchor Markers
+        
+        /// <summary>
+        /// Sets up a marker at the anchor point on the sphere surface.
+        /// </summary>
+        void SetupAnchorMarker(Double3 anchorPoint, float sphereRadius, Color color, float opacityMultiplier) {
+            var markerObj = new GameObject("AnchorMarker");
+            markerObj.transform.SetParent(transform, worldPositionStays: false);
+            
+            var meshFilter = markerObj.AddComponent<MeshFilter>();
+            var meshRenderer = markerObj.AddComponent<MeshRenderer>();
+            
+            _anchorMarkerObjects.Add(markerObj);
+            _anchorMarkerMeshFilters.Add(meshFilter);
+            _anchorMarkerMeshRenderers.Add(meshRenderer);
+            
+            // Create a small cone/diamond pointing at the anchor location
+            var mesh = new Mesh();
+            _anchorMarkerMeshes.Add(mesh);
+            meshFilter.mesh = mesh;
+            
+            // Build a small diamond shape at the anchor point
+            float markerSize = _coneRadius * 1.5f;
+            Vector3 anchorPos = (anchorPoint.normalized * (sphereRadius + _arcHeight)).ToVector3();
+            Vector3 innerPos = (anchorPoint.normalized * (sphereRadius - markerSize * 0.5f)).ToVector3();
+            Vector3 outerPos = (anchorPoint.normalized * (sphereRadius + _arcHeight + markerSize)).ToVector3();
+            
+            // Create perpendicular vectors for the diamond base
+            Double3 up = anchorPoint.normalized;
+            Double3 perp1 = Math.Abs(up.y) < 0.9 
+                ? Double3.Cross(up, Double3.up).normalized 
+                : Double3.Cross(up, Double3.right).normalized;
+            Double3 perp2 = Double3.Cross(up, perp1).normalized;
+            
+            float baseRadius = markerSize * 0.4f;
+            Vector3 base1 = anchorPos + (perp1 * baseRadius).ToVector3();
+            Vector3 base2 = anchorPos + (perp2 * baseRadius).ToVector3();
+            Vector3 base3 = anchorPos - (perp1 * baseRadius).ToVector3();
+            Vector3 base4 = anchorPos - (perp2 * baseRadius).ToVector3();
+            
+            // Diamond vertices: inner point, 4 base points, outer point
+            var vertices = new Vector3[] {
+                innerPos,   // 0: inner tip
+                base1,      // 1
+                base2,      // 2
+                base3,      // 3
+                base4,      // 4
+                outerPos    // 5: outer tip
+            };
+            
+            // Triangles for diamond shape
+            var triangles = new int[] {
+                // Inner cone
+                0, 1, 2,
+                0, 2, 3,
+                0, 3, 4,
+                0, 4, 1,
+                // Outer cone
+                5, 2, 1,
+                5, 3, 2,
+                5, 4, 3,
+                5, 1, 4
+            };
+            
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            
+            // Create material with force color
+            var material = new Material(_axisMaterial);
+            Color adjustedColor = new Color(color.r, color.g, color.b, color.a * opacityMultiplier);
+            material.color = adjustedColor;
+            meshRenderer.material = material;
+        }
+
+        #endregion
+
+        #region Stress Visualization
+        
+        /// <summary>
+        /// Sets up stress visualization for all cells in the feature.
+        /// </summary>
+        void SetupStressVisualization(List<PointTractionForce> forces, float sphereRadius,
+                                      List<Double3> featurePolygon, int resolution, Double3 featureCentroid) {
+            if (!ShowStress || forces == null || forces.Count == 0) return;
+            if (featurePolygon == null || featurePolygon.Count < 3 || resolution <= 0) return;
+            
+            // Create cell collection from polygon
+            var collection = CellCollection.FromPolygon(resolution, featurePolygon);
+            if (collection == null || collection.Set.Count == 0) return;
+            
+            // Calculate stress
+            _cachedStress = StressCalculator.CalculateStress(forces, collection, featureCentroid);
+            if (_cachedStress == null || _cachedStress.Count == 0) return;
+            
+            var dual = collection.Dual;
+            
+            // Find max opposition for normalization
+            double maxOpposition = 0;
+            foreach (var stress in _cachedStress.Values) {
+                if (stress.Opposition > maxOpposition) maxOpposition = stress.Opposition;
+            }
+            if (maxOpposition < 0.001) maxOpposition = 1.0; // Avoid division by zero
+            
+            // Create stress markers for each cell
+            foreach (var kvp in _cachedStress) {
+                int cellIndex = kvp.Key;
+                var stress = kvp.Value;
+                
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                // Normalize opposition to 0-1 range
+                double normalizedStress = stress.Opposition / maxOpposition;
+                
+                // Skip very low stress cells
+                if (normalizedStress < 0.05) continue;
+                
+                // Lerp color from low to high stress
+                Color stressColor = Color.Lerp(LowStressColor, HighStressColor, (float)normalizedStress);
+                
+                SetupStressMarker(cell.Centre.normalized, sphereRadius, stressColor, (float)normalizedStress);
+            }
+        }
+        
+        /// <summary>
+        /// Creates a stress marker at a cell position.
+        /// </summary>
+        void SetupStressMarker(Double3 cellCenter, float sphereRadius, Color color, float intensity) {
+            var markerObj = new GameObject("StressMarker");
+            markerObj.transform.SetParent(transform, worldPositionStays: false);
+            
+            var meshFilter = markerObj.AddComponent<MeshFilter>();
+            var meshRenderer = markerObj.AddComponent<MeshRenderer>();
+            
+            _stressMarkerObjects.Add(markerObj);
+            _stressMarkerMeshFilters.Add(meshFilter);
+            _stressMarkerMeshRenderers.Add(meshRenderer);
+            
+            // Create a small quad/circle at the cell position
+            var mesh = new Mesh();
+            _stressMarkerMeshes.Add(mesh);
+            meshFilter.mesh = mesh;
+            
+            // Size based on intensity (higher stress = slightly larger)
+            float markerRadius = _centroidMarkerRadius * (0.5f + intensity * 0.5f);
+            float height = sphereRadius + _arcHeight * 0.5f;
+            
+            // Build a simple quad perpendicular to the radial direction
+            Double3 normal = cellCenter.normalized;
+            Double3 perp1 = Math.Abs(normal.y) < 0.9 
+                ? Double3.Cross(normal, Double3.up).normalized 
+                : Double3.Cross(normal, Double3.right).normalized;
+            Double3 perp2 = Double3.Cross(normal, perp1).normalized;
+            
+            Vector3 center = (normal * height).ToVector3();
+            Vector3 v1 = center + (perp1 * markerRadius + perp2 * markerRadius).ToVector3();
+            Vector3 v2 = center + (perp1 * markerRadius - perp2 * markerRadius).ToVector3();
+            Vector3 v3 = center + (-perp1 * markerRadius - perp2 * markerRadius).ToVector3();
+            Vector3 v4 = center + (-perp1 * markerRadius + perp2 * markerRadius).ToVector3();
+            
+            mesh.vertices = new Vector3[] { v1, v2, v3, v4 };
+            mesh.triangles = new int[] { 0, 1, 2, 0, 2, 3 };
+            mesh.normals = new Vector3[] { normal.ToVector3(), normal.ToVector3(), normal.ToVector3(), normal.ToVector3() };
+            
+            // Create transparent material
+            var material = new Material(Shader.Find("Sprites/Default"));
+            material.color = color;
+            meshRenderer.material = material;
+        }
+
+        #endregion
+
+        #region Trench Visualization
+        
+        /// <summary>
+        /// Clears all trench visualization objects.
+        /// </summary>
+        void ClearTrenchVisualization() {
+            foreach (var obj in _trenchLineObjects) {
+                if (obj != null) DestroyImmediate(obj);
+            }
+            _trenchLineObjects.Clear();
+            _trenchLineRenderers.Clear();
+            
+            foreach (var obj in _trenchEndpointObjects) {
+                if (obj != null) DestroyImmediate(obj);
+            }
+            _trenchEndpointObjects.Clear();
+            _trenchEndpointMeshFilters.Clear();
+            _trenchEndpointMeshRenderers.Clear();
+            
+            foreach (var mesh in _trenchEndpointMeshes) {
+                if (mesh != null) DestroyImmediate(mesh);
+            }
+            _trenchEndpointMeshes.Clear();
+            
+            foreach (var obj in _trenchTractionObjects) {
+                if (obj != null) DestroyImmediate(obj);
+            }
+            _trenchTractionObjects.Clear();
+            _trenchTractionRenderers.Clear();
+        }
+        
+        /// <summary>
+        /// Sets up visualization for all trench forces.
+        /// </summary>
+        void SetupTrenchVisualization(List<TrenchTractionForce> trenchForces, float sphereRadius,
+                                      Double3? featureCentroid, List<Double3> featurePolygon, int resolution) {
+            if (trenchForces == null || trenchForces.Count == 0) return;
+            
+            for (int i = 0; i < trenchForces.Count; i++) {
+                var trench = trenchForces[i];
+                
+                // Skip hidden trench forces
+                if (!trench.IsPreviewVisible) continue;
+                
+                float opacityMultiplier = i == 0 ? 1f : 0.85f;
+                
+                // Draw the trench arc line
+                SetupTrenchLine(trench, sphereRadius, i, opacityMultiplier);
+                
+                // Draw endpoint markers
+                SetupTrenchEndpointMarker(trench.StartPoint, sphereRadius, trench.Color, opacityMultiplier);
+                SetupTrenchEndpointMarker(trench.EndPoint, sphereRadius, trench.Color, opacityMultiplier);
+                
+                // Draw traction arrows from boundary cells toward trench
+                if (featurePolygon != null && featurePolygon.Count >= 3 && resolution > 0) {
+                    SetupTrenchTractionArrows(trench, sphereRadius, featurePolygon, resolution);
+                }
+            }
+        }
+        
+        /// <summary>
+        /// Draws the trench line as a great circle arc between start and end points.
+        /// </summary>
+        void SetupTrenchLine(TrenchTractionForce trench, float sphereRadius, int index, float opacityMultiplier) {
+            var lineObj = new GameObject($"TrenchLine_{index}");
+            lineObj.transform.SetParent(transform, worldPositionStays: false);
+            lineObj.transform.localPosition = Vector3.zero;
+            
+            var lineRenderer = lineObj.AddComponent<LineRenderer>();
+            lineRenderer.material = _motionArcMaterial;
+            lineRenderer.useWorldSpace = false;
+            lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineRenderer.receiveShadows = false;
+            
+            _trenchLineObjects.Add(lineObj);
+            _trenchLineRenderers.Add(lineRenderer);
+            
+            // Calculate great circle arc between start and end
+            Double3 start = trench.StartPoint.normalized;
+            Double3 end = trench.EndPoint.normalized;
+            double arcAngle = trench.ArcLengthRadians;
+            
+            // Calculate rotation axis (perpendicular to both points)
+            Double3 arcAxis = Double3.Cross(start, end);
+            if (arcAxis.sqrMagnitude < Double3.kEpsilon) {
+                // Points are nearly identical or antipodal
+                arcAxis = Math.Abs(start.x) < 0.9 
+                    ? Double3.Cross(start, Double3.right).normalized
+                    : Double3.Cross(start, Double3.up).normalized;
+            } else {
+                arcAxis = arcAxis.normalized;
+            }
+            
+            // Arc is drawn above the sphere surface
+            float arcRadius = sphereRadius + _arcHeight;
+            
+            // Number of segments based on arc length
+            double arcAngleDegrees = arcAngle * Double3.Rad2Deg;
+            int numSegments = Math.Max(8, (int)(arcAngleDegrees / 3));
+            int numPoints = numSegments + 1;
+            lineRenderer.positionCount = numPoints;
+            
+            // Generate arc points
+            for (int i = 0; i < numPoints; i++) {
+                float t = (float)i / numSegments;
+                double angle = t * arcAngle;
+                
+                // Rotate start point around the arc axis
+                Double3 point = SphericalRotation.RotatePoint(start, arcAxis, angle);
+                point = point.normalized * arcRadius;
+                
+                lineRenderer.SetPosition(i, point.ToVector3());
+            }
+            
+            // Apply trench color with thicker line
+            Color lineColor = new Color(trench.Color.r, trench.Color.g, trench.Color.b, trench.Color.a * opacityMultiplier);
+            lineRenderer.startColor = lineColor;
+            lineRenderer.endColor = lineColor;
+            lineRenderer.startWidth = _arcLineWidth * 1.5f;  // Thicker than rotation circles
+            lineRenderer.endWidth = _arcLineWidth * 1.5f;
+        }
+        
+        /// <summary>
+        /// Draws a marker at a trench endpoint.
+        /// </summary>
+        void SetupTrenchEndpointMarker(Double3 point, float sphereRadius, Color color, float opacityMultiplier) {
+            var markerObj = new GameObject("TrenchEndpoint");
+            markerObj.transform.SetParent(transform, worldPositionStays: false);
+            
+            var meshFilter = markerObj.AddComponent<MeshFilter>();
+            var meshRenderer = markerObj.AddComponent<MeshRenderer>();
+            
+            _trenchEndpointObjects.Add(markerObj);
+            _trenchEndpointMeshFilters.Add(meshFilter);
+            _trenchEndpointMeshRenderers.Add(meshRenderer);
+            
+            var mesh = new Mesh();
+            _trenchEndpointMeshes.Add(mesh);
+            meshFilter.mesh = mesh;
+            
+            // Build a small sphere/diamond marker at the endpoint
+            float markerSize = _coneRadius * 0.8f;
+            Vector3 pos = (point.normalized * (sphereRadius + _arcHeight)).ToVector3();
+            
+            // Create perpendicular vectors for the marker
+            Double3 up = point.normalized;
+            Double3 perp1 = Math.Abs(up.y) < 0.9 
+                ? Double3.Cross(up, Double3.up).normalized 
+                : Double3.Cross(up, Double3.right).normalized;
+            Double3 perp2 = Double3.Cross(up, perp1).normalized;
+            
+            // Simple quad marker (visible from above)
+            float halfSize = markerSize * 0.5f;
+            Vector3 v1 = pos + (perp1 * halfSize + perp2 * halfSize).ToVector3();
+            Vector3 v2 = pos + (perp1 * halfSize - perp2 * halfSize).ToVector3();
+            Vector3 v3 = pos + (-perp1 * halfSize - perp2 * halfSize).ToVector3();
+            Vector3 v4 = pos + (-perp1 * halfSize + perp2 * halfSize).ToVector3();
+            
+            mesh.vertices = new Vector3[] { v1, v2, v3, v4 };
+            mesh.triangles = new int[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };  // Double-sided
+            mesh.RecalculateNormals();
+            
+            // Create material with trench color
+            var material = new Material(_axisMaterial);
+            Color adjustedColor = new Color(color.r, color.g, color.b, color.a * opacityMultiplier);
+            material.color = adjustedColor;
+            meshRenderer.material = material;
+        }
+        
+        /// <summary>
+        /// Draws traction arrows from boundary cells toward the trench.
+        /// </summary>
+        void SetupTrenchTractionArrows(TrenchTractionForce trench, float sphereRadius,
+                                       List<Double3> featurePolygon, int resolution) {
+            // Create cell collection from polygon
+            var collection = CellCollection.FromPolygon(resolution, featurePolygon);
+            if (collection == null || collection.Set.Count == 0) return;
+            
+            // Get boundary cells
+            var boundaryCells = collection.TraceBoundary();
+            if (boundaryCells == null || boundaryCells.Count == 0) return;
+            
+            var dual = collection.Dual;
+            
+            // For each boundary cell, draw a traction arrow toward the trench
+            foreach (var cellIndex in boundaryCells) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                Double3 cellCenter = cell.Centre.normalized;
+                
+                // Get traction direction (toward trench)
+                Double3 tractionDir = trench.GetTractionDirection(cellCenter);
+                if (tractionDir.sqrMagnitude < Double3.kEpsilon) continue;
+                
+                // Calculate distance to trench - skip cells that are too far
+                double distanceToTrench = trench.GetDistanceToTrench(cellCenter);
+                double maxDistance = Math.PI * 0.25;  // ~45 degrees max
+                if (distanceToTrench > maxDistance) continue;
+                
+                // Scale arrow length by proximity to trench (closer = longer arrow)
+                double proximityFactor = 1.0 - (distanceToTrench / maxDistance);
+                // Use fixed arc angle, with a minimum to ensure visibility
+                double baseArcLength = Math.Max(_fixedArcAngleRad, 0.05);  // At least ~3 degrees
+                double arrowLength = baseArcLength * proximityFactor;
+                
+                // If velocity is negative, reverse direction (away from trench)
+                if (trench.Velocity < 0) {
+                    tractionDir = -tractionDir;
+                }
+                
+                // Draw traction arrow
+                DrawTrenchTractionArrow(cellCenter, tractionDir, arrowLength, sphereRadius, trench.Color);
+            }
+        }
+        
+        /// <summary>
+        /// Draws a single traction arrow from a cell position.
+        /// </summary>
+        void DrawTrenchTractionArrow(Double3 startPosition, Double3 direction, double arcLength, 
+                                     float sphereRadius, Color color) {
+            // Create line renderer for the arrow
+            var arrowObj = new GameObject("TrenchTraction");
+            arrowObj.transform.SetParent(transform, worldPositionStays: false);
+            arrowObj.transform.localPosition = Vector3.zero;
+            
+            var arrowRenderer = arrowObj.AddComponent<LineRenderer>();
+            arrowRenderer.material = _motionArcMaterial;
+            arrowRenderer.useWorldSpace = false;
+            arrowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            arrowRenderer.receiveShadows = false;
+            
+            _trenchTractionObjects.Add(arrowObj);
+            _trenchTractionRenderers.Add(arrowRenderer);
+            
+            // Arrow is drawn slightly above the sphere surface
+            float arrowHeight = _arcHeight * 1.5f;
+            float arrowRadius = sphereRadius + arrowHeight;
+            
+            // Calculate rotation axis (perpendicular to start position and direction)
+            // Use Cross(direction, startPosition) to get the correct rotation direction
+            // This axis, when rotated around, moves the point along the direction
+            Double3 rotAxis = Double3.Cross(direction, startPosition);
+            if (rotAxis.sqrMagnitude < Double3.kEpsilon) {
+                rotAxis = Math.Abs(startPosition.x) < 0.9 
+                    ? Double3.Cross(Double3.right, startPosition).normalized
+                    : Double3.Cross(Double3.up, startPosition).normalized;
+            } else {
+                rotAxis = rotAxis.normalized;
+            }
+            
+            // Generate arrow line (short arc along direction)
+            int numPoints = 5;
+            arrowRenderer.positionCount = numPoints;
+            
+            Double3 lastPoint = startPosition;
+            for (int i = 0; i < numPoints; i++) {
+                float t = (float)i / (numPoints - 1);
+                double angle = t * Math.Abs(arcLength);
+                
+                // Rotate start position in the direction of traction
+                Double3 point = SphericalRotation.RotatePoint(startPosition, rotAxis, angle);
+                point = point.normalized * arrowRadius;
+                
+                arrowRenderer.SetPosition(i, point.ToVector3());
+                
+                if (i == numPoints - 1) {
+                    lastPoint = point;
+                }
+            }
+            
+            arrowRenderer.startColor = color;
+            arrowRenderer.endColor = color;
+            arrowRenderer.startWidth = _cellArcLineWidth;
+            arrowRenderer.endWidth = _cellArcLineWidth;
+            
+            // Draw arrow head
+            DrawTrenchArrowHead(lastPoint, direction, startPosition, rotAxis, color);
+        }
+        
+        /// <summary>
+        /// Draws an arrow head for a trench traction arrow.
+        /// </summary>
+        void DrawTrenchArrowHead(Double3 tipPoint, Double3 direction, Double3 startPosition, 
+                                 Double3 rotAxis, Color color) {
+            var headObj = new GameObject("TrenchTractionHead");
+            headObj.transform.SetParent(transform, worldPositionStays: false);
+            headObj.transform.localPosition = Vector3.zero;
+            
+            var headRenderer = headObj.AddComponent<LineRenderer>();
+            headRenderer.material = _motionArcMaterial;
+            headRenderer.useWorldSpace = false;
+            headRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            headRenderer.receiveShadows = false;
+            
+            _trenchTractionObjects.Add(headObj);
+            _trenchTractionRenderers.Add(headRenderer);
+            
+            // Calculate tangent direction at the tip (the direction the arrow is pointing)
+            // Since rotAxis = Cross(direction, startPosition), the tangent at any point is Cross(point, rotAxis)
+            Double3 surfaceNormal = tipPoint.normalized;
+            Double3 tangent = Double3.Cross(surfaceNormal, rotAxis).normalized;
+            
+            // Arrow head geometry
+            float arrowAngleRad = MotionArrowHeadAngle * Mathf.Deg2Rad;
+            Double3 arrowBack = -tangent * _cellArrowHeadLength;
+            
+            Double3 arrowSide1 = RotateAroundAxis(arrowBack, surfaceNormal, arrowAngleRad);
+            Double3 arrowSide2 = RotateAroundAxis(arrowBack, surfaceNormal, -arrowAngleRad);
+            
+            Vector3 tipV3 = tipPoint.ToVector3();
+            Vector3 side1 = (tipPoint + arrowSide1).ToVector3();
+            Vector3 side2 = (tipPoint + arrowSide2).ToVector3();
+            
+            headRenderer.positionCount = 3;
+            headRenderer.SetPosition(0, side1);
+            headRenderer.SetPosition(1, tipV3);
+            headRenderer.SetPosition(2, side2);
+            
+            headRenderer.startColor = color;
+            headRenderer.endColor = color;
+            headRenderer.startWidth = _cellArcLineWidth;
+            headRenderer.endWidth = _cellArcLineWidth;
         }
 
         #endregion
@@ -1220,20 +1845,24 @@ namespace Basanos.Runtime.Features.Kinematics {
         #region Composite Rotation
 
         /// <summary>
-        /// Calculates the composite rotation (equivalent axis and angular velocity) from all rotations.
+        /// Calculates the composite rotation (equivalent axis and angular velocity) from all forces.
         /// Uses quaternion composition for 1 My then extracts axis-angle.
         /// </summary>
-        /// <param name="rotations">List of rotations to compose.</param>
+        /// <param name="forces">List of forces to compose.</param>
+        /// <param name="featureCentroid">Feature centroid for force-to-rotation conversion.</param>
         /// <returns>Tuple of composite axis and angular velocity in deg/My.</returns>
-        (Double3 axis, double angularVelocity) CalculateCompositeRotation(List<FeatureKinematics.FeatureRotation> rotations) {
-            if (rotations == null || rotations.Count == 0) 
+        (Double3 axis, double angularVelocity) CalculateCompositeRotation(List<PointTractionForce> forces, Double3 featureCentroid) {
+            if (forces == null || forces.Count == 0) 
                 return (Double3.up, 0.0);
             
             // Compose quaternions for 1 My (so angular velocity = rotation angle for 1 My)
             Quaternion composed = Quaternion.identity;
-            foreach (var rotation in rotations) {
-                if (Math.Abs(rotation.AngularVelocity) < 0.0001) continue;
-                Quaternion q = SphericalRotation.ToQuaternionDegrees(rotation.Axis, rotation.AngularVelocity);
+            foreach (var force in forces) {
+                double angularVelocity = force.GetAngularVelocity(featureCentroid);
+                if (Math.Abs(angularVelocity) < 0.0001) continue;
+                
+                Double3 rotationAxis = force.GetRotationAxis(featureCentroid);
+                Quaternion q = SphericalRotation.ToQuaternionDegrees(rotationAxis, angularVelocity);
                 composed = q * composed;
             }
             
@@ -1250,6 +1879,167 @@ namespace Basanos.Runtime.Features.Kinematics {
             }
             
             return (new Double3(axis.x, axis.y, axis.z).normalized, angleDegrees);
+        }
+
+        /// <summary>
+        /// Sets up motion arcs for per-cell composite mode.
+        /// Each cell independently calculates its final position after all forces.
+        /// </summary>
+        void SetupPerCellCompositeArcs(List<PointTractionForce> forces, float sphereRadius,
+                                       List<Double3> featurePolygon, int resolution, Double3 featureCentroid) {
+            if (forces == null || forces.Count == 0) return;
+            
+            // Create cell collection from polygon
+            var collection = CellCollection.FromPolygon(resolution, featurePolygon);
+            if (collection == null || collection.Set.Count == 0) return;
+            
+            var dual = collection.Dual;
+            
+            // For each cell in the feature
+            foreach (var cellIndex in collection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                Double3 startPosition = cell.Centre.normalized;
+                
+                // Apply all forces sequentially to get final position
+                Double3 currentPosition = startPosition;
+                foreach (var force in forces) {
+                    double angularVelocity = force.GetAngularVelocity(featureCentroid);
+                    if (Math.Abs(angularVelocity) < 0.0001) continue;
+                    
+                    Double3 axis = force.GetRotationAxis(featureCentroid);
+                    double angleDegrees = angularVelocity * MotionPreviewTimeMy;
+                    
+                    // Apply fixed arc length if enabled
+                    if (UseFixedArcLength) {
+                        angleDegrees = _fixedArcAngleRad * Double3.Rad2Deg * Math.Sign(angularVelocity);
+                    }
+                    
+                    currentPosition = SphericalRotation.RotatePointDegrees(currentPosition, axis, angleDegrees);
+                }
+                
+                Double3 endPosition = currentPosition.normalized;
+                
+                // Calculate angular distance between start and end
+                double dotProduct = Double3.Dot(startPosition, endPosition);
+                double angularDistance = Math.Acos(Math.Clamp(dotProduct, -1.0, 1.0));
+                
+                // Skip if no significant movement
+                if (angularDistance < 0.001) continue;
+                
+                // Draw great circle arc from start to end
+                DrawPerCellCompositeArc(startPosition, endPosition, angularDistance, sphereRadius);
+            }
+        }
+
+        /// <summary>
+        /// Draws a great circle arc from start to end position for per-cell composite mode.
+        /// </summary>
+        void DrawPerCellCompositeArc(Double3 startPosition, Double3 endPosition, double angularDistance, float sphereRadius) {
+            // Create line renderer for this arc
+            var arcObj = new GameObject("PerCellCompositeArc");
+            arcObj.transform.SetParent(transform, worldPositionStays: false);
+            arcObj.transform.localPosition = Vector3.zero;
+            
+            var arcRenderer = arcObj.AddComponent<LineRenderer>();
+            arcRenderer.material = _motionArcMaterial;
+            arcRenderer.useWorldSpace = false;
+            arcRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            arcRenderer.receiveShadows = false;
+            
+            _cellArcObjects.Add(arcObj);
+            _cellArcRenderers.Add(arcRenderer);
+            
+            // Arc is drawn slightly above the sphere surface
+            float motionHeight = _arcHeight * 1.5f;
+            float arcRadius = sphereRadius + motionHeight;
+            
+            // Calculate rotation axis (perpendicular to both positions)
+            Double3 rotationAxis = Double3.Cross(startPosition, endPosition).normalized;
+            
+            // Handle case where points are nearly opposite (antipodal)
+            if (rotationAxis.sqrMagnitude < 0.0001) {
+                // Use an arbitrary perpendicular axis
+                rotationAxis = Math.Abs(startPosition.x) < 0.9 
+                    ? Double3.Cross(startPosition, Double3.right).normalized
+                    : Double3.Cross(startPosition, Double3.up).normalized;
+            }
+            
+            // Determine number of segments
+            double angularDistanceDegrees = angularDistance * Double3.Rad2Deg;
+            int numSegments = Math.Max(4, (int)(angularDistanceDegrees / 5));
+            int numPoints = numSegments + 1;
+            arcRenderer.positionCount = numPoints;
+            
+            // Generate arc points by rotating start position toward end
+            Double3 lastPoint = Double3.zero;
+            for (int i = 0; i < numPoints; i++) {
+                float t = (float)i / numSegments;
+                double angle = t * angularDistance;
+                
+                // Rotate start position around the rotation axis
+                Double3 point = SphericalRotation.RotatePoint(startPosition, rotationAxis, angle);
+                point = point.normalized * arcRadius;
+                
+                arcRenderer.SetPosition(i, point.ToVector3());
+                
+                if (i == numPoints - 1) {
+                    lastPoint = point;
+                }
+            }
+            
+            arcRenderer.startColor = CompositeRotationColor;
+            arcRenderer.endColor = CompositeRotationColor;
+            arcRenderer.startWidth = _cellArcLineWidth;
+            arcRenderer.endWidth = _cellArcLineWidth;
+            
+            // Draw arrow head pointing in the direction of movement
+            DrawPerCellCompositeArrowHead(startPosition, endPosition, lastPoint, rotationAxis, sphereRadius);
+        }
+
+        /// <summary>
+        /// Draws an arrow head for a per-cell composite motion arc.
+        /// </summary>
+        void DrawPerCellCompositeArrowHead(Double3 startPosition, Double3 endPosition, Double3 tipPoint, Double3 rotationAxis, float sphereRadius) {
+            var arrowObj = new GameObject("PerCellCompositeArrowHead");
+            arrowObj.transform.SetParent(transform, worldPositionStays: false);
+            arrowObj.transform.localPosition = Vector3.zero;
+            
+            var arrowRenderer = arrowObj.AddComponent<LineRenderer>();
+            arrowRenderer.material = _motionArcMaterial;
+            arrowRenderer.useWorldSpace = false;
+            arrowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            arrowRenderer.receiveShadows = false;
+            
+            _cellArrowObjects.Add(arrowObj);
+            _cellArrowRenderers.Add(arrowRenderer);
+            
+            // Calculate tangent direction at end point (perpendicular to radial, in direction of motion)
+            Double3 tangent = Double3.Cross(rotationAxis, endPosition).normalized;
+            
+            // Arrow head length
+            float arrowLength = _cellArrowHeadLength;
+            float arrowWidth = arrowLength * 0.5f;
+            
+            // Arrow head points
+            Double3 tip = tipPoint;
+            Double3 back = tip - tangent * arrowLength;
+            Double3 perpendicular = endPosition.normalized;  // Radial direction for arrow width
+            
+            Double3 left = back + perpendicular * arrowWidth;
+            Double3 right = back - perpendicular * arrowWidth;
+            
+            // V-shaped arrow head
+            arrowRenderer.positionCount = 3;
+            arrowRenderer.SetPosition(0, left.ToVector3());
+            arrowRenderer.SetPosition(1, tip.ToVector3());
+            arrowRenderer.SetPosition(2, right.ToVector3());
+            
+            arrowRenderer.startColor = CompositeRotationColor;
+            arrowRenderer.endColor = CompositeRotationColor;
+            arrowRenderer.startWidth = _cellArcLineWidth;
+            arrowRenderer.endWidth = _cellArcLineWidth;
         }
 
         #endregion
@@ -1312,4 +2102,6 @@ namespace Basanos.Runtime.Features.Kinematics {
 
         #endregion
     }
+    
+    #endregion
 }
