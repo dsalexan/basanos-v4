@@ -71,6 +71,7 @@ namespace Basanos.Utilities.Mathematics {
                         
                         if (diag <= 0.0) {
                             // Matrix is not positive definite
+                            UnityEngine.Debug.LogError($"Cholesky failed at DOF {j}: diagonal became {diag:E4} (A[{j},{j}]={A[j,j]:E4}, sum={sum:E4})");
                             return false;
                         }
                         _L[j, j] = Math.Sqrt(diag);

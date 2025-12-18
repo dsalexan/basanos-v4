@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Basanos.Runtime.Planet.Kinematics;
-using Basanos.Runtime.Planet.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -82,6 +82,11 @@ namespace Basanos.Runtime.Planet {
         /// Gets all features managed by this manager.
         /// </summary>
         public IReadOnlyList<Feature> Features => _runtimeFeatures;
+        
+        /// <summary>
+        /// Event fired when a feature is removed. Parameter is the feature ID.
+        /// </summary>
+        public event Action<string> OnFeatureRemoved;
 
         /// <summary>
         /// Gets the path to the runtime save file.
@@ -209,10 +214,16 @@ namespace Basanos.Runtime.Planet {
                 return;
             }
 
+            // Copy the list first since _runtimeFeatures may reference the same list as _featuresData.Features
+            var featuresToSave = new List<Feature>(_runtimeFeatures);
+            
             _featuresData.ClearFeatures();
-            foreach (var feature in _runtimeFeatures) {
+            foreach (var feature in featuresToSave) {
                 _featuresData.AddFeature(feature);
             }
+            
+            // Restore the reference so future modifications go to the ScriptableObject
+            _runtimeFeatures = _featuresData.Features;
             
             EditorUtility.SetDirty(_featuresData);
 #endif
@@ -255,7 +266,7 @@ namespace Basanos.Runtime.Planet {
             var copy = new List<Feature>(source.Count);
             foreach (var feature in source) {
                 // Deep copy forces list including Color and IsPreviewVisible
-                var forcesCopy = feature.Forces?
+                var forcesCopy = feature.PointForces?
                     .Select(f => new PointTractionForce(f.AnchorPoint, f.Velocity, f.Color, f.IsPreviewVisible))
                     .ToList() ?? new List<PointTractionForce>();
 
@@ -409,6 +420,15 @@ namespace Basanos.Runtime.Planet {
                 _runtimeFeatures.Remove(feature);
                 DestroyFeatureObject(featureID);
                 MarkDirty();
+                
+                // Hide kinematics preview if it was showing this feature
+                var kinematicsManager = KinematicsManager.Instance;
+                if (kinematicsManager != null && kinematicsManager.CurrentPreviewFeature?.ID == featureID) {
+                    kinematicsManager.HidePreview();
+                }
+                
+                // Fire event for other listeners (e.g., color updates)
+                OnFeatureRemoved?.Invoke(featureID);
             }
         }
 
@@ -440,6 +460,15 @@ namespace Basanos.Runtime.Planet {
             foreach (var id in _activeFeatureObjects.Keys.ToList()) DestroyFeatureObject(id);
             _runtimeFeatures.Clear();
             MarkDirty();
+            
+            // Hide kinematics preview
+            var kinematicsManager = KinematicsManager.Instance;
+            if (kinematicsManager != null) {
+                kinematicsManager.HidePreview();
+            }
+            
+            // Fire event to notify listeners
+            OnFeatureRemoved?.Invoke(null);
         }
 
         /// <summary>

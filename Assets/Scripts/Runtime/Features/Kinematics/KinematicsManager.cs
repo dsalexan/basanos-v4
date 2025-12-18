@@ -1,11 +1,12 @@
-using Basanos.Runtime.Planet.Kinematics.Renderer.Forces;
+using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
+using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
 
-namespace Basanos.Runtime.Planet.Kinematics {
+namespace Basanos.Runtime.Features.Kinematics {
     #region Editor Reload Handler
 #if UNITY_EDITOR
     /// <summary>
@@ -147,7 +148,7 @@ namespace Basanos.Runtime.Planet.Kinematics {
             // Setup each specialized renderer with appropriate force data
             // Always call Setup() even with empty/null lists - Setup() handles clearing internally
             if (_pointTractionRenderer != null) {
-                _pointTractionRenderer.Setup(feature.Forces, sphereRadius, centroid, resolution, 
+                _pointTractionRenderer.Setup(feature.PointForces, sphereRadius, centroid, resolution, 
                                             feature.SphericalPolygon);
             }
             
@@ -196,7 +197,7 @@ namespace Basanos.Runtime.Planet.Kinematics {
             
             // Always call Setup() even with empty/null lists - Setup() handles clearing internally
             if (_pointTractionRenderer != null) {
-                _pointTractionRenderer.Setup(feature.Forces, sphereRadius, centroid, resolution,
+                _pointTractionRenderer.Setup(feature.PointForces, sphereRadius, centroid, resolution,
                                             feature.SphericalPolygon);
             }
             

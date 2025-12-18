@@ -2,8 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
-using Basanos.Runtime.Planet.Kinematics;
-using Basanos.Runtime.Planet.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -25,24 +24,20 @@ namespace Basanos.Editor.Features {
         private int _selectedFeatureIndex = -1;
         private double _timelineValue = 0.0;
         
-        // Force type tab selection (0 = Point Forces, 1 = Trench Forces, 2 = Rotational Forces, 3 = Stress Analysis)
+        // Foldout states for sections
+        private bool _forcesFoldout = true;
+        private bool _analysisFoldout = true;
+        
+        // Force type tab selection (0 = Point Forces, 1 = Trench Forces, 2 = Rotational Forces)
         private int _forceTypeTab = 0;
-        private static readonly string[] _forceTypeTabs = { "Point Forces", "Trench Forces", "Rotational Forces", "Stress Analysis" };
+        private static readonly string[] _forceTypeTabs = { "Point Forces", "Trench Forces", "Rotational Forces" };
         
-        // Point force list selection
-        private int _selectedForceIndex = 0;
-        private Vector2 _forceListScrollPos;
-        
-        // Trench force list selection
-        private int _selectedTrenchForceIndex = 0;
-        private Vector2 _trenchForceListScrollPos;
+        // Analysis type tab selection (0 = Stress Analysis, 1 = Tectonic Failure)
+        private int _analysisTypeTab = 0;
+        private static readonly string[] _analysisTypeTabs = { "Stress Analysis", "Tectonic Failure" };
         
         // Trench force endpoint setting mode (0 = none, 1 = setting start, 2 = setting end)
         private int _trenchEndpointMode = 0;
-        
-        // Rotational force list selection
-        private int _selectedRotationalForceIndex = 0;
-        private Vector2 _rotationalForceListScrollPos;
         
         // Kinematics input mode
         private bool _useGeographicInput = false;
@@ -52,8 +47,9 @@ namespace Basanos.Editor.Features {
         // Interaction references for "From Selection" feature
         private InteractionManager _interactionManager;
         private InteractionController _interactionController;
-        private CellRegionSpec? _currentSelection;
-        private HashSet<int> _currentSelectionCells;
+        private CellRegionSpec? CurrentSelection => _interactionController.SelectedRegionSpec;
+        private HashSet<int> CurrentSelectionCells => _interactionController.SelectedRegionCells;
+        private bool HasSelection => CurrentSelection != null && CurrentSelectionCells != null && CurrentSelectionCells.Count > 0;
 
         #endregion
 
@@ -69,14 +65,23 @@ namespace Basanos.Editor.Features {
         void OnEnable() {
             if (Timeline.Instance != null) _timelineValue = Timeline.Instance.CurrentTime;
             
-            AutoFindInteractionTargets();
-            SubscribeInteractionEvents();
-            SubscribeTimelineEvents();
+            _interactionManager ??= FindFirstObjectByType<InteractionManager>();
+            _interactionController ??= _interactionManager != null ? _interactionManager.controller : FindFirstObjectByType<InteractionController>();
+            _interactionController.SelectedRegionChanged += HandleSelectionChanged;
+            
+            // _currentSelection = _interactionController.SelectedRegionSpec;
+            // _currentSelectionCells = _interactionController != null ? _interactionController.SelectedRegionCells : null;
+            
+            if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged += HandleTimeChanged;
+            
+            // Subscribe to projection changes to refresh force visualizations
+            PlanetSettings.OnProjectionChanged += HandleProjectionChanged;
         }
 
         void OnDisable() {
-            UnsubscribeInteractionEvents();
-            UnsubscribeTimelineEvents();
+            _interactionController.SelectedRegionChanged -= HandleSelectionChanged;
+            if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged -= HandleTimeChanged;
+            PlanetSettings.OnProjectionChanged -= HandleProjectionChanged;
             HidePreview();
         }
 
@@ -85,13 +90,19 @@ namespace Basanos.Editor.Features {
         #region Event Handlers
 
         void HandleSelectionChanged(CellRegionSpec? selection, HashSet<int> cells) {
-            _currentSelection = selection;
-            _currentSelectionCells = cells;
+            // _currentSelection = selection;
+            // _currentSelectionCells = cells;
             Repaint();
         }
 
         void HandleTimeChanged(double newTime) {
             _timelineValue = newTime;
+            Repaint();
+        }
+
+        void HandleProjectionChanged(PlanetMeshSettings.GridMode newMode) {
+            // Refresh force visualizations when projection mode changes
+            UpdatePreview();
             Repaint();
         }
 
@@ -108,61 +119,98 @@ namespace Basanos.Editor.Features {
             if (_selectedFeature != null) {
                 EditorGUILayout.Space(10);
                 
-                // Force type tabs
-                _forceTypeTab = GUILayout.Toolbar(_forceTypeTab, _forceTypeTabs);
-                EditorGUILayout.Space(5);
-                
-                if (_forceTypeTab == 0) {
-                    // Point Forces tab
-                    DrawForcesList();
-                    EditorGUILayout.Space(10);
+                // Forces Section (Foldout)
+                _forcesFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_forcesFoldout, "Forces");
+                if (_forcesFoldout) {
+                    EditorGUILayout.Space(5);
+                    _forceTypeTab = GUILayout.Toolbar(_forceTypeTab, _forceTypeTabs);
+                    EditorGUILayout.Space(5);
                     
-                    // Only show force editing if there's a selected force
-                    if (_selectedFeature.HasForces && _selectedForceIndex >= 0 && _selectedForceIndex < _selectedFeature.Forces.Count) {
-                        DrawAnchorPointInput();
-                        EditorGUILayout.Space(5);
-                        DrawAnchorPresetButtons();
-                        EditorGUILayout.Space(5);
-                        DrawVelocityInput();
-                        EditorGUILayout.Space(5);
+                    if (_forceTypeTab == 0) {
+                        // Point Forces tab
+                        DrawForcesList();
+                        EditorGUILayout.Space(10);
+                        
+                        // Only show force editing if there's a selected force
+                        if (GetSelectedPointForce() != null) {
+                            DrawAnchorPointInput();
+                            EditorGUILayout.Space(5);
+                            DrawAnchorPresetButtons();
+                            EditorGUILayout.Space(5);
+                            DrawVelocityInput();
+                            EditorGUILayout.Space(5);
+                        }
+                    } else if (_forceTypeTab == 1) {
+                        // Trench Forces tab
+                        DrawTrenchForcesList();
+                        EditorGUILayout.Space(10);
+                        
+                        // Only show trench editing if there's a selected trench force
+                        if (GetSelectedTrenchForce() != null) {
+                            DrawTrenchEndpointsInput();
+                            EditorGUILayout.Space(5);
+                            DrawTrenchVelocityInput();
+                            EditorGUILayout.Space(5);
+                        }
+                    } else if (_forceTypeTab == 2) {
+                        // Rotational Forces tab
+                        DrawRotationalForcesList();
+                        EditorGUILayout.Space(10);
+                        
+                        // Only show rotational editing if there's a selected rotational force
+                        if (GetSelectedRotationalForce() != null) {
+                            DrawRotationalAxisInput();
+                            EditorGUILayout.Space(5);
+                            DrawRotationalAxisPresetButtons();
+                            EditorGUILayout.Space(5);
+                            DrawRotationalVelocityInput();
+                            EditorGUILayout.Space(5);
+                        }
                     }
-                } else if (_forceTypeTab == 1) {
-                    // Trench Forces tab
-                    DrawTrenchForcesList();
-                    EditorGUILayout.Space(10);
                     
-                    // Only show trench editing if there's a selected trench force
-                    if (_selectedFeature.HasTrenchForces && _selectedTrenchForceIndex >= 0 && _selectedTrenchForceIndex < _selectedFeature.TrenchForces.Count) {
-                        DrawTrenchEndpointsInput();
-                        EditorGUILayout.Space(5);
-                        DrawTrenchVelocityInput();
-                        EditorGUILayout.Space(5);
-                    }
-                } else if (_forceTypeTab == 2) {
-                    // Rotational Forces tab
-                    DrawRotationalForcesList();
-                    EditorGUILayout.Space(10);
-                    
-                    // Only show rotational editing if there's a selected rotational force
-                    if (_selectedFeature.HasRotationalForces && _selectedRotationalForceIndex >= 0 && _selectedRotationalForceIndex < _selectedFeature.RotationalForces.Count) {
-                        DrawRotationalAxisInput();
-                        EditorGUILayout.Space(5);
-                        DrawRotationalAxisPresetButtons();
-                        EditorGUILayout.Space(5);
-                        DrawRotationalVelocityInput();
-                        EditorGUILayout.Space(5);
-                    }
-                } else {
-                    // Stress Analysis tab
-                    DrawStressAnalysisUI();
-                }
-                
-                // Only show kinematics info for force tabs
-                if (_forceTypeTab < 3) {
                     DrawKinematicsInfo();
                     EditorGUILayout.Space(5);
-                    DrawKinematicsUtilityButtons();
+                    
+                    // DrawKinematicsUtilityButtons();
+                    EditorGUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Apply & Update", GUILayout.Height(25))) {
+                        var featuresManager = FeaturesManager.Instance;
+                        if (_selectedFeature != null && featuresManager != null) {
+                            Undo.RecordObject(featuresManager, "Apply Kinematics Changes");
+                            featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+                            EditorUtility.SetDirty(featuresManager);
+                            SceneView.RepaintAll();
+
+                            int forceCount = _selectedFeature.HasPointForces ? _selectedFeature.PointForces.Count : 0;
+                            Debug.Log($"Applied kinematics changes to feature {_selectedFeature.ID}: {forceCount} force(s)");
+                        }
+                    }
+                    EditorGUILayout.EndHorizontal();
+                    EditorGUILayout.Space(5);
+            
+                    // Preview options
+                    DrawPreviewOptions();
                 }
+                EditorGUILayout.EndFoldoutHeaderGroup();
+                
+                EditorGUILayout.Space(10);
+                
+                // Analysis Section (Foldout)
+                _analysisFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_analysisFoldout, "Analysis");
+                if (_analysisFoldout) {
+                    EditorGUILayout.Space(5);
+                    _analysisTypeTab = GUILayout.Toolbar(_analysisTypeTab, _analysisTypeTabs);
+                    EditorGUILayout.Space(5);
+                    
+                    if (_analysisTypeTab == 0) {
+                        // Stress Analysis tab
+                        DrawStressAnalysisUI();
+                    } else {
+                        // Tectonic Failure tab
+                        DrawTectonicFailureUI();
+                    }
+                }
+                EditorGUILayout.EndFoldoutHeaderGroup();
             }
 
             EditorGUILayout.EndScrollView();
@@ -248,16 +296,16 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             
             // Show total forces count
-            int forceCount = _selectedFeature.HasForces ? _selectedFeature.Forces.Count : 0;
+            int forceCount = _selectedFeature.HasPointForces ? _selectedFeature.PointForces.Count : 0;
             int trenchCount = _selectedFeature.HasTrenchForces ? _selectedFeature.TrenchForces.Count : 0;
             int rotationalCount = _selectedFeature.HasRotationalForces ? _selectedFeature.RotationalForces.Count : 0;
             EditorGUILayout.LabelField($"Point: {forceCount} | Trench: {trenchCount} | Rotational: {rotationalCount}");
             
             if (_forceTypeTab == 0) {
                 // Point force info
-                var currentForce = GetSelectedForce();
+                var currentForce = GetSelectedPointForce();
                 if (currentForce != null) {
-                    EditorGUILayout.LabelField($"Selected Point Force: [{_selectedForceIndex}]");
+                    EditorGUILayout.LabelField($"Selected Point Force: [{_pointForceState.SelectedIndex}]");
                     
                     // Display anchor as geographic coordinates
                     Double3 anchor = currentForce.AnchorPoint;
@@ -279,7 +327,7 @@ namespace Basanos.Editor.Features {
                 // Trench force info
                 var currentTrench = GetSelectedTrenchForce();
                 if (currentTrench != null) {
-                    EditorGUILayout.LabelField($"Selected Trench Force: [{_selectedTrenchForceIndex}]");
+                    EditorGUILayout.LabelField($"Selected Trench Force: [{_trenchForceState.SelectedIndex}]");
                     
                     // Display midpoint as geographic coordinates
                     Double3 midpoint = currentTrench.Midpoint;
@@ -297,7 +345,7 @@ namespace Basanos.Editor.Features {
                 // Rotational force info
                 var currentRotational = GetSelectedRotationalForce();
                 if (currentRotational != null) {
-                    EditorGUILayout.LabelField($"Selected Rotational Force: [{_selectedRotationalForceIndex}]");
+                    EditorGUILayout.LabelField($"Selected Rotational Force: [{_rotationalForceState.SelectedIndex}]");
                     
                     // Display axis as geographic coordinates (Euler pole)
                     Double3 axis = currentRotational.Axis;
@@ -322,8 +370,8 @@ namespace Basanos.Editor.Features {
             // Compute total movement at current timeline (sum of all velocities)
             double deltaTime = _timelineValue - _selectedFeature.StartTimestamp;
             double totalMovement = 0;
-            if (_selectedFeature.HasForces) {
-                foreach (var force in _selectedFeature.Forces) {
+            if (_selectedFeature.HasPointForces) {
+                foreach (var force in _selectedFeature.PointForces) {
                     totalMovement += force.Velocity * deltaTime;
                 }
             }
@@ -337,160 +385,6 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.LabelField($"Temporal State: {stateLabel}");
             
             EditorGUILayout.EndVertical();
-        }
-
-        #endregion
-
-        #region Utility Buttons
-
-        /// <summary>
-        /// Draws utility buttons for kinematics operations.
-        /// </summary>
-        void DrawKinematicsUtilityButtons() {
-            EditorGUILayout.BeginHorizontal();
-            
-            // Normalize Anchor button
-            if (GUILayout.Button("Normalize Anchor", GUILayout.Height(25))) {
-                NormalizeAnchor();
-            }
-            
-            // Apply & Update button
-            if (GUILayout.Button("Apply & Update", GUILayout.Height(25))) {
-                ApplyKinematicsAndUpdate();
-            }
-            
-            EditorGUILayout.EndHorizontal();
-            
-            EditorGUILayout.Space(5);
-            
-            // Preview options
-            DrawPreviewOptions();
-        }
-
-        /// <summary>
-        /// Normalizes the anchor point to unit length.
-        /// </summary>
-        void NormalizeAnchor() {
-            var currentForce = GetSelectedForce();
-            if (currentForce == null) return;
-            
-            Double3 anchor = currentForce.AnchorPoint;
-            if (anchor.sqrMagnitude > Double3.kEpsilon) {
-                SetSelectedForce(new PointTractionForce(anchor.normalized, currentForce.Velocity));
-                SyncGeographicFromAnchor();
-                EditorUtility.SetDirty(FeaturesManager.Instance);
-            }
-        }
-
-        /// <summary>
-        /// Applies kinematics changes and updates the feature visualization.
-        /// </summary>
-        void ApplyKinematicsAndUpdate() {
-            if (_selectedFeature == null) return;
-            
-            var featuresManager = FeaturesManager.Instance;
-            if (featuresManager == null) return;
-            
-            Undo.RecordObject(featuresManager, "Apply Kinematics Changes");
-            featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
-            EditorUtility.SetDirty(featuresManager);
-            SceneView.RepaintAll();
-            
-            int forceCount = _selectedFeature.HasForces ? _selectedFeature.Forces.Count : 0;
-            Debug.Log($"Applied kinematics changes to feature {_selectedFeature.ID}: {forceCount} force(s)");
-        }
-
-        #endregion
-
-        #region Helpers
-
-        /// <summary>
-        /// Gets the currently selected force, or null if none.
-        /// </summary>
-        PointTractionForce? GetSelectedForce() {
-            if (_selectedFeature == null || !_selectedFeature.HasForces) return null;
-            if (_selectedForceIndex < 0 || _selectedForceIndex >= _selectedFeature.Forces.Count) return null;
-            return _selectedFeature.Forces[_selectedForceIndex];
-        }
-
-        /// <summary>
-        /// Sets the currently selected force, preserving Color and IsPreviewVisible.
-        /// </summary>
-        void SetSelectedForce(PointTractionForce force) {
-            if (_selectedFeature == null || !_selectedFeature.HasForces) return;
-            if (_selectedForceIndex < 0 || _selectedForceIndex >= _selectedFeature.Forces.Count) return;
-            
-            // Preserve existing Color and IsPreviewVisible if not explicitly set
-            var existing = _selectedFeature.Forces[_selectedForceIndex];
-            _selectedFeature.Forces[_selectedForceIndex] = new PointTractionForce(
-                force.AnchorPoint,
-                force.Velocity,
-                existing.Color,
-                existing.IsPreviewVisible
-            );
-        }
-
-        /// <summary>
-        /// Syncs the geographic latitude/longitude cache from the current anchor.
-        /// </summary>
-        void SyncGeographicFromAnchor() {
-            var force = GetSelectedForce();
-            if (force == null) return;
-            var (lat, lon) = Sphere.ToGeographic(force.AnchorPoint);
-            _anchorLatitude = lat;
-            _anchorLongitude = lon;
-        }
-
-        /// <summary>
-        /// Gets the currently selected rotational force, or null if none.
-        /// </summary>
-        RotationalAxisForce GetSelectedRotationalForce() {
-            if (_selectedFeature == null || !_selectedFeature.HasRotationalForces) return null;
-            if (_selectedRotationalForceIndex < 0 || _selectedRotationalForceIndex >= _selectedFeature.RotationalForces.Count) return null;
-            return _selectedFeature.RotationalForces[_selectedRotationalForceIndex];
-        }
-
-        /// <summary>
-        /// Sets the currently selected rotational force.
-        /// </summary>
-        void SetSelectedRotationalForce(RotationalAxisForce force) {
-            if (_selectedFeature == null || !_selectedFeature.HasRotationalForces) return;
-            if (_selectedRotationalForceIndex < 0 || _selectedRotationalForceIndex >= _selectedFeature.RotationalForces.Count) return;
-            _selectedFeature.RotationalForces[_selectedRotationalForceIndex] = force;
-        }
-
-        void AutoFindInteractionTargets() {
-            _interactionManager ??= FindFirstObjectByType<InteractionManager>();
-            _interactionController ??= _interactionManager != null ? _interactionManager.controller : FindFirstObjectByType<InteractionController>();
-            _currentSelection = GetCurrentSelectionSpec();
-            _currentSelectionCells = _interactionController != null ? _interactionController.SelectedRegionCells : null;
-        }
-
-        void SubscribeInteractionEvents() {
-            if (_interactionController == null) return;
-            _interactionController.SelectedRegionChanged += HandleSelectionChanged;
-        }
-
-        void UnsubscribeInteractionEvents() {
-            if (_interactionController == null) return;
-            _interactionController.SelectedRegionChanged -= HandleSelectionChanged;
-        }
-
-        void SubscribeTimelineEvents() {
-            if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged += HandleTimeChanged;
-        }
-
-        void UnsubscribeTimelineEvents() {
-            if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged -= HandleTimeChanged;
-        }
-
-        CellRegionSpec? GetCurrentSelectionSpec() {
-            if (_interactionController == null) return null;
-            if (_interactionController.SelectedRegionCells != null && _interactionController.SelectedRegionCells.Count > 0)
-                return _interactionController.SelectedRegionSpec;
-            if (_interactionController.HoveredRegionCells != null && _interactionController.HoveredRegionCells.Count > 0)
-                return _interactionController.HoveredRegionSpec;
-            return null;
         }
 
         #endregion

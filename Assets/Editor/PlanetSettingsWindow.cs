@@ -146,8 +146,10 @@ namespace Basanos.Editor {
 
             // Visualization Mode
             EditorGUI.BeginChangeCheck();
+            var previousGridMode = (PlanetMeshSettings.GridMode)gridModeProp.enumValueIndex;
             EditorGUILayout.PropertyField(gridModeProp, new GUIContent("Visualization Mode"));
-            if (EditorGUI.EndChangeCheck()) settingsChanged = true;
+            bool gridModeChanged = EditorGUI.EndChangeCheck();
+            if (gridModeChanged) settingsChanged = true;
 
             // Resolution
             EditorGUI.BeginChangeCheck();
@@ -197,6 +199,12 @@ namespace Basanos.Editor {
                 AssetDatabase.SaveAssets();
                 
                 if (_meshSettings.AutoRegenerateMesh) RegenerateMesh();
+                
+                // Notify listeners of projection change
+                if (gridModeChanged) {
+                    var newGridMode = (PlanetMeshSettings.GridMode)gridModeProp.enumValueIndex;
+                    PlanetSettings.NotifyProjectionChanged(newGridMode);
+                }
             }
 
             EditorGUILayout.Space(5);
@@ -813,6 +821,7 @@ namespace Basanos.Editor {
         static InteractionController _controller;
         static PlanetRenderer _renderer;
         static bool _timelineSubscribed;
+        static bool _featuresSubscribed;
 
         static SelectionColorUpdater() {
             EditorApplication.delayCall += Initialize;
@@ -822,6 +831,7 @@ namespace Basanos.Editor {
         static void OnPlayModeStateChanged(PlayModeStateChange state) {
             if (state == PlayModeStateChange.EnteredEditMode || state == PlayModeStateChange.EnteredPlayMode) {
                 _timelineSubscribed = false;
+                _featuresSubscribed = false;
                 EditorApplication.delayCall += Initialize;
             }
         }
@@ -843,6 +853,12 @@ namespace Basanos.Editor {
                 Timeline.Instance.OnTimeChanged += OnTimelineChanged;
                 _timelineSubscribed = true;
             }
+            
+            // Subscribe to feature removal events
+            if (!_featuresSubscribed && FeaturesManager.Instance != null) {
+                FeaturesManager.Instance.OnFeatureRemoved += OnFeatureRemoved;
+                _featuresSubscribed = true;
+            }
         }
 
         static void OnSelectionChanged(CellRegionSpec? spec, HashSet<int> cells) {
@@ -851,6 +867,18 @@ namespace Basanos.Editor {
 
         static void OnTimelineChanged(double newTime) {
             // Invalidate feature color cache when timeline changes
+            CellColor.InvalidateFeatureColorCache();
+            
+            // Update colors with current selection
+            HashSet<int> selectedCells = null;
+            if (_controller != null && _controller.SelectedRegionCells.Count > 0) {
+                selectedCells = _controller.SelectedRegionCells;
+            }
+            UpdateCellColors(selectedCells);
+        }
+        
+        static void OnFeatureRemoved(string featureID) {
+            // Invalidate feature color cache when a feature is removed
             CellColor.InvalidateFeatureColorCache();
             
             // Update colors with current selection

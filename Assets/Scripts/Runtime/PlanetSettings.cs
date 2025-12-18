@@ -8,6 +8,24 @@ namespace Basanos.Runtime.Planet {
     /// </summary>
     [CreateAssetMenu(fileName = "PlanetSettings", menuName = "Basanos/Planet Settings")]
     public class PlanetSettings : ScriptableObject {
+        #region Events
+        
+        /// <summary>
+        /// Fired when the projection/grid mode changes.
+        /// Subscribers should refresh their visualizations to match the new projection.
+        /// </summary>
+        public static event Action<PlanetMeshSettings.GridMode> OnProjectionChanged;
+        
+        /// <summary>
+        /// Invokes the projection changed event.
+        /// Called by PlanetSettingsWindow when the grid mode is modified.
+        /// </summary>
+        public static void NotifyProjectionChanged(PlanetMeshSettings.GridMode newMode) {
+            OnProjectionChanged?.Invoke(newMode);
+        }
+        
+        #endregion
+        
         #region Fields
         [Header("Planet Properties")]
         [Tooltip("Planet radius in Unity units for visualization.")]

@@ -4,9 +4,8 @@ using System.Linq;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 
-namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
+namespace Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis {
     using Planet;
-    #region StiffnessAssembler
     
     /// <summary>
     /// Assembles the global stiffness matrix K for the quasi-static stress analysis.
@@ -396,6 +395,4 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
         
         #endregion
     }
-    
-    #endregion
 }

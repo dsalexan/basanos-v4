@@ -1,7 +1,7 @@
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Planet.Kinematics.Forces {
+namespace Basanos.Runtime.Features.Kinematics.Forces {
     #region PointTractionForce
     
     /// <summary>
@@ -66,8 +66,9 @@ namespace Basanos.Runtime.Planet.Kinematics.Forces {
         /// <param name="velocity">Velocity in degrees per million years.</param>
         /// <param name="color">Visualization color, or null to use default.</param>
         /// <param name="isPreviewVisible">Whether the preview visualization is visible.</param>
-        public PointTractionForce(Double3 anchorPoint, double velocity, Color? color, bool isPreviewVisible = true)
-            : base(velocity, color ?? DefaultColors[0], isPreviewVisible) {
+        /// <param name="velocityInputUnit">The unit for velocity input (defaults to deg/My).</param>
+        public PointTractionForce(Double3 anchorPoint, double velocity, Color? color, bool isPreviewVisible = true, VelocityUnit velocityInputUnit = VelocityUnit.DegreesPerMy)
+            : base(velocity, color ?? DefaultColors[0], isPreviewVisible, velocityInputUnit) {
             AnchorPoint = anchorPoint.normalized;
         }
         

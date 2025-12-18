@@ -1,7 +1,7 @@
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 
-namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
+namespace Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis {
     #region TangentBasis
     
     /// <summary>

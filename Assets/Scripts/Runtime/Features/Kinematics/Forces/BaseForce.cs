@@ -1,7 +1,21 @@
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Planet.Kinematics.Forces {
+namespace Basanos.Runtime.Features.Kinematics.Forces {
+    #region VelocityUnit
+    
+    /// <summary>
+    /// Units for velocity input in the editor.
+    /// </summary>
+    public enum VelocityUnit {
+        /// <summary>Degrees per million years (angular velocity)</summary>
+        DegreesPerMy,
+        /// <summary>Centimeters per year (linear velocity)</summary>
+        CentimetersPerYear
+    }
+    
+    #endregion
+    
     #region BaseForce
     
     /// <summary>
@@ -14,9 +28,16 @@ namespace Basanos.Runtime.Planet.Kinematics.Forces {
         
         /// <summary>
         /// Velocity magnitude in degrees per million years (deg/My).
+        /// This is the internal representation - always stored in deg/My regardless of input unit.
         /// Positive values indicate motion toward the force target, negative values indicate motion away.
         /// </summary>
         public double Velocity;
+        
+        /// <summary>
+        /// The unit used for velocity input in the editor UI.
+        /// The velocity is always stored internally as deg/My, but this controls how it's displayed/edited.
+        /// </summary>
+        public VelocityUnit VelocityInputUnit;
         
         /// <summary>
         /// Color for visualization (anchor markers, motion arcs, traction arrows, etc.).
@@ -38,10 +59,70 @@ namespace Basanos.Runtime.Planet.Kinematics.Forces {
         /// <param name="velocity">Velocity in degrees per million years.</param>
         /// <param name="color">Visualization color.</param>
         /// <param name="isPreviewVisible">Whether preview is visible.</param>
-        protected BaseForce(double velocity, Color color, bool isPreviewVisible = true) {
+        /// <param name="velocityInputUnit">The unit for velocity input (defaults to deg/My).</param>
+        protected BaseForce(double velocity, Color color, bool isPreviewVisible = true, VelocityUnit velocityInputUnit = VelocityUnit.DegreesPerMy) {
             Velocity = velocity;
+            VelocityInputUnit = velocityInputUnit;
             Color = color;
             IsPreviewVisible = isPreviewVisible;
+        }
+        
+        #endregion
+        
+        #region Unit Conversion
+        
+        /// <summary>
+        /// Earth radius in cm (approximately).
+        /// </summary>
+        public const double EarthRadiusCm = 6.371e8; // 6371 km in cm
+        
+        /// <summary>
+        /// Million years to years conversion factor.
+        /// </summary>
+        public const double MillionYears = 1e6;
+        
+        /// <summary>
+        /// Converts velocity from internal representation (deg/My) to the specified unit for display.
+        /// </summary>
+        /// <param name="velocityDegPerMy">Velocity in degrees per million years.</param>
+        /// <param name="unit">Target unit.</param>
+        /// <returns>Velocity in the specified unit.</returns>
+        public static double ConvertFromDegPerMy(double velocityDegPerMy, VelocityUnit unit) {
+            return unit switch {
+                VelocityUnit.DegreesPerMy => velocityDegPerMy,
+                VelocityUnit.CentimetersPerYear => velocityDegPerMy * (System.Math.PI / 180.0) * EarthRadiusCm / MillionYears,
+                _ => velocityDegPerMy
+            };
+        }
+        
+        /// <summary>
+        /// Converts velocity from the specified unit to internal representation (deg/My).
+        /// </summary>
+        /// <param name="velocity">Velocity in the specified unit.</param>
+        /// <param name="unit">Source unit.</param>
+        /// <returns>Velocity in degrees per million years.</returns>
+        public static double ConvertToDegPerMy(double velocity, VelocityUnit unit) {
+            return unit switch {
+                VelocityUnit.DegreesPerMy => velocity,
+                VelocityUnit.CentimetersPerYear => velocity * MillionYears / ((System.Math.PI / 180.0) * EarthRadiusCm),
+                _ => velocity
+            };
+        }
+        
+        /// <summary>
+        /// Gets the velocity in the input unit for display/editing.
+        /// </summary>
+        /// <returns>Velocity in the input unit.</returns>
+        public double GetVelocityInInputUnit() {
+            return ConvertFromDegPerMy(Velocity, VelocityInputUnit);
+        }
+        
+        /// <summary>
+        /// Sets the velocity from a value in the input unit.
+        /// </summary>
+        /// <param name="velocityInInputUnit">Velocity in the input unit.</param>
+        public void SetVelocityFromInputUnit(double velocityInInputUnit) {
+            Velocity = ConvertToDegPerMy(velocityInInputUnit, VelocityInputUnit);
         }
         
         #endregion

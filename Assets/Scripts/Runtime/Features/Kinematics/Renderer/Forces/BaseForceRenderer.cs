@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Mathematics.Projection;
 using UnityEngine;
 
-namespace Basanos.Runtime.Planet.Kinematics.Renderer.Forces {
+namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
     #region Scaled Values
     
     /// <summary>
@@ -80,6 +82,67 @@ namespace Basanos.Runtime.Planet.Kinematics.Renderer.Forces {
         [Tooltip("Radius of centroid marker circle as fraction of planet radius")]
         public float CentroidMarkerRadiusRatio = 0.02f;
         public int CentroidMarkerSegments = 24;
+    }
+    
+    #endregion
+    
+    #region Motion Arc Mode
+    
+    /// <summary>
+    /// Mode for displaying motion arc arrows.
+    /// </summary>
+    public enum MotionArcMode {
+        /// <summary>Single arc from feature centroid.</summary>
+        Single,
+        /// <summary>Multiple arcs from boundary cells facing the movement direction.</summary>
+        Boundary,
+        /// <summary>Arcs from ALL cells in feature (most discreet).</summary>
+        Cell
+    }
+    
+    #endregion
+    
+    #region Marker Type
+    
+    /// <summary>
+    /// Type of marker to display for a force.
+    /// </summary>
+    public enum MarkerType {
+        /// <summary>No marker.</summary>
+        None,
+        /// <summary>Diamond-shaped anchor marker (PointTraction).</summary>
+        Diamond,
+        /// <summary>Circle marker at north pole only.</summary>
+        Circle,
+        /// <summary>Circle markers at both north and south poles (Rotational).</summary>
+        CirclePair
+    }
+    
+    #endregion
+    
+    #region Force Render Data
+    
+    /// <summary>
+    /// Normalized data structure for rendering a single force visualization.
+    /// Used by ForceRenderingCore to render axis, rotation circle, and motion arcs.
+    /// </summary>
+    public struct ForceRenderData {
+        /// <summary>Rotation axis direction (normalized).</summary>
+        public Double3 Axis;
+        /// <summary>Angular velocity in degrees per million years.</summary>
+        public double AngularVelocity;
+        /// <summary>Color for all visualization elements.</summary>
+        public Color Color;
+        /// <summary>Opacity multiplier (0-1) for layered forces.</summary>
+        public float OpacityMultiplier;
+        /// <summary>Index for naming rendered objects.</summary>
+        public int Index;
+        /// <summary>Optional position for a marker (e.g., anchor point).</summary>
+        public Double3? MarkerPosition;
+        /// <summary>Type of marker to render.</summary>
+        public MarkerType MarkerType;
+        /// <summary>Whether this force is visible.</summary>
+        public bool IsVisible;
     }
     
     #endregion
@@ -512,6 +575,136 @@ namespace Basanos.Runtime.Planet.Kinematics.Renderer.Forces {
                 }
             }
             list.Clear();
+        }
+        
+        #endregion
+        
+        #region Projection Utilities
+        
+        /// <summary>
+        /// Default Z offset for 2D projected elements to render in front of the planet mesh.
+        /// </summary>
+        public const float DefaultProjectionZOffset = -0.00125f;
+        
+        /// <summary>
+        /// Checks if the current planet visualization mode is Mollweide projection.
+        /// </summary>
+        /// <returns>True if Mollweide projection is active, false otherwise.</returns>
+        public static bool IsMollweideProjection() {
+            return Planet.PlanetSettings.GetInstance().GetGridMode() == Planet.PlanetMeshSettings.GridMode.Mollweide;
+        }
+        
+        /// <summary>
+        /// Gets the current planet radius from PlanetSettings.
+        /// </summary>
+        /// <returns>The planet radius.</returns>
+        public static float GetPlanetRadius() {
+            return Planet.PlanetSettings.GetInstance().GetRadius();
+        }
+        
+        /// <summary>
+        /// Gets the central meridian offset in degrees from PlanetSettings.
+        /// </summary>
+        /// <returns>The central meridian offset in degrees.</returns>
+        public static double GetCentralMeridianOffsetDegrees() {
+            return Planet.PlanetSettings.GetInstance().GetCentralMeridianOffset();
+        }
+        
+        /// <summary>
+        /// Projects a 3D position to 2D Mollweide coordinates.
+        /// </summary>
+        /// <param name="position">The 3D position on the sphere (will be normalized).</param>
+        /// <param name="radius">The scale factor (planet radius).</param>
+        /// <param name="zOffset">Z offset for rendering order (negative = in front).</param>
+        /// <returns>The projected 2D position as Vector3 with z = zOffset, or Vector3.zero if invalid.</returns>
+        public static Vector3 ProjectPosition(Double3 position, float radius, float zOffset = DefaultProjectionZOffset) {
+            // Validate input - avoid NaN from normalizing zero vectors
+            if (position.sqrMagnitude < Double3.kEpsilon) {
+                return new Vector3(0, 0, zOffset);
+            }
+            
+            var normalized = position.normalized;
+            var projected = Mollweide.Project(normalized, new ProjectionOptions {
+                CentralMeridianOffset = GetCentralMeridianOffsetDegrees() * Double3.Deg2Rad
+            });
+            
+            // Validate output - check for NaN/Infinity
+            float x = (float)(projected.x * radius);
+            float y = (float)(projected.y * radius);
+            if (float.IsNaN(x) || float.IsInfinity(x) || float.IsNaN(y) || float.IsInfinity(y)) {
+                return new Vector3(0, 0, zOffset);
+            }
+            
+            return new Vector3(x, y, zOffset);
+        }
+        
+        /// <summary>
+        /// Projects an array of 3D positions to 2D Mollweide coordinates.
+        /// </summary>
+        /// <param name="positions">The 3D positions on the sphere.</param>
+        /// <param name="radius">The scale factor (planet radius).</param>
+        /// <param name="zOffset">Z offset for rendering order (negative = in front).</param>
+        /// <returns>Array of projected 2D positions as Vector3 with z = zOffset.</returns>
+        public static Vector3[] ProjectPositions(Double3[] positions, float radius, float zOffset = DefaultProjectionZOffset) {
+            var result = new Vector3[positions.Length];
+            double centralMeridianRad = GetCentralMeridianOffsetDegrees() * Double3.Deg2Rad;
+            var options = new ProjectionOptions { CentralMeridianOffset = centralMeridianRad };
+            
+            for (int i = 0; i < positions.Length; i++) {
+                var pos = positions[i];
+                
+                // Validate input
+                if (pos.sqrMagnitude < Double3.kEpsilon) {
+                    result[i] = new Vector3(0, 0, zOffset);
+                    continue;
+                }
+                
+                var projected = Mollweide.Project(pos.normalized, options);
+                float x = (float)(projected.x * radius);
+                float y = (float)(projected.y * radius);
+                
+                // Validate output
+                if (float.IsNaN(x) || float.IsInfinity(x) || float.IsNaN(y) || float.IsInfinity(y)) {
+                    result[i] = new Vector3(0, 0, zOffset);
+                    continue;
+                }
+                
+                result[i] = new Vector3(x, y, zOffset);
+            }
+            
+            return result;
+        }
+        
+        /// <summary>
+        /// Gets a position in either 3D sphere space or 2D projected space depending on projection mode.
+        /// </summary>
+        /// <param name="spherePosition">The 3D position on the sphere.</param>
+        /// <param name="radius">The planet radius.</param>
+        /// <param name="isMollweide">Whether Mollweide projection is active.</param>
+        /// <param name="zOffset">Z offset for 2D projection (negative = in front).</param>
+        /// <returns>The position in the appropriate coordinate space.</returns>
+        public static Vector3 GetPosition(Double3 spherePosition, float radius, bool isMollweide, float zOffset = DefaultProjectionZOffset) {
+            if (isMollweide) {
+                return ProjectPosition(spherePosition, radius, zOffset);
+            }
+            return spherePosition.ToVector3();
+        }
+        
+        /// <summary>
+        /// Safely normalizes a 2D direction vector. Returns fallback if the vector is too small.
+        /// </summary>
+        /// <param name="from">Start position.</param>
+        /// <param name="to">End position.</param>
+        /// <param name="fallback">Fallback direction if normalization fails.</param>
+        /// <returns>Normalized direction or fallback.</returns>
+        public static Vector3 SafeDirection2D(Vector3 from, Vector3 to, Vector3 fallback) {
+            Vector3 diff = to - from;
+            float sqrMag = diff.x * diff.x + diff.y * diff.y;
+            if (sqrMag < 0.0001f) {
+                return fallback;
+            }
+            float mag = Mathf.Sqrt(sqrMag);
+            return new Vector3(diff.x / mag, diff.y / mag, 0);
         }
         
         #endregion

@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 
-namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
-    #region DOFMapper
-    
+namespace Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis {
     /// <summary>
     /// Maps cells and cratons to degrees of freedom (DOF) indices for the stress analysis system.
     /// Deformable cells get 2 DOFs (tangent plane displacements q0, q1).
@@ -213,44 +212,118 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
         
         #region Gauge Fixing
         
+        // Second pinned cell for 3rd rigid body mode
+        private int _pinnedDeformableCell2 = -1;
+        
         /// <summary>
         /// Sets up gauge fixing (pinning DOFs to prevent rigid body motion).
-        /// Pins one deformable cell's q values to 0 and one craton omega component.
+        /// On a sphere, there are 3 global rigid body rotation modes to remove.
+        /// Strategy: 
+        /// - For deformable-only: Pin cell1's Q0,Q1 (2 DOFs) + cell2's Q0 (1 DOF) = 3 DOFs
+        /// - For cratons: Pin OmegaZ for each craton
         /// Returns the list of DOF indices that should be pinned.
         /// </summary>
-        public List<int> SetupGaugeFixing() {
+        /// <param name="dual">The dual mesh, used to find geometrically distant cells for better conditioning.</param>
+        public List<int> SetupGaugeFixing(Dual dual = null) {
             var pinnedDOFs = new List<int>();
             
-            // Pin first deformable cell (if any)
-            foreach (var kvp in _deformableDOFs) {
-                _pinnedDeformableCell = kvp.Key;
-                pinnedDOFs.Add(kvp.Value.Q0);
-                pinnedDOFs.Add(kvp.Value.Q1);
-                break;
+            if (_deformableDOFs.Count == 0) {
+                // No deformable cells, only handle cratons
+            } else if (dual != null && _deformableDOFs.Count >= 2) {
+                // Find geometrically distant cells for well-conditioned gauge fixing
+                FindDistantCellsForPinning(dual, out int cell1, out int cell2);
+                
+                _pinnedDeformableCell = cell1;
+                _pinnedDeformableCell2 = cell2;
+                
+                var dof1 = _deformableDOFs[cell1];
+                var dof2 = _deformableDOFs[cell2];
+                
+                pinnedDOFs.Add(dof1.Q0);
+                pinnedDOFs.Add(dof1.Q1);
+                pinnedDOFs.Add(dof2.Q0); // 3rd DOF to fully constrain rotation
+            } else {
+                // Fallback: use first two cells in dictionary order
+                int cellCount = 0;
+                foreach (var kvp in _deformableDOFs) {
+                    if (cellCount == 0) {
+                        _pinnedDeformableCell = kvp.Key;
+                        pinnedDOFs.Add(kvp.Value.Q0);
+                        pinnedDOFs.Add(kvp.Value.Q1);
+                    } else if (cellCount == 1) {
+                        _pinnedDeformableCell2 = kvp.Key;
+                        pinnedDOFs.Add(kvp.Value.Q0);
+                        break;
+                    }
+                    cellCount++;
+                }
             }
             
-            // Pin first craton's omega_z (if any)
+            // For cratons: each craton is a rigid body that can rotate freely unless constrained.
+            // Conservative approach: pin OmegaZ for ALL cratons to prevent unconstrained rotation.
             foreach (var kvp in _cratonDOFs) {
-                _pinnedCraton = kvp.Key;
+                if (_pinnedCraton == null) {
+                    _pinnedCraton = kvp.Key;
+                }
                 pinnedDOFs.Add(kvp.Value.OmegaZ);
-                break;
             }
             
             return pinnedDOFs;
         }
         
         /// <summary>
+        /// Finds two geometrically distant cells for gauge fixing.
+        /// Picks the first cell arbitrarily, then finds the cell furthest from it.
+        /// This provides better numerical conditioning than arbitrary dictionary order.
+        /// </summary>
+        private void FindDistantCellsForPinning(Dual dual, out int cell1, out int cell2) {
+            cell1 = -1;
+            cell2 = -1;
+            
+            // Pick first cell (any cell)
+            foreach (var kvp in _deformableDOFs) {
+                cell1 = kvp.Key;
+                break;
+            }
+            
+            if (cell1 < 0) return;
+            
+            // Find the cell furthest from cell1
+            Double3 pos1 = dual.GetCell(cell1).Centre;
+            double maxDistSq = -1;
+            
+            foreach (var kvp in _deformableDOFs) {
+                if (kvp.Key == cell1) continue;
+                
+                Double3 pos2 = dual.GetCell(kvp.Key).Centre;
+                double distSq = (pos2 - pos1).sqrMagnitude;
+                
+                if (distSq > maxDistSq) {
+                    maxDistSq = distSq;
+                    cell2 = kvp.Key;
+                }
+            }
+        }
+        
+        /// <summary>
         /// Checks if a DOF should be pinned.
         /// </summary>
         public bool IsPinned(int dofIndex) {
+            // Check first pinned cell
             if (_pinnedDeformableCell >= 0) {
                 var dof = _deformableDOFs[_pinnedDeformableCell];
                 if (dofIndex == dof.Q0 || dofIndex == dof.Q1) return true;
             }
             
-            if (_pinnedCraton != null) {
-                var dof = _cratonDOFs[_pinnedCraton];
-                if (dofIndex == dof.OmegaZ) return true;
+            // Check second pinned cell (Q0 only)
+            if (_pinnedDeformableCell2 >= 0) {
+                var dof = _deformableDOFs[_pinnedDeformableCell2];
+                if (dofIndex == dof.Q0) return true;
+            }
+            
+            // All craton OmegaZ are pinned
+            foreach (var kvp in _cratonDOFs) {
+                if (dofIndex == kvp.Value.OmegaZ) return true;
             }
             
             return false;
@@ -258,6 +331,4 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
         
         #endregion
     }
-    
-    #endregion
 }

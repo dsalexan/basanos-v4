@@ -17,7 +17,7 @@ MonoBehaviour:
   UsePlanetSettings: 1
   Resolution: 3
   Radius: 100
-  ProjectionType: 0
+  ProjectionType: 1
   EntityType: 2
   CentralMeridianOffset: 0
   RegionMode: 0

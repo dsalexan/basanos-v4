@@ -1,9 +1,10 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Planet.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Planet.Kinematics {
+namespace Basanos.Runtime.Features.Kinematics {
     #region FeatureKinematics
     
     /// <summary>
@@ -74,12 +75,12 @@ namespace Basanos.Runtime.Planet.Kinematics {
         /// <param name="featureCentroid">The centroid of the feature for axis calculation.</param>
         /// <returns>The composed quaternion rotation.</returns>
         Quaternion CalculateComposedRotation(double deltaTime, Double3 featureCentroid) {
-            if (_feature == null || !_feature.HasForces) {
+            if (_feature == null || !_feature.HasPointForces) {
                 return Quaternion.identity;
             }
 
             Quaternion composedRotation = Quaternion.identity;
-            foreach (var force in _feature.Forces) {
+            foreach (var force in _feature.PointForces) {
                 double angularVelocity = force.GetAngularVelocity(featureCentroid);
                 if (System.Math.Abs(angularVelocity) < Double3.kEpsilon) continue;
                 
@@ -129,14 +130,14 @@ namespace Basanos.Runtime.Planet.Kinematics {
         /// <returns>List of rotated polygon vertices, or null if feature is not initialized.</returns>
         public List<Double3> GetRotatedPolygon(double time) {
             if (_feature == null || _feature.SphericalPolygon == null) return null;
-            if (!_feature.HasForces) return new List<Double3>(_feature.SphericalPolygon);
+            if (!_feature.HasPointForces) return new List<Double3>(_feature.SphericalPolygon);
 
             double deltaTime = time - _feature.StartTimestamp;
             Double3 featureCentroid = GetFeatureCentroid();
             
             // Apply all forces in sequence to the polygon
             List<Double3> result = new List<Double3>(_feature.SphericalPolygon);
-            foreach (var force in _feature.Forces) {
+            foreach (var force in _feature.PointForces) {
                 double angularVelocity = force.GetAngularVelocity(featureCentroid);
                 if (System.Math.Abs(angularVelocity) < Double3.kEpsilon) continue;
                 
@@ -174,7 +175,7 @@ namespace Basanos.Runtime.Planet.Kinematics {
             _feature.SphericalPolygon.AddRange(rotatedPolygon);
 
             if (resetKinematics) {
-                _feature.Forces.Clear();
+                _feature.PointForces.Clear();
             }
 
             // Reset the transform rotation since the polygon now includes the rotation

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
+namespace Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis {
     #region StressPostprocessor
     
     /// <summary>

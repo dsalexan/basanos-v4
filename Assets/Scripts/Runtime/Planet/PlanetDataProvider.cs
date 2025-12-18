@@ -259,6 +259,80 @@ namespace Basanos.Runtime.Planet {
         }
         
         #endregion
+        
+        #region Tectonic Query Methods
+        
+        /// <summary>
+        /// Gets the basement type for a cell.
+        /// </summary>
+        public BasementType GetBasementType(int cellIndex) {
+            return GetCellData(cellIndex).Basement;
+        }
+        
+        /// <summary>
+        /// Gets the continental kind for a cell (only meaningful if continental).
+        /// </summary>
+        public ContinentalKind GetContinentalKind(int cellIndex) {
+            return GetCellData(cellIndex).ContinentalKind;
+        }
+        
+        /// <summary>
+        /// Gets the tensile strength for a cell.
+        /// </summary>
+        public float GetTensileStrength(int cellIndex) {
+            return GetCellData(cellIndex).TensileStrength;
+        }
+        
+        /// <summary>
+        /// Gets the cohesion for a cell.
+        /// </summary>
+        public float GetCohesion(int cellIndex) {
+            return GetCellData(cellIndex).Cohesion;
+        }
+        
+        /// <summary>
+        /// Gets the friction coefficient for a cell.
+        /// </summary>
+        public float GetFrictionCoeff(int cellIndex) {
+            return GetCellData(cellIndex).FrictionCoeff;
+        }
+        
+        /// <summary>
+        /// Gets the compressive yield threshold for a cell.
+        /// </summary>
+        public float GetCompressYield(int cellIndex) {
+            return GetCellData(cellIndex).CompressYield;
+        }
+        
+        /// <summary>
+        /// Gets the mobility for a cell.
+        /// </summary>
+        public float GetMobility(int cellIndex) {
+            return GetCellData(cellIndex).Mobility;
+        }
+        
+        /// <summary>
+        /// Gets the density proxy for a cell.
+        /// </summary>
+        public float GetDensityProxy(int cellIndex) {
+            return GetCellData(cellIndex).DensityProxy;
+        }
+        
+        /// <summary>
+        /// Gets the sediment thickness for a cell.
+        /// </summary>
+        public float GetSedimentThickness(int cellIndex) {
+            return GetCellData(cellIndex).SedimentThickness;
+        }
+        
+        /// <summary>
+        /// Gets the oceanic age for a cell.
+        /// </summary>
+        public float GetOceanicAge(int cellIndex) {
+            return GetCellData(cellIndex).OceanicAge;
+        }
+        
+        #endregion
     }
     
     #endregion

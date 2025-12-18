@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Planet.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -72,12 +72,12 @@ namespace Basanos.Runtime.Planet {
         /// List of point forces applied to this feature.
         /// Forces are converted to rotations and composed using quaternion multiplication.
         /// </summary>
-        public List<PointTractionForce> Forces = new();
+        public List<PointTractionForce> PointForces = new();
 
         /// <summary>
         /// Gets whether this feature has any point forces defined.
         /// </summary>
-        public bool HasForces => Forces != null && Forces.Count > 0;
+        public bool HasPointForces => PointForces != null && PointForces.Count > 0;
         
         /// <summary>
         /// List of trench forces applied to this feature.
@@ -130,7 +130,7 @@ namespace Basanos.Runtime.Planet {
             StartTimestamp = 0.0;
             EndTimestamp = 0.0;
             VisualColor = Color.gray;
-            Forces = new List<PointTractionForce>();
+            PointForces = new List<PointTractionForce>();
             TrenchForces = new List<TrenchTractionForce>();
             RotationalForces = new List<RotationalAxisForce>();
             NestedCratonIDs = new List<string>();
@@ -146,7 +146,7 @@ namespace Basanos.Runtime.Planet {
             StartTimestamp = startTimestamp;
             EndTimestamp = endTimestamp;
             VisualColor = color;
-            Forces = new List<PointTractionForce>();
+            PointForces = new List<PointTractionForce>();
             TrenchForces = new List<TrenchTractionForce>();
             RotationalForces = new List<RotationalAxisForce>();
             NestedCratonIDs = new List<string>();
@@ -162,7 +162,7 @@ namespace Basanos.Runtime.Planet {
             StartTimestamp = startTimestamp;
             EndTimestamp = endTimestamp;
             VisualColor = color;
-            Forces = forces ?? new List<PointTractionForce>();
+            PointForces = forces ?? new List<PointTractionForce>();
             TrenchForces = new List<TrenchTractionForce>();
             RotationalForces = new List<RotationalAxisForce>();
             NestedCratonIDs = new List<string>();

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Planet.Kinematics.Forces;
+using System.Linq;
+using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
-namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
+namespace Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis {
     #region QuasiStaticAnalysis
     
     /// <summary>
@@ -133,7 +135,8 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
                 AssembleForceVector();
                 
                 // Step 5: Apply gauge fixing (pin DOFs)
-                var pinnedDOFs = _dofMapper.SetupGaugeFixing();
+                // Pass dual mesh so gauge fixing can pick geometrically distant cells
+                var pinnedDOFs = _dofMapper.SetupGaugeFixing(_dual);
                 foreach (int dof in pinnedDOFs) {
                     _K.PinDOF(dof);
                     _F[dof] = 0.0;
@@ -141,6 +144,12 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
                 
                 // Step 6: Solve the system
                 _K.Finalize();
+                
+                // Diagnostic: Check matrix state before solve
+                #if UNITY_EDITOR
+                DiagnoseMatrixState();
+                #endif
+                
                 double[] solution = CholeskySolver.Solve(_K, _F);
                 
                 if (solution == null) {
@@ -185,8 +194,8 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
             var boundaryCells = new HashSet<int>(_cellCollection.TraceBoundary());
             
             // Process point forces
-            if (_feature.HasForces) {
-                foreach (var force in _feature.Forces) {
+            if (_feature.HasPointForces) {
+                foreach (var force in _feature.PointForces) {
                     ApplyPointForce(force, boundaryCells);
                 }
             }
@@ -487,6 +496,82 @@ namespace Basanos.Runtime.Planet.Kinematics.StressAnalysis {
                 if (result.MaxStress < Double3.kEpsilon) result.MaxStress = 1;
             }
         }
+        
+        #endregion
+        
+        #region Diagnostics
+        
+#if UNITY_EDITOR
+        /// <summary>
+        /// Diagnoses the stiffness matrix state before solving.
+        /// Helps identify why Cholesky factorization might fail.
+        /// </summary>
+        private void DiagnoseMatrixState() {
+            int n = _dofMapper.TotalDOFs;
+            var diag = _K.GetDiagonal();
+            
+            // Check for zero/negative diagonals
+            var problemDOFs = new List<(int dof, double value, string info)>();
+            
+            for (int i = 0; i < n; i++) {
+                if (diag[i] <= 0.0) {
+                    string info = GetDOFInfo(i);
+                    problemDOFs.Add((i, diag[i], info));
+                }
+            }
+            
+            if (problemDOFs.Count > 0) {
+                Debug.LogWarning($"[StressAnalysis] Found {problemDOFs.Count} DOFs with zero/negative diagonal:");
+                foreach (var (dof, value, info) in problemDOFs) {
+                    Debug.LogWarning($"  DOF {dof}: diagonal = {value:E4} ({info})");
+                }
+            }
+            
+            // Summary stats
+            double minDiag = double.MaxValue, maxDiag = double.MinValue;
+            for (int i = 0; i < n; i++) {
+                if (diag[i] < minDiag) minDiag = diag[i];
+                if (diag[i] > maxDiag) maxDiag = diag[i];
+            }
+            
+            Debug.Log($"[StressAnalysis] Matrix: {n}x{n}, {_K.NonZeroCount} non-zeros, diag range [{minDiag:E4}, {maxDiag:E4}], {_stiffnessAssembler.Edges.Count} edges");
+            
+            // Log pinned cell locations for debugging gauge fixing
+            var pinnedCells = new List<int>();
+            foreach (var kvp in _dofMapper.DeformableCells) {
+                if (_dofMapper.IsPinned(kvp.Value.Q0) || _dofMapper.IsPinned(kvp.Value.Q1)) {
+                    pinnedCells.Add(kvp.Key);
+                }
+            }
+            if (pinnedCells.Count > 0) {
+                var positions = pinnedCells.Select(c => {
+                    var cell = _dual.GetCell(c);
+                    return $"Cell {c} @ ({cell.Centre.x:F2}, {cell.Centre.y:F2}, {cell.Centre.z:F2})";
+                });
+                Debug.Log($"[StressAnalysis] Pinned cells: {string.Join(", ", positions)}");
+            }
+        }
+        
+        /// <summary>
+        /// Gets human-readable info about what a DOF represents.
+        /// </summary>
+        private string GetDOFInfo(int dof) {
+            // Check deformable cells
+            foreach (var kvp in _dofMapper.DeformableCells) {
+                if (kvp.Value.Q0 == dof) return $"Cell {kvp.Key} tangent Q0";
+                if (kvp.Value.Q1 == dof) return $"Cell {kvp.Key} tangent Q1";
+            }
+            
+            // Check cratons
+            foreach (var kvp in _dofMapper.Cratons) {
+                if (kvp.Value.OmegaX == dof) return $"Craton '{kvp.Key}' ωx";
+                if (kvp.Value.OmegaY == dof) return $"Craton '{kvp.Key}' ωy";
+                if (kvp.Value.OmegaZ == dof) return $"Craton '{kvp.Key}' ωz";
+            }
+            
+            return "Unknown";
+        }
+#endif
         
         #endregion
     }

@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Planet.Kinematics;
-using Basanos.Runtime.Planet.Kinematics.StressAnalysis;
+using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;

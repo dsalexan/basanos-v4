@@ -42,7 +42,27 @@ namespace Basanos.Runtime.Planet {
             /// <summary>Color based on thickness value from planet data.</summary>
             Thickness,
             /// <summary>Color based on feature membership. Uses feature's visual color or light grey if not part of any feature.</summary>
-            Features
+            Features,
+            /// <summary>Color based on basement type (Oceanic/Continental).</summary>
+            Basement,
+            /// <summary>Color based on continental kind (Generic/Craton/Orogen).</summary>
+            ContinentalKind,
+            /// <summary>Color based on sediment thickness (0-1).</summary>
+            SedimentThickness,
+            /// <summary>Color based on oceanic age (0-1).</summary>
+            OceanicAge,
+            /// <summary>Color based on tensile strength value.</summary>
+            TensileStrength,
+            /// <summary>Color based on cohesion value.</summary>
+            Cohesion,
+            /// <summary>Color based on friction coefficient.</summary>
+            FrictionCoeff,
+            /// <summary>Color based on compressive yield threshold.</summary>
+            CompressYield,
+            /// <summary>Color based on mobility parameter.</summary>
+            Mobility,
+            /// <summary>Color based on density proxy value.</summary>
+            DensityProxy
         }
         #endregion
 

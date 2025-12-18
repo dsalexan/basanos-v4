@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Runtime.Planet;
-using Basanos.Runtime.Planet.Kinematics.StressAnalysis;
+using Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
@@ -46,6 +46,9 @@ namespace Basanos.Editor.Features {
         /// Draws the stress analysis UI section.
         /// </summary>
         void DrawStressAnalysisUI() {
+            // Guard against null feature (can happen during code reload)
+            if (_selectedFeature == null) return;
+            
             EditorGUILayout.LabelField("Stress Analysis", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
             
@@ -61,8 +64,8 @@ namespace Basanos.Editor.Features {
             DrawAnalysisControls();
             EditorGUILayout.Space(10);
             
-            // Results display
-            if (_hasStressResult) {
+            // Results display - also check _stressResult is valid (can be null after code reload)
+            if (_hasStressResult && _stressResult != null) {
                 DrawStressResults();
                 EditorGUILayout.Space(10);
                 DrawVisualizationControls();
@@ -140,11 +143,14 @@ namespace Basanos.Editor.Features {
         /// Draws analysis controls (Analyze button, etc.).
         /// </summary>
         void DrawAnalysisControls() {
+            // Guard against null feature (can happen during code reload)
+            if (_selectedFeature == null) return;
+            
             EditorGUILayout.LabelField("Analysis", EditorStyles.boldLabel);
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             
             // Check prerequisites
-            bool hasForces = _selectedFeature.HasForces || _selectedFeature.HasTrenchForces || _selectedFeature.HasRotationalForces;
+            bool hasForces = _selectedFeature.HasPointForces || _selectedFeature.HasTrenchForces || _selectedFeature.HasRotationalForces;
             
             if (!hasForces) {
                 EditorGUILayout.HelpBox("Add at least one force (Point, Trench, or Rotational) to run stress analysis.", MessageType.Warning);
@@ -158,7 +164,8 @@ namespace Basanos.Editor.Features {
             
             EditorGUI.EndDisabledGroup();
             
-            if (_hasStressResult) {
+            // Check both _hasStressResult and _stressResult (can be null after code reload)
+            if (_hasStressResult && _stressResult != null) {
                 EditorGUILayout.Space(5);
                 
                 if (_stressResult.Success) {
@@ -176,7 +183,7 @@ namespace Basanos.Editor.Features {
         /// Draws stress result statistics.
         /// </summary>
         void DrawStressResults() {
-            if (!_stressResult.Success) return;
+            if (_stressResult == null || !_stressResult.Success) return;
             
             EditorGUILayout.LabelField("Results", EditorStyles.boldLabel);
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
@@ -208,7 +215,7 @@ namespace Basanos.Editor.Features {
         /// Draws visualization controls for stress results.
         /// </summary>
         void DrawVisualizationControls() {
-            if (!_stressResult.Success) return;
+            if (_stressResult == null || !_stressResult.Success) return;
             
             EditorGUILayout.LabelField("Visualization", EditorStyles.boldLabel);
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
@@ -354,7 +361,7 @@ namespace Basanos.Editor.Features {
         /// Shows the stress visualization on the planet.
         /// </summary>
         void ShowStressVisualization() {
-            if (!_hasStressResult || !_stressResult.Success) return;
+            if (!_hasStressResult || _stressResult == null || !_stressResult.Success) return;
             
             FindPlanetRenderer();
             if (_planetRenderer == null) return;
@@ -367,7 +374,7 @@ namespace Basanos.Editor.Features {
         /// Updates the stress visualization with current settings.
         /// </summary>
         void UpdateStressVisualization() {
-            if (!_hasStressResult || !_stressResult.Success) return;
+            if (!_hasStressResult || _stressResult == null || !_stressResult.Success) return;
             if (_planetRenderer == null) return;
             
             // Recompute stress scalars if needed
@@ -414,7 +421,7 @@ namespace Basanos.Editor.Features {
         /// Shows displacement visualization.
         /// </summary>
         void ShowDisplacementVisualization() {
-            if (!_hasStressResult || !_stressResult.Success) return;
+            if (!_hasStressResult || _stressResult == null || !_stressResult.Success) return;
             
             FindPlanetRenderer();
             if (_planetRenderer == null) return;

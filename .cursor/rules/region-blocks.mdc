@@ -1,4 +1,4 @@
 ---
 alwaysApply: true
 ---
-Always use region blocks to organize your code.
+Always use region blocks to organize your code. But putting region blocks to wrap a SINGLE CLASS inside a namespace is unnecessary.

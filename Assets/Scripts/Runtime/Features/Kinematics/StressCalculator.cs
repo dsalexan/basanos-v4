@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Planet.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Forces;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 
-namespace Basanos.Runtime.Planet.Kinematics {
+namespace Basanos.Runtime.Features.Kinematics {
     #region StressCalculator
     
     /// <summary>

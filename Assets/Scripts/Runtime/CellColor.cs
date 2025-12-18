@@ -14,7 +14,7 @@ namespace Basanos.Runtime.Planet {
         }
         #endregion
 
-        #region Constants
+            #region Constants
         /// <summary>Minimum stiffness value for color mapping (oceanic).</summary>
         const double StiffnessMin = PlanetCellData.DefaultOceanicStiffness;
         
@@ -26,9 +26,60 @@ namespace Basanos.Runtime.Planet {
         
         /// <summary>Maximum thickness value for color mapping.</summary>
         const double ThicknessMax = 2.0;
+        
+        /// <summary>Minimum tensile strength for color mapping.</summary>
+        const float TensileStrengthMin = 0.3f;
+        
+        /// <summary>Maximum tensile strength for color mapping.</summary>
+        const float TensileStrengthMax = PlanetCellData.DefaultCratonTensileStrength;
+        
+        /// <summary>Minimum cohesion for color mapping.</summary>
+        const float CohesionMin = 0.2f;
+        
+        /// <summary>Maximum cohesion for color mapping.</summary>
+        const float CohesionMax = PlanetCellData.DefaultCratonCohesion;
+        
+        /// <summary>Minimum friction coefficient for color mapping.</summary>
+        const float FrictionMin = 0.3f;
+        
+        /// <summary>Maximum friction coefficient for color mapping.</summary>
+        const float FrictionMax = 0.9f;
+        
+        /// <summary>Minimum compressive yield for color mapping.</summary>
+        const float CompressYieldMin = 1.0f;
+        
+        /// <summary>Maximum compressive yield for color mapping.</summary>
+        const float CompressYieldMax = 4.0f;
+        
+        /// <summary>Minimum mobility for color mapping.</summary>
+        const float MobilityMin = PlanetCellData.DefaultCratonMobility;
+        
+        /// <summary>Maximum mobility for color mapping.</summary>
+        const float MobilityMax = PlanetCellData.DefaultOrogenMobility;
+        
+        /// <summary>Minimum density proxy for color mapping.</summary>
+        const float DensityMin = 0.5f;
+        
+        /// <summary>Maximum density proxy for color mapping.</summary>
+        const float DensityMax = 1.2f;
 
         /// <summary>Light grey color for cells not part of any feature.</summary>
         static readonly Color NoFeatureColor = new Color(0.85f, 0.85f, 0.85f);
+        
+        /// <summary>Color for oceanic basement.</summary>
+        static readonly Color OceanicColor = new Color(0.2f, 0.4f, 0.8f);
+        
+        /// <summary>Color for continental basement.</summary>
+        static readonly Color ContinentalColor = new Color(0.6f, 0.4f, 0.2f);
+        
+        /// <summary>Color for generic continental kind.</summary>
+        static readonly Color GenericContinentalColor = new Color(0.6f, 0.5f, 0.3f);
+        
+        /// <summary>Color for craton continental kind.</summary>
+        static readonly Color CratonColor = new Color(0.8f, 0.2f, 0.2f);
+        
+        /// <summary>Color for orogen continental kind.</summary>
+        static readonly Color OrogenColor = new Color(0.9f, 0.6f, 0.2f);
         #endregion
 
         #region Feature Color Cache
@@ -159,6 +210,104 @@ namespace Basanos.Runtime.Planet {
             // Yellow (thin) -> Purple (thick)
             return Color.Lerp(new Color(0.95f, 0.85f, 0.2f), new Color(0.6f, 0.2f, 0.8f), t);
         }
+        
+        /// <summary>
+        /// Generate color based on basement type.
+        /// </summary>
+        public static Color GenerateFromBasement(BasementType basement) {
+            return basement == BasementType.Oceanic ? OceanicColor : ContinentalColor;
+        }
+        
+        /// <summary>
+        /// Generate color based on continental kind.
+        /// </summary>
+        public static Color GenerateFromContinentalKind(BasementType basement, ContinentalKind kind) {
+            if (basement == BasementType.Oceanic) return OceanicColor;
+            
+            return kind switch {
+                ContinentalKind.Craton => CratonColor,
+                ContinentalKind.Orogen => OrogenColor,
+                _ => GenericContinentalColor
+            };
+        }
+        
+        /// <summary>
+        /// Generate color based on sediment thickness (0-1).
+        /// Light tan (none) -> Dark brown (thick sediment).
+        /// </summary>
+        public static Color GenerateFromSedimentThickness(float sedimentThickness) {
+            float t = Mathf.Clamp01(sedimentThickness);
+            return Color.Lerp(new Color(0.9f, 0.85f, 0.7f), new Color(0.4f, 0.3f, 0.15f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on oceanic age (0-1).
+        /// Red (young/hot) -> Blue (old/cold).
+        /// </summary>
+        public static Color GenerateFromOceanicAge(float oceanicAge) {
+            float t = Mathf.Clamp01(oceanicAge);
+            return Color.Lerp(new Color(0.9f, 0.2f, 0.1f), new Color(0.1f, 0.3f, 0.8f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on tensile strength.
+        /// Green (weak) -> Red (strong).
+        /// </summary>
+        public static Color GenerateFromTensileStrength(float tensileStrength) {
+            float t = (tensileStrength - TensileStrengthMin) / (TensileStrengthMax - TensileStrengthMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.3f, 0.8f, 0.3f), new Color(0.9f, 0.2f, 0.2f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on cohesion.
+        /// Cyan (weak) -> Magenta (strong).
+        /// </summary>
+        public static Color GenerateFromCohesion(float cohesion) {
+            float t = (cohesion - CohesionMin) / (CohesionMax - CohesionMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.2f, 0.8f, 0.8f), new Color(0.8f, 0.2f, 0.8f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on friction coefficient.
+        /// Yellow (low friction) -> Brown (high friction).
+        /// </summary>
+        public static Color GenerateFromFriction(float frictionCoeff) {
+            float t = (frictionCoeff - FrictionMin) / (FrictionMax - FrictionMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.95f, 0.9f, 0.3f), new Color(0.5f, 0.3f, 0.1f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on compressive yield threshold.
+        /// Light blue (weak) -> Dark blue (strong).
+        /// </summary>
+        public static Color GenerateFromCompressYield(float compressYield) {
+            float t = (compressYield - CompressYieldMin) / (CompressYieldMax - CompressYieldMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.6f, 0.8f, 1.0f), new Color(0.1f, 0.2f, 0.6f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on mobility.
+        /// Blue (sluggish/craton) -> Orange (responsive/orogen).
+        /// </summary>
+        public static Color GenerateFromMobility(float mobility) {
+            float t = (mobility - MobilityMin) / (MobilityMax - MobilityMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.2f, 0.3f, 0.7f), new Color(1.0f, 0.6f, 0.1f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on density proxy.
+        /// Light (continental/buoyant) -> Dark (oceanic/dense).
+        /// </summary>
+        public static Color GenerateFromDensity(float densityProxy) {
+            float t = (densityProxy - DensityMin) / (DensityMax - DensityMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.9f, 0.8f, 0.6f), new Color(0.2f, 0.25f, 0.35f), t);
+        }
 
         /// <summary>
         /// Compute cell color based on the specified mode.
@@ -176,6 +325,36 @@ namespace Basanos.Runtime.Planet {
 
                 case PlanetMeshSettings.CellColorMode.Features:
                     return ComputeFeatures(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.Basement:
+                    return ComputeBasement(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.ContinentalKind:
+                    return ComputeContinentalKind(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.SedimentThickness:
+                    return ComputeSedimentThickness(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.OceanicAge:
+                    return ComputeOceanicAge(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.TensileStrength:
+                    return ComputeTensileStrength(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.Cohesion:
+                    return ComputeCohesion(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.FrictionCoeff:
+                    return ComputeFrictionCoeff(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.CompressYield:
+                    return ComputeCompressYield(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.Mobility:
+                    return ComputeMobility(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.DensityProxy:
+                    return ComputeDensityProxy(cellIndex, options.Resolution);
 
                 default:
                     return GenerateFromIndex(cellIndex);
@@ -225,6 +404,96 @@ namespace Basanos.Runtime.Planet {
             }
             // Cell is not part of any feature, use light grey
             return NoFeatureColor;
+        }
+        
+        static Color ComputeBasement(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromBasement(data.Basement);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeContinentalKind(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromContinentalKind(data.Basement, data.ContinentalKind);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeSedimentThickness(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromSedimentThickness(data.SedimentThickness);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeOceanicAge(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromOceanicAge(data.OceanicAge);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeTensileStrength(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromTensileStrength(data.TensileStrength);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeCohesion(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromCohesion(data.Cohesion);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeFrictionCoeff(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromFriction(data.FrictionCoeff);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeCompressYield(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromCompressYield(data.CompressYield);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeMobility(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromMobility(data.Mobility);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeDensityProxy(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromDensity(data.DensityProxy);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
         }
         #endregion
     }
