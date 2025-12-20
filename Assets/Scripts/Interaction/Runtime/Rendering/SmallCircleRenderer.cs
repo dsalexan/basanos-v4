@@ -117,7 +117,7 @@ namespace Basanos.Interaction.Runtime.Rendering {
                 lineRenderer.positionCount = circlePoints.Count;
 
                 for (int i = 0; i < circlePoints.Count; i++) {
-                    lineRenderer.SetPosition(i, circlePoints[i].ToVector3() * sphereRadius);
+                    lineRenderer.SetPosition(i, circlePoints[i].ToVector3() * sphereRadius + new Vector3(1f, 1f, 1f));
                 }
 
                 // Disable unused LineRenderers

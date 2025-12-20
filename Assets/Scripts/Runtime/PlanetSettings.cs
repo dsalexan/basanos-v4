@@ -17,11 +17,25 @@ namespace Basanos.Runtime.Planet {
         public static event Action<PlanetMeshSettings.GridMode> OnProjectionChanged;
         
         /// <summary>
+        /// Fired when the cell color mode changes.
+        /// Subscribers using planet settings should refresh their visualizations.
+        /// </summary>
+        public static event Action<PlanetMeshSettings.CellColorMode> OnColorModeChanged;
+        
+        /// <summary>
         /// Invokes the projection changed event.
         /// Called by PlanetSettingsWindow when the grid mode is modified.
         /// </summary>
         public static void NotifyProjectionChanged(PlanetMeshSettings.GridMode newMode) {
             OnProjectionChanged?.Invoke(newMode);
+        }
+        
+        /// <summary>
+        /// Invokes the color mode changed event.
+        /// Called by PlanetSettingsWindow when the color mode is modified.
+        /// </summary>
+        public static void NotifyColorModeChanged(PlanetMeshSettings.CellColorMode newMode) {
+            OnColorModeChanged?.Invoke(newMode);
         }
         
         #endregion

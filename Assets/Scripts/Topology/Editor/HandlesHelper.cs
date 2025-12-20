@@ -116,7 +116,7 @@ namespace Basanos.Topology.Editor {
             
             Vector3 position = (primal.GetCartesian(vertex) * radius).ToVector3();
             
-            Handles.color = options?.Style?.Color ?? Color.black;
+            Handles.color = options?.Style?.Color ?? Handles.color;
             if (showVertex) Handles.DrawSolidDisc(position, (position - Vector3.zero).normalized, radius * 0.01f * size);
 
             if (showText) {

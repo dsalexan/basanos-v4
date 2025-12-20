@@ -20,7 +20,7 @@ namespace Basanos.Interaction.Runtime.Rendering {
 
         [Header("Appearance")]
         [Tooltip("Color of the shape outline.")]
-        [SerializeField] protected Color color = new Color(0f, 0f, 0f, 0.85f);
+        [SerializeField] protected Color color = new Color(1f, 1f, 1f, 0.85f);
 
         [Tooltip("Width of the line.")]
         [SerializeField] protected float lineWidth = 2f;

@@ -210,6 +210,14 @@ namespace Basanos.Editor.Features {
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Apply Changes")) {
                     Undo.RecordObject(featuresManager, "Apply Feature Changes");
+                    
+                    // Also record undo for the FeatureObject to capture visualization settings
+                    var featureObject = GetFeatureObject(_selectedFeature.ID);
+                    if (featureObject != null) {
+                        Undo.RecordObject(featureObject, "Apply Feature Changes");
+                        EditorUtility.SetDirty(featureObject);
+                    }
+                    
                     featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
                     EditorUtility.SetDirty(featuresManager);
                     SceneView.RepaintAll();
@@ -252,6 +260,67 @@ namespace Basanos.Editor.Features {
             
             bool isActive = feature.IsActiveAtTime(_timelineValue);
             EditorGUILayout.LabelField("Status:", isActive ? "Active" : "Inactive");
+            
+            // Draw FeatureObject-specific settings if available
+            DrawFeatureObjectSettings(feature);
+        }
+        
+        /// <summary>
+        /// Draws the FeatureObject visualization settings for a feature.
+        /// </summary>
+        void DrawFeatureObjectSettings(Feature feature) {
+            var featureObject = GetFeatureObject(feature.ID);
+            if (featureObject == null) {
+                EditorGUILayout.HelpBox("FeatureObject not active. Feature may not be visible at current time.", MessageType.Info);
+                return;
+            }
+            
+            EditorGUILayout.Space(5);
+            EditorGUILayout.LabelField("Visualization Settings", EditorStyles.boldLabel);
+            
+            var serializedObject = new SerializedObject(featureObject);
+            serializedObject.Update();
+            
+            var usePlanetSettingsProp = serializedObject.FindProperty("_usePlanetSettings");
+            var colorModeProp = serializedObject.FindProperty("_colorMode");
+            var edgeColorModeProp = serializedObject.FindProperty("_edgeColorMode");
+            var edgeInsetDistanceProp = serializedObject.FindProperty("_edgeInsetDistance");
+            
+            EditorGUI.BeginChangeCheck();
+            
+            EditorGUILayout.PropertyField(usePlanetSettingsProp, new GUIContent("Use Planet Settings", "When enabled, uses the color mode from PlanetSettings instead of the local setting."));
+            
+            // Only show color mode dropdown if not using planet settings
+            using (new EditorGUI.DisabledGroupScope(usePlanetSettingsProp.boolValue)) {
+                EditorGUILayout.PropertyField(colorModeProp, new GUIContent("Cell Color Mode", "Method for determining cell colors when not using planet settings."));
+            }
+            
+            EditorGUILayout.PropertyField(edgeColorModeProp, new GUIContent("Edge Color Mode", "Method for determining edge colors between cells."));
+            EditorGUILayout.PropertyField(edgeInsetDistanceProp, new GUIContent("Edge Inset", "Inset distance for cell edge borders (in radians on unit sphere)."));
+            
+            if (EditorGUI.EndChangeCheck()) {
+                serializedObject.ApplyModifiedProperties();
+                
+                // Regenerate mesh with new settings
+                if (_planetSettings != null) {
+                    featureObject.UpdateVisualization(_planetSettings.GetResolution(), _planetSettings.GetRadius());
+                    SceneView.RepaintAll();
+                }
+            }
+        }
+        
+        /// <summary>
+        /// Finds the FeatureObject for a given feature ID.
+        /// </summary>
+        FeatureObject GetFeatureObject(string featureID) {
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return null;
+            
+            var featureObjects = featuresManager.GetComponentsInChildren<FeatureObject>();
+            foreach (var fo in featureObjects) {
+                if (fo.FeatureID == featureID) return fo;
+            }
+            return null;
         }
 
         /// <summary>

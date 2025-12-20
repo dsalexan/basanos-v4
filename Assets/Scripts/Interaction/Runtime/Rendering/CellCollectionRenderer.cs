@@ -80,10 +80,11 @@ namespace Basanos.Interaction.Runtime.Rendering {
         /// <param name="collection">The cell collection to render.</param>
         public void Draw(CellCollection collection) {
             if (settings == null) return;
-            if (collection == null) {
+            if (collection == null || true) {
                 Hide();
                 return;
             }
+            
 
             gameObject.SetActive(true);
 

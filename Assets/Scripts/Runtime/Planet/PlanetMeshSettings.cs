@@ -64,6 +64,22 @@ namespace Basanos.Runtime.Planet {
             /// <summary>Color based on density proxy value.</summary>
             DensityProxy
         }
+        
+        /// <summary>
+        /// Mode for determining edge colors between cells.
+        /// </summary>
+        public enum EdgeColorMode {
+            /// <summary>Use _EdgeColor from material (flat color for all edges).</summary>
+            FlatColor,
+            /// <summary>Edge color matches the cell's face color.</summary>
+            SameAsCell,
+            /// <summary>Edge is a darker shade of the cell color.</summary>
+            DarkerShade,
+            /// <summary>Rainbow color based on neighbour index (R, G, B, C, M, Y).</summary>
+            NeighbourIndex,
+            /// <summary>Custom per-edge colors from dictionary lookup.</summary>
+            Custom
+        }
         #endregion
 
         #region Fields

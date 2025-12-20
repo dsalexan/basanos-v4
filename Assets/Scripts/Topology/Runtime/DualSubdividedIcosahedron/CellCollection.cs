@@ -819,6 +819,162 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             // return SortByPolarAngleWithData(contour, p => p.Position);
         }
 
+        public List<(Double3 Centroid, Double3 Offset)> _TraceContour(bool outer, double offset) {
+            List<(Double3 Centroid, Double3 Offset)> contour = new();
+                    
+            // 1. Extract contour centroids from cell boundary (as reference cell, since we can reference cell > triangle > centroid)
+            var boundarySet = new HashSet<int>(Boundary);
+            var centroids = new List<(int I, int n, int inSetA)>(); // I === cell index; n === neighbour index 
+            var cellToCentroids = new Dictionary<int, List<int>>(); // maps some weirdly specific neighbouring cells (A and maybe B) to centroid
+            
+            for (int i = 0; i < Boundary.Count; i++) {
+                int I = Boundary[i]; // cell centre vertex
+                var neighbourhood = Dual.Neighbourhood[I];
+
+                for (int j = 0; j < neighbourhood.Length; j++) {
+                    int a = j;
+                    int b = (j + 1) % neighbourhood.Length;
+
+                    // ABI === triangle. It's centroid is party of the boundary for cell I
+                    int A = neighbourhood[a];
+                    int B = neighbourhood[b];
+                    
+                    // counter reference === cell reference "B" to calculate centroid
+                    bool isContourReference = outer ? !Set.Contains(B) : (!boundarySet.Contains(B) && Set.Contains(B));
+                    if (!isContourReference) continue;
+                    
+                    bool isAInSet = boundarySet.Contains(A);
+
+                    int centroidIndex = centroids.Count;
+                    centroids.Add((I, b, isAInSet ? A : -1));
+
+                    // Map cells to centroids
+                    if (!cellToCentroids.ContainsKey(A)) cellToCentroids[A] = new List<int>();
+                    cellToCentroids[A].Add(centroidIndex);
+
+                    if (isAInSet) {
+                        if (!cellToCentroids.ContainsKey(B)) cellToCentroids[B] = new List<int>();
+                        cellToCentroids[B].Add(centroidIndex);
+                    }
+
+                }
+            }
+            
+            boundarySet.Clear(); // kill boundary set for performance
+            
+            // (Visit each centroid)
+            var visitedIndexes = new HashSet<int>();
+            int currentCentroidIndex = 0; // vertexIndex % 2 == 0 ? 0 : 1;
+            while (visitedIndexes.Count < centroids.Count) {
+                var centroid = centroids[currentCentroidIndex];
+                        
+                var neighbourhood = Dual.Neighbourhood[centroid.I];
+                var n_1 = (centroid.n - 1 + neighbourhood.Length) % neighbourhood.Length;
+                            
+                var triangle = new[] { neighbourhood[n_1], neighbourhood[centroid.n], centroid.I };
+                            
+                var A = Dual.Cells[triangle[0]].Centre; // who knows
+                var B = Dual.Cells[triangle[1]].Centre; // always contour
+                var I = Dual.Cells[triangle[2]].Centre; // always set
+
+                bool isAInSet = centroid.inSetA != -1;
+
+                // 2. On first visit, just add centroid to contour
+                if (visitedIndexes.Add(currentCentroidIndex)) {
+                    var c = ((A + B + I) / 3d).normalized; // centroid effective position
+                    
+                    // Classify centroids by their reference cells
+                    var kp = new List<int>();
+                    var kn = new List<int>();
+                    for (int j = 0; j < 3; j++) {
+                        int k = -1;
+                        if (outer) {
+                            // B === always outside of the set
+                            if (j == 1) k = 1;
+                            // I === cell centre, always inside set
+                            else if (j == 2) k = 0;
+                            // A === could be outside of the set
+                            else if (j == 0) k = !isAInSet ? 1 : 0;
+                        } else throw new Exception("Not implemented");
+
+                        if (k == 1) kp.Add(triangle[j]);
+                        else if (k == 0) kn.Add(triangle[j]);
+                    }
+                    
+                    // Based on classification, choose final points for contour
+                    var kl = (offset < 0 ? kn : kp);
+                    if (kl.Count == 1) {
+                        contour.Add((Centroid: c, Offset: Dual.Cells[kl[0]].Centre));
+                    } else {
+                        var ca0 = Dual.Cells[kl[0]].Centre;
+                        var ca1 = Dual.Cells[kl[1]].Centre;
+                        contour.Add((Centroid: c, Offset: CellCollection.CalculateMidpoint(c, ca0, ca1)));
+                    }
+                    
+                    // Handles.color = HandlesHelper.COLORS[(contourPoints.Count) % HandlesHelper.COLORS.Length];
+                    // Handles.DrawSolidDisc(sk.ToVector3() * radius, sk.normalized.ToVector3(), radius * 0.01f * 0.125f);
+                }
+                
+                // 3. Choose next edge
+                int nextReferenceCell = triangle[1]; // B
+                int nextEdge = -1;
+                if (cellToCentroids.TryGetValue(nextReferenceCell, out var nextCentroids)) {
+                    List<int> sameCell = new List<int>();
+                    List<int> differentCell = new List<int>();
+
+                    var _nextCentroids = nextCentroids.Select(centroidIndex => {
+                        var (I, n, inSetA) = centroids[centroidIndex];
+                        var neighbourhood = Dual.Neighbourhood[I];
+                        return (neighbourhood[(n - 1 + neighbourhood.Length) % neighbourhood.Length], neighbourhood[n]);
+                    }).ToList();
+                    
+                    foreach (int centroidIndex in nextCentroids) {
+                        if (visitedIndexes.Contains(centroidIndex)) continue;
+                        
+                        var definition = centroids[centroidIndex];
+                        if (definition.I == triangle[2] || definition.inSetA == triangle[2]) sameCell.Add(centroidIndex);
+                        else differentCell.Add(centroidIndex);
+                    }
+
+                    var unvisited = new List<int>(sameCell);
+                    unvisited.AddRange(differentCell);
+            
+                    if (unvisited.Count > 0) nextEdge = unvisited[0];
+                }
+        
+                if (nextEdge == -1) {
+                    if (visitedIndexes.Count < centroids.Count) {
+                        for (int i = 0; i < centroids.Count; i++) {
+                            if (visitedIndexes.Contains(i)) continue;
+                            nextEdge = i;
+                            break;
+                        }
+                    }
+            
+                    if (nextEdge == -1) break; // All edges visited or no more edges to process
+                }
+                
+                currentCentroidIndex = nextEdge;
+            }
+
+            return contour;
+        }
+        
+        public static Double3 CalculateMidpoint(Double3 c, Double3 s0, Double3 s1) {
+            // 1. Get the spherical arc distances from c to s0 and s1
+            double arcDist0 = Math.Acos(Math.Clamp(Double3.Dot(c, s0), -1.0, 1.0));
+            double arcDist1 = Math.Acos(Math.Clamp(Double3.Dot(c, s1), -1.0, 1.0));
+            double avgArcDist = (arcDist0 + arcDist1) / 2.0;
+                        
+            // 2. Find the direction from c toward the midpoint between s0 and s1
+            var midpointDirection = Double3.Slerp(s0, s1, 0.5);
+                        
+            // 3. Use Slerp from c toward midpoint direction with the average arc distance
+            double arcDistance = Math.Acos(Math.Clamp(Double3.Dot(c, midpointDirection), -1.0, 1.0));
+            double t = avgArcDist / arcDistance;
+            return Double3.SlerpUnclamped(c, midpointDirection, t);
+        }
+        
         #endregion
     }
 }

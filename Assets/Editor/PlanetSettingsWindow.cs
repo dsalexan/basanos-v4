@@ -177,8 +177,10 @@ namespace Basanos.Editor {
 
             // Cell Color Mode
             EditorGUI.BeginChangeCheck();
+            var previousColorMode = (PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex;
             EditorGUILayout.PropertyField(colorModeProp, new GUIContent("Cell Color Mode"));
-            if (EditorGUI.EndChangeCheck()) settingsChanged = true;
+            bool colorModeChanged = EditorGUI.EndChangeCheck();
+            if (colorModeChanged) settingsChanged = true;
 
             EditorGUILayout.Space(5);
 
@@ -204,6 +206,16 @@ namespace Basanos.Editor {
                 if (gridModeChanged) {
                     var newGridMode = (PlanetMeshSettings.GridMode)gridModeProp.enumValueIndex;
                     PlanetSettings.NotifyProjectionChanged(newGridMode);
+                }
+                
+                // Notify listeners of color mode change
+                if (colorModeChanged) {
+                    var newColorMode = (PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex;
+                    Debug.Log($"PlanetSettingsWindow: Color mode changed to {newColorMode}, updating FeatureObjects...");
+                    PlanetSettings.NotifyColorModeChanged(newColorMode);
+                    
+                    // In edit mode, directly update all FeatureObjects that use planet settings
+                    UpdateFeatureObjectsColorMode();
                 }
             }
 
@@ -492,6 +504,33 @@ namespace Basanos.Editor {
             _meshSettings.ColorMode = _planetSettings.ColorMode;
 
             EditorUtility.SetDirty(_meshSettings);
+        }
+        
+        /// <summary>
+        /// Updates all FeatureObjects that use planet settings when color mode changes.
+        /// This is needed because MonoBehaviour events don't fire in edit mode.
+        /// </summary>
+        void UpdateFeatureObjectsColorMode() {
+            if (_planetSettings == null) return;
+            
+            var featureObjects = Object.FindObjectsByType<FeatureObject>(FindObjectsSortMode.None);
+            int updatedCount = 0;
+            
+            foreach (var featureObject in featureObjects) {
+                // Check if this feature uses planet settings via serialized property
+                var serializedFeature = new SerializedObject(featureObject);
+                var usePlanetSettingsProp = serializedFeature.FindProperty("_usePlanetSettings");
+                
+                if (usePlanetSettingsProp != null && usePlanetSettingsProp.boolValue) {
+                    featureObject.UpdateVisualization(_planetSettings.Resolution, _planetSettings.Radius);
+                    updatedCount++;
+                }
+            }
+            
+            if (updatedCount > 0) {
+                Debug.Log($"PlanetSettingsWindow: Updated {updatedCount} FeatureObject(s) with new color mode.");
+                SceneView.RepaintAll();
+            }
         }
 
         /// <summary>

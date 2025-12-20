@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
@@ -6,11 +7,12 @@ using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Spherical;
+using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering.VirtualTexturing;
 
 namespace Basanos.Topology.Editor.Debug {
-    #region Topology Debug Controller
     /// <summary>
     /// Draws topology debug visuals in the Scene view for both edit and play mode.
     /// </summary>
@@ -115,6 +117,7 @@ namespace Basanos.Topology.Editor.Debug {
                 else
                     HandlesHelper.DrawHexagon(radius, vertex, new HandlesHelper.HexagonOptions { ShowVertices = true });
             }
+            
             if (settings._drawCellVertices) {
                 var anchorPosition = primal.GetCartesian(vertex);
 
@@ -139,7 +142,7 @@ namespace Basanos.Topology.Editor.Debug {
             if (settings.DrawNeighbourhood)
                 HandlesHelper.DrawVertexNeighbourhood(radius, vertex);
 
-            if (settings.DrawRegionBoundary || settings.DrawGrowthNeighbours) {
+            if (settings.DrawRegionBoundary || settings.DrawGrowthNeighbours || settings._drawRegionCellsContour) {
                 int? seed = settings.Seed == -1 ? null : settings.Seed;
                 var spec = CellRegionSpec.Growth(vertex, settings.GrowthRadius, settings.GrowthRandomness, seed);
                 HashSet<int> region = spec.BuildRegion(dual);
@@ -156,18 +159,60 @@ namespace Basanos.Topology.Editor.Debug {
                     }
                 }
 
+                // Desired visual distance on the sphere surface (in Unity units)
+                double desiredVisualDistance = radius * 0.01; // 1% of sphere radius
+                double desiredArcLength = desiredVisualDistance / radius; // Convert to arc length in radians on the unit sphere
+                
                 if (settings.DrawRegionBoundary) {
                     var collection = new CellCollection(dual, region);
                     collection.Boundary = collection.TraceBoundary(true);
-                    var contour = collection.TraceContour(true);
-                    
-                    if (contour.Count > 1) {
+                    var contour = collection._TraceContour(true, -1);
+
+                    // 3. Draw edges
+                    for (int i = 0; i < contour.Count; i++) {
+                        var a = contour[i];
+                        var b = contour[(i + 1) % contour.Count];
+                        
                         Handles.color = Color.black;
-                        for (int i = 0; i < contour.Count; i++) {
-                            var a = contour[i].Position.ToVector3() * radius;
-                            var b = contour[(i + 1) % contour.Count].Position.ToVector3() * radius;
-                            Handles.DrawLine(a, b);
+                        Handles.DrawLine(a.Centroid.ToVector3() * radius, b.Centroid.ToVector3() * radius);
+
+                        double arcDistanceA = Math.Acos(Math.Clamp(Double3.Dot(a.Centroid, a.Offset), -1.0, 1.0));
+                        double ta = desiredArcLength / arcDistanceA;
+                        var sa = Double3.SlerpUnclamped(a.Centroid, a.Offset, Math.Clamp(ta, 0, 1));
+                        
+                        double arcDistanceB = Math.Acos(Math.Clamp(Double3.Dot(b.Centroid, b.Offset), -1.0, 1.0));
+                        double tb = desiredArcLength / arcDistanceB;
+                        var sb = Double3.SlerpUnclamped(b.Centroid, b.Offset, Math.Clamp(tb, 0, 1));
+                        
+                        Handles.color = Color.white;
+                        Handles.DrawLine(sa.ToVector3() * radius, sb.ToVector3() * radius);
+                    }
+                }
+
+                if (settings._drawRegionCellsContour) {
+                    foreach (var cellIndex in region) {
+                        var centre = dual.Cells[cellIndex].Centre;
+                        
+                        Handles.color = Color.black;
+                        
+                        var boundary = dual.Cells[cellIndex].Boundary;
+                        for (int i = 0; i < boundary.Count; i++) {
+                            var ca = boundary[i];
+                            var cb = boundary[(i + 1) % boundary.Count];
+                            
+                            double arcDistanceA = Math.Acos(Math.Clamp(Double3.Dot(ca, centre), -1.0, 1.0));
+                            double ta = Math.Clamp(desiredArcLength / arcDistanceA, 0, 1);
+                            var sa = Double3.SlerpUnclamped(ca, centre, ta);
+                        
+                            double arcDistanceB = Math.Acos(Math.Clamp(Double3.Dot(cb, centre), -1.0, 1.0));
+                            double tb = Math.Clamp(desiredArcLength / arcDistanceB, 0, 1);
+                            var sb = Double3.SlerpUnclamped(cb, centre, tb);;
+
+                            // Handles.DrawSolidDisc(sa.ToVector3() * radius, sa.ToVector3(), radius * 0.00125f);
+                            Handles.DrawLine(sa.ToVector3() * radius, sb.ToVector3() * radius);
                         }
+
+                        // Handles.DrawSolidDisc(centre.ToVector3() * radius, centre.ToVector3(), radius * 0.0025f);
                     }
                 }
 
@@ -228,5 +273,4 @@ namespace Basanos.Topology.Editor.Debug {
         }
         #endregion
     }
-    #endregion
 }

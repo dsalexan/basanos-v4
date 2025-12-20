@@ -38,6 +38,7 @@ namespace Basanos.Topology.Editor.Debug {
         [SerializeField] public bool _drawCellVertices = true;
         [SerializeField] bool _drawNeighbourhood = false;
         [SerializeField] bool _drawRegionBoundary = false;
+        [SerializeField] public bool _drawRegionCellsContour = false;
         [SerializeField] public bool _drawGrowthLabels = false;
         [SerializeField] bool _drawGrowthNeighbours = false;
 

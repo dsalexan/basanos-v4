@@ -17,10 +17,10 @@ MonoBehaviour:
   UsePlanetSettings: 1
   Resolution: 3
   Radius: 100
-  ProjectionType: 1
+  ProjectionType: 0
   EntityType: 2
   CentralMeridianOffset: 0
-  RegionMode: 0
+  RegionMode: 1
   Seed: -1
-  GrowthRadius: 6
+  GrowthRadius: 1
   GrowthRandomness: 0

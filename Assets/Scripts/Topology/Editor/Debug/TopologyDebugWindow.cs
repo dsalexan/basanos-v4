@@ -161,6 +161,7 @@ namespace Basanos.Topology.Editor.Debug {
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawNeighbourhood"), new GUIContent("Cell Neighbourhood"));
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawRegionBoundary"), new GUIContent("Region Boundary"));
+            EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawRegionCellsContour"), new GUIContent("Region's Cells Contour"));
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawGrowthLabels"), new GUIContent("Region's Labels"));
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_drawGrowthNeighbours"), new GUIContent("Region's Neighbourhood"));
 
