@@ -78,7 +78,9 @@ namespace Basanos.Runtime.Planet {
             /// <summary>Rainbow color based on neighbour index (R, G, B, C, M, Y).</summary>
             NeighbourIndex,
             /// <summary>Custom per-edge colors from dictionary lookup.</summary>
-            Custom
+            Custom,
+            /// <summary>Color based on tectonic failure mode (Rift, Thrust, Transform, etc.).</summary>
+            TectonicFailure
         }
         #endregion
 

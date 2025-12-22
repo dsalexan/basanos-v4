@@ -15,7 +15,7 @@ namespace Basanos.Runtime.Planet {
         [Header("Material Classification")]
         
         [Tooltip("Basement type: Oceanic or Continental")]
-        public BasementType Basement = BasementType.Oceanic;
+        public CrustalBasementType crustalBasement = CrustalBasementType.Oceanic;
         
         [Tooltip("Continental sub-type (only used if Basement is Continental)")]
         public ContinentalKind ContinentalKind = ContinentalKind.Generic;
@@ -117,7 +117,7 @@ namespace Basanos.Runtime.Planet {
             
             return new PlanetCellData(
                 Stiffness, Thickness,
-                Basement, ContinentalKind,
+                crustalBasement, ContinentalKind,
                 sedimentThickness, 0.5f, // oceanicAge defaults to middle
                 tensile, cohesion, friction, CompressYield,
                 Mobility, DensityProxy);
@@ -149,7 +149,7 @@ namespace Basanos.Runtime.Planet {
         public static MaterialPreset CreateCratonPreset() {
             var preset = CreateInstance<MaterialPreset>();
             preset.name = "CratonPreset";
-            preset.Basement = BasementType.Continental;
+            preset.crustalBasement = CrustalBasementType.Continental;
             preset.ContinentalKind = ContinentalKind.Craton;
             preset.Stiffness = (float)PlanetCellData.DefaultCratonStiffness;
             preset.TensileStrength = PlanetCellData.DefaultCratonTensileStrength;
@@ -166,7 +166,7 @@ namespace Basanos.Runtime.Planet {
         public static MaterialPreset CreateOrogenPreset() {
             var preset = CreateInstance<MaterialPreset>();
             preset.name = "OrogenPreset";
-            preset.Basement = BasementType.Continental;
+            preset.crustalBasement = CrustalBasementType.Continental;
             preset.ContinentalKind = ContinentalKind.Orogen;
             preset.Stiffness = (float)PlanetCellData.DefaultContinentalStiffness * 0.5f;
             preset.TensileStrength = PlanetCellData.DefaultContinentalTensileStrength * 0.6f;
@@ -183,7 +183,7 @@ namespace Basanos.Runtime.Planet {
         public static MaterialPreset CreateContinentalPreset() {
             var preset = CreateInstance<MaterialPreset>();
             preset.name = "ContinentalPreset";
-            preset.Basement = BasementType.Continental;
+            preset.crustalBasement = CrustalBasementType.Continental;
             preset.ContinentalKind = ContinentalKind.Generic;
             preset.Stiffness = (float)PlanetCellData.DefaultContinentalStiffness;
             preset.TensileStrength = PlanetCellData.DefaultContinentalTensileStrength;
@@ -200,7 +200,7 @@ namespace Basanos.Runtime.Planet {
         public static MaterialPreset CreateOceanicYoungPreset() {
             var preset = CreateInstance<MaterialPreset>();
             preset.name = "OceanicYoungPreset";
-            preset.Basement = BasementType.Oceanic;
+            preset.crustalBasement = CrustalBasementType.Oceanic;
             preset.Stiffness = (float)PlanetCellData.DefaultOceanicStiffness * 0.5f;
             preset.TensileStrength = 0.3f;
             preset.Cohesion = 0.3f;
@@ -216,7 +216,7 @@ namespace Basanos.Runtime.Planet {
         public static MaterialPreset CreateOceanicOldPreset() {
             var preset = CreateInstance<MaterialPreset>();
             preset.name = "OceanicOldPreset";
-            preset.Basement = BasementType.Oceanic;
+            preset.crustalBasement = CrustalBasementType.Oceanic;
             preset.Stiffness = (float)PlanetCellData.DefaultOceanicStiffness;
             preset.TensileStrength = 0.8f;
             preset.Cohesion = 0.7f;

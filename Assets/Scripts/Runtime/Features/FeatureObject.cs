@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis;
+using Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
@@ -279,7 +280,7 @@ namespace Basanos.Runtime.Planet {
             bool useLogScale = false) {
             
             if (stressResult == null || !stressResult.Success) return;
-            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
             if (_cellCollection == null) return;
             
             _stressResult = stressResult;
@@ -306,10 +307,10 @@ namespace Basanos.Runtime.Planet {
         /// Edge triangle vertices are restored to alpha=0, inner triangle vertices to their cell colors.
         /// </summary>
         public void ClearStressVisualization() {
-            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
             if (_cellCollection == null) return;
             
-            var mesh = _meshFilter.mesh;
+            var mesh = _meshFilter.sharedMesh;
             var colors = new Color[mesh.vertexCount];
             var dual = _cellCollection.Dual;
             Color edgeColor = new Color(0, 0, 0, 0); // Alpha=0 for edge
@@ -359,7 +360,7 @@ namespace Basanos.Runtime.Planet {
             StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed) {
             
             if (stressResult == null || !stressResult.Success) return;
-            if (_meshFilter == null || _meshFilter.mesh == null) return;
+            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
             if (_cellCollection == null) return;
             
             var displacementColors = StressPostprocessor.ComputeDisplacementColors(stressResult, colorScheme);
@@ -369,14 +370,115 @@ namespace Basanos.Runtime.Planet {
         }
 
         /// <summary>
+        /// Applies tectonic failure visualization to edge colors.
+        /// Uses FIXED band mapping: Band 0 = Rift, Band 1 = Thrust, Band 2 = Transform.
+        /// Each band's intensity is based on its contribution weight and overall maxRatio.
+        /// </summary>
+        /// <param name="failureResult">The tectonic failure analysis result.</param>
+        /// <param name="useIntensityGradient">Whether to use intensity gradients (darker = more stressed).</param>
+        public void ApplyTectonicFailureVisualization(TectonicFailureResult failureResult, bool useIntensityGradient = true) {
+            if (failureResult == null || !failureResult.Success) return;
+            if (_cellCollection == null) return;
+            
+            ClearCustomEdgeColors();
+            _customEdgeColors = new Dictionary<(int, int, int), Color>();
+            
+            var dual = _cellCollection.Dual;
+            double vizMaxRatio = Math.Max(failureResult.VizMaxRatio, 0.5);
+            
+            // Apply colors to edges using DirectedEdgeLookup for efficient access
+            foreach (int cellIndex in _cellCollection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                var neighbours = dual.Neighbourhood[cellIndex];
+                if (neighbours == null) continue;
+                
+                for (int neighbourIdx = 0; neighbourIdx < neighbours.Length; neighbourIdx++) {
+                    int neighbourCellIndex = neighbours[neighbourIdx];
+                    if (!_cellCollection.Set.Contains(neighbourCellIndex)) continue;
+                    
+                    // Look up edge result using directed edge lookup
+                    if (!failureResult.TryGetDirectedEdgeRecord(cellIndex, neighbourIdx, out var edgeResult))
+                        continue;
+                    
+                    // FIXED band mapping: Band 0 = Rift, Band 1 = Thrust, Band 2 = Transform
+                    // Each band gets its own color and intensity based on that mode's contribution
+                    for (int innerEdgeIdx = 0; innerEdgeIdx < 3; innerEdgeIdx++) {
+                        Color baseColor;
+                        float weight;
+                        double ratio;
+                        
+                        switch (innerEdgeIdx) {
+                            case 0: // Rift band
+                                baseColor = FailureModeColors.Rift;
+                                weight = edgeResult.WeightRift;
+                                ratio = edgeResult.RiftRatio;
+                                break;
+                            case 1: // Thrust band
+                                baseColor = FailureModeColors.Thrust;
+                                weight = edgeResult.WeightThrust;
+                                ratio = edgeResult.ThrustRatio;
+                                break;
+                            case 2: // Transform band
+                            default:
+                                baseColor = FailureModeColors.Transform;
+                                weight = edgeResult.WeightShear;
+                                ratio = edgeResult.ShearRatio;
+                                break;
+                        }
+                        
+                        Color edgeColor = baseColor;
+                        
+                        if (useIntensityGradient) {
+                            // Intensity based on this band's weight and maxRatio
+                            float intensity = (float)Math.Clamp(edgeResult.MaxRatio / vizMaxRatio, 0, 1);
+                            float bandIntensity = intensity * weight;
+                            
+                            // Blend from grey (low intensity) to full color (high intensity)
+                            edgeColor = Color.Lerp(Color.grey, baseColor, 0.2f + 0.8f * bandIntensity);
+                            
+                            // Fail-now highlighting: brighten with white tint
+                            if (edgeResult.WouldFailNow)
+                                edgeColor = Color.Lerp(edgeColor, Color.white, 0.35f);
+                            // Hotspot styling: slight brightness boost
+                            else if (edgeResult.IsHotspot)
+                                edgeColor = Color.Lerp(edgeColor, Color.white, 0.15f);
+                        }
+                        
+                        _customEdgeColors[(cellIndex, neighbourIdx, innerEdgeIdx)] = edgeColor;
+                    }
+                }
+            }
+            
+            // Set edge color mode to TectonicFailure and regenerate mesh
+            _edgeColorMode = PlanetMeshSettings.EdgeColorMode.TectonicFailure;
+            
+            var planetSettings = PlanetSettings.GetInstance();
+            UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+        }
+        
+        /// <summary>
+        /// Clears tectonic failure visualization and restores default edge colors.
+        /// </summary>
+        public void ClearTectonicFailureVisualization() {
+            ClearCustomEdgeColors();
+            _edgeColorMode = PlanetMeshSettings.EdgeColorMode.FlatColor;
+            
+            var planetSettings = PlanetSettings.GetInstance();
+            UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+        }
+
+        /// <summary>
         /// Applies per-cell colors to mesh vertices.
         /// Inner triangle vertices use alpha=1 (shader uses vertex RGB).
         /// Each inner triangle has 3 vertices that all get the same cell color.
         /// </summary>
-        private void ApplyCellColorsToMesh(Dictionary<int, Color> cellColors) {
-            if (_meshFilter == null || _meshFilter.mesh == null) return;
+        /// <param name="cellColors">Dictionary mapping cell indices to colors.</param>
+        public void ApplyCellColorsToMesh(Dictionary<int, Color> cellColors) {
+            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
             
-            var mesh = _meshFilter.mesh;
+            var mesh = _meshFilter.sharedMesh;
             var colors = mesh.colors;
             if (colors == null || colors.Length != mesh.vertexCount) {
                 colors = new Color[mesh.vertexCount];
@@ -589,7 +691,7 @@ namespace Basanos.Runtime.Planet {
             mesh.SetColors(colors);
             mesh.RecalculateBounds();
 
-            _meshFilter.mesh = mesh;
+            _meshFilter.sharedMesh = mesh;
         }
         
         /// <summary>
@@ -719,6 +821,14 @@ namespace Basanos.Runtime.Planet {
                     }
                     return new Color(0, 0, 0, 0); // Fallback to material edge color
                     
+                case PlanetMeshSettings.EdgeColorMode.TectonicFailure:
+                    // TectonicFailure mode uses custom edge colors populated by ApplyTectonicFailureVisualization
+                    if (_customEdgeColors != null && 
+                        _customEdgeColors.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out var tectonicColor)) {
+                        return new Color(tectonicColor.r, tectonicColor.g, tectonicColor.b, 1f);
+                    }
+                    return new Color(0.4f, 0.4f, 0.4f, 1f); // Grey fallback for edges without tectonic data
+                    
                 default:
                     return new Color(0, 0, 0, 0);
             }
@@ -768,7 +878,7 @@ namespace Basanos.Runtime.Planet {
             
             // Set default border color to red
             if (material.HasProperty("_BorderColor")) {
-                material.SetColor("_BorderColor", Color.red);
+                material.SetColor("_BorderColor", Color.black);
             }
             
             _meshRenderer.sharedMaterial = material;

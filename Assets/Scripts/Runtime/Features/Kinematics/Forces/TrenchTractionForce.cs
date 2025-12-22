@@ -1,3 +1,4 @@
+using System;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
@@ -11,6 +12,7 @@ namespace Basanos.Runtime.Features.Kinematics.Forces {
     /// This creates smooth, physically realistic force gradients.
     /// Used for modeling subduction-style slab pull forces along linear features.
     /// </summary>
+    [Serializable]
     public class TrenchTractionForce : BaseForce {
         #region Fields
         

@@ -197,6 +197,17 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
                             useFixedArcLength, _storage.MotionArcObjects, _storage.MotionArcMaterials);
                     }
                     break;
+                    
+                case MotionArcMode.Components:
+                    if (hasPolygon) {
+                        _builder.CreateComponentMotionArcs(axis, angularVelocity, _resolution,
+                            _featurePolygon, color, useFixedArcLength, _storage.MotionArcObjects);
+                    } else {
+                        // Fallback to single mode
+                        _builder.CreateMotionArc(axis, angularVelocity, featureCentroid, index, color,
+                            useFixedArcLength, _storage.MotionArcObjects, _storage.MotionArcMaterials);
+                    }
+                    break;
             }
         }
         
@@ -272,4 +283,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
     
     #endregion
 }
+
+
+
 

@@ -214,15 +214,15 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Generate color based on basement type.
         /// </summary>
-        public static Color GenerateFromBasement(BasementType basement) {
-            return basement == BasementType.Oceanic ? OceanicColor : ContinentalColor;
+        public static Color GenerateFromBasement(CrustalBasementType crustalBasement) {
+            return crustalBasement == CrustalBasementType.Oceanic ? OceanicColor : ContinentalColor;
         }
         
         /// <summary>
         /// Generate color based on continental kind.
         /// </summary>
-        public static Color GenerateFromContinentalKind(BasementType basement, ContinentalKind kind) {
-            if (basement == BasementType.Oceanic) return OceanicColor;
+        public static Color GenerateFromContinentalKind(CrustalBasementType crustalBasement, ContinentalKind kind) {
+            if (crustalBasement == CrustalBasementType.Oceanic) return OceanicColor;
             
             return kind switch {
                 ContinentalKind.Craton => CratonColor,
@@ -409,7 +409,7 @@ namespace Basanos.Runtime.Planet {
         static Color ComputeBasement(int cellIndex, int resolution) {
             try {
                 var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
-                return GenerateFromBasement(data.Basement);
+                return GenerateFromBasement(data.crustalBasement);
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
             }
@@ -418,7 +418,7 @@ namespace Basanos.Runtime.Planet {
         static Color ComputeContinentalKind(int cellIndex, int resolution) {
             try {
                 var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
-                return GenerateFromContinentalKind(data.Basement, data.ContinentalKind);
+                return GenerateFromContinentalKind(data.crustalBasement, data.ContinentalKind);
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
             }

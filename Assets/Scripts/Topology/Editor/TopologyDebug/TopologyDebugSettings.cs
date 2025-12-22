@@ -1,12 +1,10 @@
 using System.IO;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.Icosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
-
-namespace Basanos.Topology.Editor.Debug {
+namespace Basanos.Topology.Editor.TopologyDebug {
     /// <summary>
     /// ScriptableObject holding persistent topology debug inputs and toggles.
     /// </summary>

@@ -197,6 +197,11 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
                 return;
             }
             
+            if (MotionMode == MotionArcMode.Components) {
+                SetupComponentMotionArcs(trench, collection);
+                return;
+            }
+            
             var dual = collection.Dual;
             HashSet<int> cellsToRender = MotionMode == MotionArcMode.Boundary
                 ? new HashSet<int>(collection.TraceBoundary() ?? new List<int>())
@@ -223,6 +228,287 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
                 
                 DrawTrenchMotionArc(cellCenter, tractionDir, rotationAngleRad, trench.Color, lineWidth, arrowHeadLength);
             }
+        }
+        
+        /// <summary>
+        /// Sets up component motion arcs for trench force - one arrow per cell-to-cell edge
+        /// showing the summed traction components from both adjacent cells.
+        /// </summary>
+        void SetupComponentMotionArcs(TrenchTractionForce trench, CellCollection collection) {
+            var dual = collection.Dual;
+            var processedEdges = new HashSet<(int, int)>();
+            
+            // First pass: Draw cell mode arrows (full force per cell) in light gray at half opacity
+            // Use component scale for consistency
+            Color cellGhostColor = new Color(0.3f, 0.3f, 0.3f, 0.66f);
+            float ghostLineWidth = GetLineWidth(_scaledValues.ComponentArcLineWidth);
+            float ghostArrowHeadLength = _scaledValues.ComponentArrowHeadLength;
+            
+            foreach (var cellIndex in collection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                Double3 cellCenter = cell.Centre.normalized;
+                Double3 tractionDir = trench.GetTractionDirection(cellCenter);
+                if (tractionDir.sqrMagnitude < Double3.kEpsilon) continue;
+                
+                double rotationAngleRad = CalculateProximityArcAngle(trench, cellCenter);
+                if (Math.Abs(rotationAngleRad) < 0.001) continue;
+                
+                DrawTrenchMotionArc(cellCenter, tractionDir, rotationAngleRad, cellGhostColor, 
+                    ghostLineWidth, ghostArrowHeadLength);
+            }
+            
+            // Second pass: Draw component arrows (one per edge)
+            foreach (var cellIndex in collection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                var neighbours = dual.Neighbourhood[cellIndex];
+                if (neighbours == null) continue;
+                
+                foreach (int neighborIndex in neighbours) {
+                    // Create canonical edge key to avoid duplicates
+                    var edgeKey = cellIndex < neighborIndex
+                        ? (cellIndex, neighborIndex)
+                        : (neighborIndex, cellIndex);
+                    
+                    if (processedEdges.Contains(edgeKey)) continue;
+                    processedEdges.Add(edgeKey);
+                    
+                    var neighborCell = dual.GetCell(neighborIndex);
+                    if (neighborCell == null) continue;
+                    
+                    bool neighborInFeature = collection.Set.Contains(neighborIndex);
+                    
+                    DrawTrenchEdgeComponentArrow(trench, cell, neighborCell, neighborInFeature);
+                }
+            }
+        }
+        
+        /// <summary>
+        /// Draws edge component arrows for trench force showing individual cell contributions.
+        /// Each cell with positive outward flow (towards its neighbor) gets its own arrow.
+        /// </summary>
+        void DrawTrenchEdgeComponentArrow(TrenchTractionForce trench, Cell cellA, Cell cellB, bool cellBInFeature) {
+            Double3 centerA = cellA.Centre.normalized;
+            Double3 centerB = cellB.Centre.normalized;
+            
+            // Edge midpoint and axis direction (A → B) in tangent plane
+            Double3 edgeMidpoint = ((centerA + centerB) * 0.5).normalized;
+            Double3 edgeAxis = Cell.ComputeEdgeTangent(centerA, centerB);
+            if (edgeAxis.sqrMagnitude < Double3.kEpsilon) return;
+            
+            float lineWidth = GetLineWidth(_scaledValues.ComponentArcLineWidth);
+            float arrowHeadLength = _scaledValues.ComponentArrowHeadLength * 0.6f;
+            
+            // Get traction direction at cell A and project onto edge axis (positive = towards B)
+            Double3 tractionA = trench.GetTractionDirection(centerA);
+            if (tractionA.sqrMagnitude > Double3.kEpsilon) {
+                double proximityA = CalculateProximityFactor(trench, centerA);
+                double componentA = Double3.Dot(tractionA, edgeAxis) * proximityA * trench.Velocity;
+                
+                // If cell A has positive outward flow (towards B), draw arrow pointing A→B
+                if (componentA > 0.001) {
+                    double arcAngleRadA = UseFixedArcLength
+                        ? _scaledValues.FixedArcAngleRad * 0.5
+                        : componentA * Settings.MotionPreviewTimeMy * Double3.Deg2Rad * 0.5;
+                    
+                    if (arcAngleRadA >= 0.00095)
+                        DrawTrenchComponentArrow(edgeMidpoint, edgeAxis, arcAngleRadA, trench.Color, lineWidth, arrowHeadLength);
+                }
+            }
+            
+            // Get traction direction at cell B and check for outward flow towards A (only if B is in feature)
+            if (cellBInFeature) {
+                Double3 tractionB = trench.GetTractionDirection(centerB);
+                if (tractionB.sqrMagnitude > Double3.kEpsilon) {
+                    double proximityB = CalculateProximityFactor(trench, centerB);
+                    double componentB = Double3.Dot(tractionB, edgeAxis) * proximityB * trench.Velocity;
+                    // componentB < 0 means B is pushing towards A (opposite to edgeAxis direction)
+                    double componentB_outward = -componentB;
+                    
+                    // If cell B has positive outward flow (towards A), draw arrow pointing B→A
+                    if (componentB_outward > 0.001) {
+                        double arcAngleRadB = UseFixedArcLength
+                            ? _scaledValues.FixedArcAngleRad * 0.5
+                            : componentB_outward * Settings.MotionPreviewTimeMy * Double3.Deg2Rad * 0.5;
+                        
+                        if (arcAngleRadB >= 0.00095)
+                            DrawTrenchComponentArrow(edgeMidpoint, -edgeAxis, arcAngleRadB, trench.Color, lineWidth, arrowHeadLength);
+                    }
+                }
+            }
+        }
+        
+        /// <summary>
+        /// Calculates proximity factor for trench force (0.2 to 1.0 based on distance).
+        /// </summary>
+        double CalculateProximityFactor(TrenchTractionForce trench, Double3 cellCenter) {
+            if (UseFixedArcLength) return 1.0;
+            
+            double distanceToTrench = trench.GetDistanceToTrench(cellCenter);
+            double maxDistance = Math.PI * 0.5;
+            return Math.Max(0.2, 1.0 - (distanceToTrench / maxDistance));
+        }
+        
+        /// <summary>
+        /// Draws a component arrow for trench edge visualization.
+        /// </summary>
+        void DrawTrenchComponentArrow(Double3 position, Double3 direction, double arcAngleRad,
+                                     Color color, float lineWidth, float arrowHeadLength) {
+            Double3 normalizedPosition = position.normalized;
+            float arcRadius = _sphereRadius + _scaledValues.ArcHeight * 1.5f;
+            
+            // Rotation axis for moving along the direction on the sphere surface
+            Double3 rotationAxis = Double3.Cross(normalizedPosition, direction).normalized;
+            if (rotationAxis.sqrMagnitude < Double3.kEpsilon) return;
+            
+            // Offset start position backward by half the arc to center on edge midpoint
+            Double3 startPosition = SphericalRotation.RotatePoint(normalizedPosition, rotationAxis, -arcAngleRad * 0.5);
+            
+            var arcObj = BaseForceRenderer.CreateChildObject(transform, "TrenchComponentArc");
+            _storage.MotionArcObjects.Add(arcObj);
+            
+            var lineRenderer = arcObj.AddComponent<LineRenderer>();
+            lineRenderer.material = BaseForceRenderer.GetMotionArcMaterial();
+            lineRenderer.useWorldSpace = false;
+            lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineRenderer.receiveShadows = false;
+            lineRenderer.alignment = _isMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+            
+            int numSegments = 4;
+            int numPoints = numSegments + 1;
+            lineRenderer.positionCount = numPoints;
+            
+            Double3 lastPoint = Double3.zero;
+            Double3 lastUnitPoint = Double3.zero;
+            
+            for (int i = 0; i < numPoints; i++) {
+                float t = (float)i / numSegments;
+                Double3 rotated = SphericalRotation.RotatePoint(startPosition, rotationAxis, t * arcAngleRad);
+                Double3 unitPoint = rotated.normalized;
+                Double3 surfacePoint = unitPoint * arcRadius;
+                
+                lineRenderer.SetPosition(i, _isMollweide
+                    ? BaseForceRenderer.ProjectPosition(unitPoint, _sphereRadius)
+                    : surfacePoint.ToVector3());
+                
+                if (i == numPoints - 1) {
+                    lastPoint = surfacePoint;
+                    lastUnitPoint = unitPoint;
+                }
+            }
+            
+            lineRenderer.startColor = color;
+            lineRenderer.endColor = color;
+            lineRenderer.startWidth = lineWidth;
+            lineRenderer.endWidth = lineWidth;
+            
+            // Draw arrow head
+            DrawTrenchComponentArrowHead(lastPoint, lastUnitPoint, direction, color, lineWidth, arrowHeadLength);
+        }
+        
+        /// <summary>
+        /// Draws an arrow head for trench component visualization.
+        /// </summary>
+        void DrawTrenchComponentArrowHead(Double3 tipPoint, Double3 tipUnitPoint, Double3 direction,
+                                         Color color, float lineWidth, float arrowHeadLength) {
+            var headObj = BaseForceRenderer.CreateChildObject(transform, "TrenchComponentHead");
+            _storage.MotionArcObjects.Add(headObj);
+            
+            var headRenderer = headObj.AddComponent<LineRenderer>();
+            headRenderer.material = BaseForceRenderer.GetMotionArcMaterial();
+            headRenderer.useWorldSpace = false;
+            headRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            headRenderer.receiveShadows = false;
+            headRenderer.alignment = _isMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+            headRenderer.positionCount = 3;
+            
+            if (_isMollweide) {
+                Vector3 tipPos2D = BaseForceRenderer.ProjectPosition(tipUnitPoint, _sphereRadius);
+                Double3 prevPoint = (tipUnitPoint - direction * 0.01).normalized;
+                Vector3 prevPos2D = BaseForceRenderer.ProjectPosition(prevPoint, _sphereRadius);
+                
+                Vector3 dir2D = BaseForceRenderer.SafeDirection2D(prevPos2D, tipPos2D, Vector3.up);
+                Vector3 perp2D = new Vector3(-dir2D.y, dir2D.x, 0);
+                
+                float headLen2D = arrowHeadLength * 0.5f;
+                Vector3 leftEnd2D = tipPos2D - dir2D * headLen2D + perp2D * headLen2D * 0.5f;
+                Vector3 rightEnd2D = tipPos2D - dir2D * headLen2D - perp2D * headLen2D * 0.5f;
+                
+                headRenderer.SetPosition(0, leftEnd2D);
+                headRenderer.SetPosition(1, tipPos2D);
+                headRenderer.SetPosition(2, rightEnd2D);
+            } else {
+                Double3 radial = tipUnitPoint;
+                Double3 perp = Double3.Cross(radial, direction).normalized;
+                
+                float headAngleRad = TractionArrowHeadAngle * Mathf.Deg2Rad;
+                double cos = Math.Cos(headAngleRad);
+                double sin = Math.Sin(headAngleRad);
+                
+                Double3 leftWing = (-direction * cos + perp * sin).normalized;
+                Double3 rightWing = (-direction * cos - perp * sin).normalized;
+                
+                Double3 leftEnd = tipPoint + leftWing * arrowHeadLength;
+                Double3 rightEnd = tipPoint + rightWing * arrowHeadLength;
+                
+                headRenderer.SetPosition(0, leftEnd.ToVector3());
+                headRenderer.SetPosition(1, tipPoint.ToVector3());
+                headRenderer.SetPosition(2, rightEnd.ToVector3());
+            }
+            
+            headRenderer.startColor = color;
+            headRenderer.endColor = color;
+            headRenderer.startWidth = lineWidth;
+            headRenderer.endWidth = lineWidth;
+        }
+        
+        /// <summary>
+        /// Draws a small point marker at an edge when the component magnitude is negligible.
+        /// </summary>
+        void DrawTrenchComponentPoint(Double3 position, Color color) {
+            var pointObj = BaseForceRenderer.CreateChildObject(transform, "TrenchComponentPoint");
+            _storage.MotionArcObjects.Add(pointObj);
+            
+            var lineRenderer = pointObj.AddComponent<LineRenderer>();
+            lineRenderer.material = BaseForceRenderer.GetMotionArcMaterial();
+            lineRenderer.useWorldSpace = false;
+            lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineRenderer.receiveShadows = false;
+            lineRenderer.alignment = _isMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+            lineRenderer.loop = true;
+            
+            // Draw a small circle as a point marker
+            float pointRadius = _scaledValues.ComponentArcLineWidth * 1.5f;
+            float motionHeight = _scaledValues.ArcHeight * 1.5f;
+            int segments = 8;
+            lineRenderer.positionCount = segments;
+            
+            if (_isMollweide) {
+                Vector3 center = BaseForceRenderer.ProjectPosition(position, _sphereRadius);
+                for (int i = 0; i < segments; i++) {
+                    float angle = (float)i / segments * Mathf.PI * 2f;
+                    Vector3 offset = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0) * pointRadius;
+                    lineRenderer.SetPosition(i, center + offset);
+                }
+            } else {
+                Double3 surfacePos = position.normalized * (_sphereRadius + motionHeight);
+                BaseForceRenderer.GetPerpendicularVectors(position.normalized.ToVector3(), out Vector3 perp1, out Vector3 perp2);
+                
+                for (int i = 0; i < segments; i++) {
+                    float angle = (float)i / segments * Mathf.PI * 2f;
+                    Vector3 offset = (perp1 * Mathf.Cos(angle) + perp2 * Mathf.Sin(angle)) * pointRadius;
+                    lineRenderer.SetPosition(i, surfacePos.ToVector3() + offset);
+                }
+            }
+            
+            lineRenderer.startColor = color;
+            lineRenderer.endColor = color;
+            float lineWidth = GetLineWidth(_scaledValues.ComponentArcLineWidth * 0.5f);
+            lineRenderer.startWidth = lineWidth;
+            lineRenderer.endWidth = lineWidth;
         }
         
         void SetupMidpointMotionArc(ForceVisualizationBuilder builder, TrenchTractionForce trench, List<Double3> featurePolygon) {

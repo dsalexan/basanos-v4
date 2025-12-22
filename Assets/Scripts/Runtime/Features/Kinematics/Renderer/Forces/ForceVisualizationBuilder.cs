@@ -896,6 +896,349 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
             }
         }
         
+        /// <summary>
+        /// Creates component motion arcs for all cell-to-cell edges in a feature polygon.
+        /// Each edge gets one arrow showing the summed velocity components from both adjacent cells
+        /// projected onto the edge axis (direction between cell centers).
+        /// </summary>
+        /// <param name="axis">Rotation axis.</param>
+        /// <param name="angularVelocity">Angular velocity in degrees per million years.</param>
+        /// <param name="resolution">Mesh resolution.</param>
+        /// <param name="polygon">Feature polygon vertices.</param>
+        /// <param name="color">Arc color.</param>
+        /// <param name="useFixedArcLength">Whether to use fixed arc length.</param>
+        /// <param name="objects">List to store created GameObjects.</param>
+        public void CreateComponentMotionArcs(
+            Double3 axis,
+            double angularVelocity,
+            int resolution,
+            List<Double3> polygon,
+            Color color,
+            bool useFixedArcLength,
+            List<GameObject> objects) {
+            
+            var collection = CellCollection.FromPolygon(resolution, polygon);
+            if (collection == null || collection.Set.Count == 0) return;
+            
+            var dual = collection.Dual;
+            Double3 normalizedAxis = axis.normalized;
+            var processedEdges = new HashSet<(int, int)>();
+            
+            // First pass: Draw cell mode arrows (full force per cell) in light gray at half opacity
+            // Use component scale for consistency
+            Color cellGhostColor = new Color(0.7f, 0.7f, 0.7f, 0.5f);
+            foreach (var cellIndex in collection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                Double3 cellCenter = cell.Centre.normalized;
+                CreateCellMotionArc(normalizedAxis, angularVelocity, cellCenter, cellGhostColor,
+                    _scaledValues.ComponentArcLineWidth, _scaledValues.ComponentArrowHeadLength,
+                    useFixedArcLength, objects);
+            }
+            
+            // Second pass: Draw component arrows (one per edge)
+            foreach (var cellIndex in collection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null) continue;
+                
+                // Iterate through neighboring cells using Dual.Neighbourhood
+                var neighbours = dual.Neighbourhood[cellIndex];
+                if (neighbours == null) continue;
+                
+                foreach (int neighborIndex in neighbours) {
+                    // Create canonical edge key to avoid duplicates (smaller index first)
+                    var edgeKey = cellIndex < neighborIndex
+                        ? (cellIndex, neighborIndex)
+                        : (neighborIndex, cellIndex);
+                    
+                    if (processedEdges.Contains(edgeKey)) continue;
+                    processedEdges.Add(edgeKey);
+                    
+                    var neighborCell = dual.GetCell(neighborIndex);
+                    if (neighborCell == null) continue;
+                    
+                    bool neighborInFeature = collection.Set.Contains(neighborIndex);
+                    
+                    CreateEdgeComponentArrow(cell, neighborCell, neighborInFeature,
+                        normalizedAxis, angularVelocity, color, useFixedArcLength, objects);
+                }
+            }
+        }
+        
+        /// <summary>
+        /// Calculates the velocity vector at a point on the sphere due to rotation about an axis.
+        /// </summary>
+        /// <param name="position">Position on the unit sphere.</param>
+        /// <param name="axis">Normalized rotation axis.</param>
+        /// <param name="angularVelocity">Angular velocity in degrees per million years.</param>
+        /// <returns>Velocity vector tangent to the sphere at the position.</returns>
+        Double3 CalculateVelocityAtPoint(Double3 position, Double3 axis, double angularVelocity) {
+            // v = ω × r (velocity = angular velocity cross position)
+            // The magnitude scales with sin(colatitude) - distance from axis
+            Double3 velocity = Double3.Cross(axis, position);
+            return velocity * angularVelocity;
+        }
+        
+        /// <summary>
+        /// Creates edge component arrows showing the velocity components from adjacent cells individually.
+        /// Each cell with positive outward flow (towards its neighbor) gets its own arrow.
+        /// </summary>
+        /// <param name="cellA">First cell.</param>
+        /// <param name="cellB">Second cell (neighbor).</param>
+        /// <param name="cellBInFeature">Whether cell B is inside the feature polygon.</param>
+        /// <param name="axis">Normalized rotation axis.</param>
+        /// <param name="angularVelocity">Angular velocity in degrees per million years.</param>
+        /// <param name="color">Arrow color.</param>
+        /// <param name="useFixedArcLength">Whether to use fixed arc length.</param>
+        /// <param name="objects">List to store created GameObjects.</param>
+        void CreateEdgeComponentArrow(
+            Cell cellA,
+            Cell cellB,
+            bool cellBInFeature,
+            Double3 axis,
+            double angularVelocity,
+            Color color,
+            bool useFixedArcLength,
+            List<GameObject> objects) {
+            
+            Double3 centerA = cellA.Centre.normalized;
+            Double3 centerB = cellB.Centre.normalized;
+            
+            // Edge midpoint on sphere (between the two cell centers)
+            Double3 edgeMidpoint = ((centerA + centerB) * 0.5).normalized;
+            
+            // Edge axis direction (A → B) in tangent plane at midpoint
+            Double3 edgeAxis = Cell.ComputeEdgeTangent(centerA, centerB);
+            if (edgeAxis.sqrMagnitude < Double3.kEpsilon) return;
+            
+            // Calculate velocity at cell A and project onto edge axis (positive = towards B)
+            Double3 velocityA = CalculateVelocityAtPoint(centerA, axis, angularVelocity);
+            double componentA = Double3.Dot(velocityA, edgeAxis);
+            
+            // If cell A has positive outward flow (towards B), draw arrow pointing A→B
+            if (componentA > 0.001)
+                CreateEdgeArrow(edgeMidpoint, edgeAxis, componentA, color, useFixedArcLength, objects);
+            
+            // Calculate velocity at cell B and check for outward flow towards A (only if B is in feature)
+            if (cellBInFeature) {
+                Double3 velocityB = CalculateVelocityAtPoint(centerB, axis, angularVelocity);
+                double componentB = Double3.Dot(velocityB, edgeAxis);
+                // componentB < 0 means B is pushing towards A (opposite to edgeAxis direction)
+                double componentB_outward = -componentB;
+                
+                // If cell B has positive outward flow (towards A), draw arrow pointing B→A
+                if (componentB_outward > 0.001)
+                    CreateEdgeArrow(edgeMidpoint, -edgeAxis, componentB_outward, color, useFixedArcLength, objects);
+            }
+        }
+        
+        /// <summary>
+        /// Creates a directional arrow at an edge midpoint showing a velocity component.
+        /// </summary>
+        /// <param name="position">Position on the unit sphere (edge midpoint).</param>
+        /// <param name="direction">Arrow direction (normalized, in tangent plane).</param>
+        /// <param name="magnitude">Magnitude of the component (always positive).</param>
+        /// <param name="color">Arrow color.</param>
+        /// <param name="useFixedArcLength">Whether to use fixed arc length.</param>
+        /// <param name="objects">List to store created GameObjects.</param>
+        void CreateEdgeArrow(
+            Double3 position,
+            Double3 direction,
+            double magnitude,
+            Color color,
+            bool useFixedArcLength,
+            List<GameObject> objects) {
+            
+            Double3 normalizedPosition = position.normalized;
+            float motionHeight = _scaledValues.ArcHeight * 1.5f;
+            
+            // Calculate arc angle from magnitude
+            double arcAngleRad = useFixedArcLength
+                ? _scaledValues.FixedArcAngleRad * 0.5
+                : magnitude * _settings.MotionPreviewTimeMy * Double3.Deg2Rad * 0.5;
+            
+            // If magnitude is negligible, draw a point instead of an arrow
+            if (arcAngleRad < 0.0005) {
+                CreateEdgePoint(normalizedPosition, color, motionHeight, objects);
+                return;
+            }
+            
+            // Rotation axis for moving along the direction on the sphere surface
+            Double3 rotationAxis = Double3.Cross(normalizedPosition, direction).normalized;
+            if (rotationAxis.sqrMagnitude < Double3.kEpsilon) return;
+            
+            // Offset start position backward by half the arc to center on edge midpoint
+            Double3 startPosition = RotateAroundAxis(normalizedPosition, rotationAxis, -arcAngleRad * 0.5);
+            
+            int numSegments = 4;
+            int numPoints = numSegments + 1;
+            
+            var arcObject = BaseForceRenderer.CreateChildObject(_parent, "ComponentArc");
+            objects.Add(arcObject);
+            
+            var lineRenderer = arcObject.AddComponent<LineRenderer>();
+            lineRenderer.material = BaseForceRenderer.GetMotionArcMaterial();
+            lineRenderer.useWorldSpace = false;
+            lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineRenderer.receiveShadows = false;
+            lineRenderer.alignment = _isMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+            lineRenderer.positionCount = numPoints;
+            
+            Double3 lastPoint = Double3.zero;
+            Double3 lastUnitPoint = Double3.zero;
+            
+            for (int i = 0; i < numPoints; i++) {
+                float t = (float)i / numSegments;
+                double angle = t * arcAngleRad;
+                
+                // Rotate from the offset start position
+                Double3 rotatedPos = RotateAroundAxis(startPosition, rotationAxis, angle);
+                Double3 surfacePoint = rotatedPos * (_sphereRadius + motionHeight);
+                
+                if (_isMollweide) {
+                    lineRenderer.SetPosition(i, BaseForceRenderer.ProjectPosition(rotatedPos, _sphereRadius));
+                } else {
+                    lineRenderer.SetPosition(i, surfacePoint.ToVector3());
+                }
+                
+                if (i == numPoints - 1) {
+                    lastPoint = surfacePoint;
+                    lastUnitPoint = rotatedPos;
+                }
+            }
+            
+            lineRenderer.startColor = color;
+            lineRenderer.endColor = color;
+            float lineWidth = GetLineWidth(_scaledValues.ComponentArcLineWidth);
+            lineRenderer.startWidth = lineWidth;
+            lineRenderer.endWidth = lineWidth;
+            
+            // Add arrow head (smaller than ghost cell arrows)
+            float arrowHeadLength = _scaledValues.ComponentArrowHeadLength * 0.6f;
+            CreateEdgeArrowHead(lastPoint, lastUnitPoint, direction, color, lineWidth, arrowHeadLength, objects);
+        }
+        
+        /// <summary>
+        /// Rotates a vector around an axis by the specified angle (radians) using Rodrigues' formula.
+        /// </summary>
+        Double3 RotateAroundAxis(Double3 v, Double3 axis, double angleRad) {
+            double cos = Math.Cos(angleRad);
+            double sin = Math.Sin(angleRad);
+            return v * cos + Double3.Cross(axis, v) * sin + axis * Double3.Dot(axis, v) * (1 - cos);
+        }
+        
+        /// <summary>
+        /// Creates an arrow head for an edge component arrow.
+        /// </summary>
+        void CreateEdgeArrowHead(
+            Double3 tipPoint,
+            Double3 tipUnitPoint,
+            Double3 direction,
+            Color color,
+            float lineWidth,
+            float headLength,
+            List<GameObject> objects) {
+            
+            var arrowObj = BaseForceRenderer.CreateChildObject(_parent, "ComponentArrowHead");
+            objects.Add(arrowObj);
+            
+            var arrowRenderer = arrowObj.AddComponent<LineRenderer>();
+            arrowRenderer.material = BaseForceRenderer.GetMotionArcMaterial();
+            arrowRenderer.useWorldSpace = false;
+            arrowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            arrowRenderer.receiveShadows = false;
+            arrowRenderer.alignment = _isMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+            arrowRenderer.positionCount = 3;
+            
+            if (_isMollweide) {
+                Vector3 tipPos2D = BaseForceRenderer.ProjectPosition(tipUnitPoint, _sphereRadius);
+                
+                // Calculate 2D direction from a small step backward
+                Double3 prevPoint = (tipUnitPoint - direction * 0.01).normalized;
+                Vector3 prevPos2D = BaseForceRenderer.ProjectPosition(prevPoint, _sphereRadius);
+                
+                Vector3 dir2D = BaseForceRenderer.SafeDirection2D(prevPos2D, tipPos2D, Vector3.up);
+                Vector3 perp2D = new Vector3(-dir2D.y, dir2D.x, 0);
+                
+                float headLen2D = headLength * 0.5f;
+                Vector3 leftEnd2D = tipPos2D - dir2D * headLen2D + perp2D * headLen2D * 0.5f;
+                Vector3 rightEnd2D = tipPos2D - dir2D * headLen2D - perp2D * headLen2D * 0.5f;
+                
+                arrowRenderer.SetPosition(0, leftEnd2D);
+                arrowRenderer.SetPosition(1, tipPos2D);
+                arrowRenderer.SetPosition(2, rightEnd2D);
+            } else {
+                // 3D arrow head
+                Double3 radial = tipUnitPoint;
+                Double3 perp = Double3.Cross(radial, direction).normalized;
+                
+                float headAngleRad = _settings.MotionArrowHeadAngle * Mathf.Deg2Rad;
+                double cos = Math.Cos(headAngleRad);
+                double sin = Math.Sin(headAngleRad);
+                
+                Double3 leftWing = (-direction * cos + perp * sin).normalized;
+                Double3 rightWing = (-direction * cos - perp * sin).normalized;
+                
+                Double3 leftEnd = tipPoint + leftWing * headLength;
+                Double3 rightEnd = tipPoint + rightWing * headLength;
+                
+                arrowRenderer.SetPosition(0, leftEnd.ToVector3());
+                arrowRenderer.SetPosition(1, tipPoint.ToVector3());
+                arrowRenderer.SetPosition(2, rightEnd.ToVector3());
+            }
+            
+            arrowRenderer.startColor = color;
+            arrowRenderer.endColor = color;
+            arrowRenderer.startWidth = lineWidth;
+            arrowRenderer.endWidth = lineWidth;
+        }
+        
+        /// <summary>
+        /// Creates a small point marker at an edge when the component magnitude is negligible.
+        /// </summary>
+        void CreateEdgePoint(Double3 position, Color color, float motionHeight, List<GameObject> objects) {
+            var pointObj = BaseForceRenderer.CreateChildObject(_parent, "ComponentPoint");
+            objects.Add(pointObj);
+            
+            var lineRenderer = pointObj.AddComponent<LineRenderer>();
+            lineRenderer.material = BaseForceRenderer.GetMotionArcMaterial();
+            lineRenderer.useWorldSpace = false;
+            lineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineRenderer.receiveShadows = false;
+            lineRenderer.alignment = _isMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+            lineRenderer.loop = true;
+            
+            // Draw a small circle as a point marker
+            float pointRadius = _scaledValues.ComponentArcLineWidth * 1.5f;
+            int segments = 8;
+            lineRenderer.positionCount = segments;
+            
+            if (_isMollweide) {
+                Vector3 center = BaseForceRenderer.ProjectPosition(position, _sphereRadius);
+                for (int i = 0; i < segments; i++) {
+                    float angle = (float)i / segments * Mathf.PI * 2f;
+                    Vector3 offset = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0) * pointRadius;
+                    lineRenderer.SetPosition(i, center + offset);
+                }
+            } else {
+                Double3 surfacePos = position * (_sphereRadius + motionHeight);
+                BaseForceRenderer.GetPerpendicularVectors(position.ToVector3(), out Vector3 perp1, out Vector3 perp2);
+                
+                for (int i = 0; i < segments; i++) {
+                    float angle = (float)i / segments * Mathf.PI * 2f;
+                    Vector3 offset = (perp1 * Mathf.Cos(angle) + perp2 * Mathf.Sin(angle)) * pointRadius;
+                    lineRenderer.SetPosition(i, surfacePos.ToVector3() + offset);
+                }
+            }
+            
+            lineRenderer.startColor = color;
+            lineRenderer.endColor = color;
+            float lineWidth = GetLineWidth(_scaledValues.ComponentArcLineWidth * 0.5f);
+            lineRenderer.startWidth = lineWidth;
+            lineRenderer.endWidth = lineWidth;
+        }
+        
         #endregion
     }
 }

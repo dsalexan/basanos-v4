@@ -265,8 +265,8 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Gets the basement type for a cell.
         /// </summary>
-        public BasementType GetBasementType(int cellIndex) {
-            return GetCellData(cellIndex).Basement;
+        public CrustalBasementType GetBasementType(int cellIndex) {
+            return GetCellData(cellIndex).crustalBasement;
         }
         
         /// <summary>

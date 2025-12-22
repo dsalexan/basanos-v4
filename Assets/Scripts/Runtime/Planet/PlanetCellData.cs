@@ -1,35 +1,7 @@
 using System;
+using UnityEngine.Serialization;
 
 namespace Basanos.Runtime.Planet {
-    #region Enums
-    
-    /// <summary>
-    /// Classification of crustal basement type.
-    /// </summary>
-    public enum BasementType : byte {
-        /// <summary>Oceanic crust - denser, thinner, younger.</summary>
-        Oceanic = 0,
-        /// <summary>Continental crust - lighter, thicker, older.</summary>
-        Continental = 1
-    }
-    
-    /// <summary>
-    /// Sub-classification for continental crust types.
-    /// Only meaningful when BasementType is Continental.
-    /// </summary>
-    public enum ContinentalKind : byte {
-        /// <summary>Generic continental crust with moderate properties.</summary>
-        Generic = 0,
-        /// <summary>Cratonic crust - ancient, cold, strong, low mobility.</summary>
-        Craton = 1,
-        /// <summary>Orogenic crust - hot, weak, high mobility (mountain belts).</summary>
-        Orogen = 2
-    }
-    
-    #endregion
-    
-    #region PlanetCellData
-    
     /// <summary>
     /// Comprehensive data for a single planetary cell.
     /// Contains material properties, terrain information, and ecological data.
@@ -60,7 +32,7 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Classification of crustal basement (Oceanic or Continental).
         /// </summary>
-        public BasementType Basement;
+        public CrustalBasementType crustalBasement;
         
         /// <summary>
         /// Sub-classification for continental crust (Craton, Orogen, Generic).
@@ -139,7 +111,7 @@ namespace Basanos.Runtime.Planet {
             Thickness = thickness;
             
             // Default tectonic classification
-            Basement = BasementType.Oceanic;
+            crustalBasement = CrustalBasementType.Oceanic;
             ContinentalKind = ContinentalKind.Generic;
             SedimentThickness = 0f;
             OceanicAge = 0.5f;
@@ -160,14 +132,14 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public PlanetCellData(
             double stiffness, double thickness,
-            BasementType basement, ContinentalKind continentalKind,
+            CrustalBasementType crustalBasement, ContinentalKind continentalKind,
             float sedimentThickness, float oceanicAge,
             float tensileStrength, float cohesion, float frictionCoeff, float compressYield,
             float mobility, float densityProxy) {
             
             Stiffness = stiffness;
             Thickness = thickness;
-            Basement = basement;
+            this.crustalBasement = crustalBasement;
             ContinentalKind = continentalKind;
             SedimentThickness = sedimentThickness;
             OceanicAge = oceanicAge;
@@ -261,33 +233,33 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Creates a PlanetCellData with defaults for the given basement type.
         /// </summary>
-        public static PlanetCellData CreateDefault(BasementType basement, ContinentalKind kind = ContinentalKind.Generic) {
-            return basement switch {
-                BasementType.Oceanic => new PlanetCellData(
+        public static PlanetCellData CreateDefault(CrustalBasementType crustalBasement, ContinentalKind kind = ContinentalKind.Generic) {
+            return crustalBasement switch {
+                CrustalBasementType.Oceanic => new PlanetCellData(
                     DefaultOceanicStiffness, 1.0,
-                    BasementType.Oceanic, ContinentalKind.Generic,
+                    CrustalBasementType.Oceanic, ContinentalKind.Generic,
                     0f, 0.5f,
                     DefaultOceanicTensileStrength, DefaultOceanicCohesion, DefaultFrictionCoeff, DefaultCompressYield,
                     DefaultOceanicMobility, DefaultOceanicDensity),
                     
-                BasementType.Continental => kind switch {
+                CrustalBasementType.Continental => kind switch {
                     ContinentalKind.Craton => new PlanetCellData(
                         DefaultCratonStiffness, 1.0,
-                        BasementType.Continental, ContinentalKind.Craton,
+                        CrustalBasementType.Continental, ContinentalKind.Craton,
                         0f, 0f,
                         DefaultCratonTensileStrength, DefaultCratonCohesion, DefaultFrictionCoeff, DefaultCompressYield,
                         DefaultCratonMobility, DefaultContinentalDensity),
                         
                     ContinentalKind.Orogen => new PlanetCellData(
                         DefaultContinentalStiffness * 0.5, 1.0,
-                        BasementType.Continental, ContinentalKind.Orogen,
+                        CrustalBasementType.Continental, ContinentalKind.Orogen,
                         0f, 0f,
                         DefaultContinentalTensileStrength * 0.6f, DefaultContinentalCohesion * 0.5f, DefaultFrictionCoeff * 0.8f, DefaultCompressYield,
                         DefaultOrogenMobility, DefaultContinentalDensity),
                         
                     _ => new PlanetCellData(
                         DefaultContinentalStiffness, 1.0,
-                        BasementType.Continental, ContinentalKind.Generic,
+                        CrustalBasementType.Continental, ContinentalKind.Generic,
                         0f, 0f,
                         DefaultContinentalTensileStrength, DefaultContinentalCohesion, DefaultFrictionCoeff, DefaultCompressYield,
                         DefaultContinentalMobility, DefaultContinentalDensity)
@@ -298,6 +270,4 @@ namespace Basanos.Runtime.Planet {
         
         #endregion
     }
-    
-    #endregion
 }

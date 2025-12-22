@@ -10,6 +10,7 @@ using UnityEngine;
 namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
     /// <summary>
     /// Handles feature splitting based on failed edges using connected components algorithm.
+    /// Updated to use CanonicalEdgeKey for edge identification.
     /// </summary>
     public static class FeatureSplitter {
         #region Connected Components
@@ -19,21 +20,35 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// Uses BFS to identify isolated groups of cells.
         /// </summary>
         /// <param name="cells">Set of all cell indices in the feature.</param>
-        /// <param name="failedEdges">List of edge failure results.</param>
+        /// <param name="failedEdges">List of edge analysis records that have failed.</param>
         /// <param name="dual">The dual mesh for neighbor lookup.</param>
         /// <returns>List of connected components, each as a set of cell indices.</returns>
         public static List<HashSet<int>> FindConnectedComponents(
             HashSet<int> cells,
-            List<EdgeFailureResult> failedEdges,
+            List<EdgeAnalysisRecord> failedEdges,
             Dual dual) {
             
-            // Build set of failed edge pairs that cause splitting
+            // Build set of broken connections from failed edges that cause splitting
             var brokenConnections = new HashSet<(int, int)>();
             foreach (var edge in failedEdges) {
-                if (edge.CausesSplit) {
-                    brokenConnections.Add(edge.CanonicalKey);
-                }
+                if (edge.CausesSplit)
+                    brokenConnections.Add((edge.Key.ACell, edge.Key.BCell));
             }
+            
+            return FindConnectedComponentsWithBrokenEdges(cells, brokenConnections, dual);
+        }
+        
+        /// <summary>
+        /// Finds connected components given a set of canonical edge keys representing broken edges.
+        /// </summary>
+        public static List<HashSet<int>> FindConnectedComponentsFromKeys(
+            HashSet<int> cells,
+            IEnumerable<CanonicalEdgeKey> brokenEdgeKeys,
+            Dual dual) {
+            
+            var brokenConnections = new HashSet<(int, int)>();
+            foreach (var key in brokenEdgeKeys)
+                brokenConnections.Add((key.ACell, key.BCell));
             
             return FindConnectedComponentsWithBrokenEdges(cells, brokenConnections, dual);
         }
@@ -50,7 +65,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             var visited = new HashSet<int>();
             
             foreach (int startCell in cells) {
-                if (visited.Contains(startCell)) continue;
+                if (visited.Contains(startCell))
+                    continue;
                 
                 // BFS to find all cells connected to startCell
                 var component = new HashSet<int>();
@@ -65,17 +81,20 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                     
                     foreach (int neighbor in neighbors) {
                         // Skip if not in feature
-                        if (!cells.Contains(neighbor)) continue;
+                        if (!cells.Contains(neighbor))
+                            continue;
                         
                         // Skip if already visited
-                        if (visited.Contains(neighbor)) continue;
+                        if (visited.Contains(neighbor))
+                            continue;
                         
-                        // Check if connection is broken
+                        // Check if connection is broken (canonical ordering)
                         var edgeKey = current < neighbor 
                             ? (current, neighbor) 
                             : (neighbor, current);
                         
-                        if (brokenConnections.Contains(edgeKey)) continue;
+                        if (brokenConnections.Contains(edgeKey))
+                            continue;
                         
                         // Connection is intact - add to component
                         visited.Add(neighbor);
@@ -105,7 +124,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// <param name="dual">The dual mesh.</param>
         /// <returns>List of normalized direction vectors forming the boundary polygon.</returns>
         public static List<Double3> ReconstructPolygon(HashSet<int> cells, Dual dual) {
-            if (cells.Count == 0) return new List<Double3>();
+            if (cells.Count == 0)
+                return new List<Double3>();
             
             // Create a temporary CellCollection to use its boundary tracing
             var collection = new CellCollection(dual, cells);
@@ -120,12 +140,12 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// Computes the centroid of a cell set.
         /// </summary>
         public static Double3 ComputeCentroid(HashSet<int> cells, Dual dual) {
-            if (cells.Count == 0) return Double3.zero;
+            if (cells.Count == 0)
+                return Double3.zero;
             
             Double3 sum = Double3.zero;
-            foreach (int cellIndex in cells) {
+            foreach (int cellIndex in cells)
                 sum = sum + dual.GetCell(cellIndex).Centre;
-            }
             
             return (sum / cells.Count).normalized;
         }
@@ -155,17 +175,12 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         }
         
         /// <summary>
-        /// Analyzes a feature for potential splits and prepares component data.
-        /// Does not modify the feature - call ApplySplit to actually perform the split.
+        /// Analyzes a feature for potential splits using EdgeAnalysisRecord list.
         /// </summary>
-        /// <param name="feature">The feature to analyze.</param>
-        /// <param name="cellCollection">The feature's cell collection.</param>
-        /// <param name="failedEdges">Failed edges from tectonic analysis.</param>
-        /// <returns>Split result with components and polygons.</returns>
         public static SplitResult PrepareSplit(
             Feature feature,
             CellCollection cellCollection,
-            List<EdgeFailureResult> failedEdges) {
+            List<EdgeAnalysisRecord> failedEdges) {
             
             var result = new SplitResult {
                 Success = false,
@@ -184,9 +199,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                     result.Success = true;
                     result.ErrorMessage = "No split needed - feature remains connected.";
                     
-                    if (result.ComponentCount == 1) {
+                    if (result.ComponentCount == 1)
                         result.ComponentPolygons.Add(feature.SphericalPolygon);
-                    }
                     return result;
                 }
                 
@@ -197,9 +211,62 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                         Debug.LogWarning($"FeatureSplitter: Component with {component.Count} cells produced invalid polygon with {polygon.Count} vertices.");
                         // Use cell centers as fallback
                         polygon = new List<Double3>();
-                        foreach (int cellIndex in component) {
+                        foreach (int cellIndex in component)
                             polygon.Add(dual.GetCell(cellIndex).Centre);
-                        }
+                        polygon = CellCollection.SortByPolarAngleWithData(polygon, p => p);
+                    }
+                    result.ComponentPolygons.Add(polygon);
+                }
+                
+                result.Success = true;
+            }
+            catch (Exception ex) {
+                result.Success = false;
+                result.ErrorMessage = $"Split preparation failed: {ex.Message}";
+                Debug.LogError($"FeatureSplitter error: {ex}");
+            }
+            
+            return result;
+        }
+        
+        /// <summary>
+        /// Analyzes a feature for potential splits using CanonicalEdgeKey list.
+        /// </summary>
+        public static SplitResult PrepareSplitFromEdgeKeys(
+            Feature feature,
+            CellCollection cellCollection,
+            List<CanonicalEdgeKey> failedEdgeKeys) {
+            
+            var result = new SplitResult {
+                Success = false,
+                Components = new List<HashSet<int>>(),
+                ComponentPolygons = new List<List<Double3>>()
+            };
+            
+            try {
+                var dual = cellCollection.Dual;
+                
+                // Find connected components
+                result.Components = FindConnectedComponentsFromKeys(cellCollection.Set, failedEdgeKeys, dual);
+                result.ComponentCount = result.Components.Count;
+                
+                if (result.ComponentCount <= 1) {
+                    result.Success = true;
+                    result.ErrorMessage = "No split needed - feature remains connected.";
+                    
+                    if (result.ComponentCount == 1)
+                        result.ComponentPolygons.Add(feature.SphericalPolygon);
+                    return result;
+                }
+                
+                // Reconstruct polygons for each component
+                foreach (var component in result.Components) {
+                    var polygon = ReconstructPolygon(component, dual);
+                    if (polygon.Count < 3) {
+                        Debug.LogWarning($"FeatureSplitter: Component with {component.Count} cells produced invalid polygon with {polygon.Count} vertices.");
+                        polygon = new List<Double3>();
+                        foreach (int cellIndex in component)
+                            polygon.Add(dual.GetCell(cellIndex).Centre);
                         polygon = CellCollection.SortByPolarAngleWithData(polygon, p => p);
                     }
                     result.ComponentPolygons.Add(polygon);
@@ -232,19 +299,18 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             
             var newFeatureIds = new List<string>();
             
-            if (!splitResult.Success || splitResult.ComponentCount <= 1) {
+            if (!splitResult.Success || splitResult.ComponentCount <= 1)
                 return newFeatureIds;
-            }
             
             // Update original feature with largest component (index 0)
-            if (splitResult.ComponentPolygons.Count > 0 && splitResult.ComponentPolygons[0].Count >= 3) {
+            if (splitResult.ComponentPolygons.Count > 0 && splitResult.ComponentPolygons[0].Count >= 3)
                 originalFeature.SphericalPolygon = new List<Double3>(splitResult.ComponentPolygons[0]);
-            }
             
             // Create new features for remaining components
             for (int i = 1; i < splitResult.ComponentCount; i++) {
                 var polygon = splitResult.ComponentPolygons[i];
-                if (polygon.Count < 3) continue;
+                if (polygon.Count < 3)
+                    continue;
                 
                 var newFeature = new Feature(
                     Guid.NewGuid().ToString(),
@@ -284,7 +350,6 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// Generates a slightly different color for split components.
         /// </summary>
         private static Color GenerateSplitColor(Color baseColor, int componentIndex) {
-            // Shift hue slightly for each component
             Color.RGBToHSV(baseColor, out float h, out float s, out float v);
             h = (h + 0.1f * componentIndex) % 1f;
             return Color.HSVToRGB(h, s, v);

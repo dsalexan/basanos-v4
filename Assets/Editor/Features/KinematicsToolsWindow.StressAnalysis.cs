@@ -372,6 +372,7 @@ namespace Basanos.Editor.Features {
         
         /// <summary>
         /// Updates the stress visualization with current settings.
+        /// Applies colors to both the planet mesh and the feature mesh.
         /// </summary>
         void UpdateStressVisualization() {
             if (!_hasStressResult || _stressResult == null || !_stressResult.Success) return;
@@ -414,11 +415,16 @@ namespace Basanos.Editor.Features {
             }
             
             _planetRenderer.UpdateCellColors(colors);
+            
+            // Also apply colors to the feature mesh
+            ApplyCellColorsToSelectedFeatureMesh(stressColors);
+            
             SceneView.RepaintAll();
         }
         
         /// <summary>
         /// Shows displacement visualization.
+        /// Applies colors to both the planet mesh and the feature mesh.
         /// </summary>
         void ShowDisplacementVisualization() {
             if (!_hasStressResult || _stressResult == null || !_stressResult.Success) return;
@@ -436,20 +442,27 @@ namespace Basanos.Editor.Features {
                 new Color(0.2f, 0.2f, 0.2f, 0.5f));
             
             _planetRenderer.UpdateCellColors(colors);
+            
+            // Also apply colors to the feature mesh
+            ApplyCellColorsToSelectedFeatureMesh(displacementColors);
+            
             _isVisualizingStress = true;
             SceneView.RepaintAll();
         }
         
         /// <summary>
-        /// Hides the stress visualization.
+        /// Hides the stress visualization and restores original colors.
         /// </summary>
         void HideStressVisualization() {
             if (_planetRenderer == null) return;
             
-            // Reset to default colors
+            // Reset to default colors on planet mesh
             var planetSettings = PlanetSettings.GetInstance();
             var colors = _planetRenderer.ComputeCellsColors(planetSettings.GetResolution(), null);
             _planetRenderer.UpdateCellColors(colors);
+            
+            // Also restore the feature mesh colors
+            RestoreSelectedFeatureMeshColors();
             
             _isVisualizingStress = false;
             SceneView.RepaintAll();

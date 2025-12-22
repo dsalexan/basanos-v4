@@ -3,8 +3,7 @@ using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
 using UnityEditor;
 using UnityEngine;
-
-namespace Basanos.Topology.Editor.Debug {
+namespace Basanos.Topology.Editor.TopologyDebug {
     /// <summary>
     /// Syncs Interaction selection to the topology debug overlay so Scene view redraws follow the current selection.
     /// </summary>

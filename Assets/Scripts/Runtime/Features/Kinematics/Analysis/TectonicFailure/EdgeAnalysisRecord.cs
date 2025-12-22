@@ -25,22 +25,19 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
     
     #endregion
     
-    #region EdgeFailureResult
+    #region EdgeAnalysisRecord
     
     /// <summary>
-    /// Result of tectonic failure analysis for a single edge between two cells.
-    /// Contains edge geometry, residual kinematics, and failure state.
+    /// Complete analysis record for a single edge between two cells.
+    /// Contains edge geometry, residual kinematics, failure ratios, and multi-band visualization weights.
     /// All kinematic values are based on RESIDUAL velocities (after subtracting rigid motion).
     /// </summary>
     [Serializable]
-    public struct EdgeFailureResult {
+    public struct EdgeAnalysisRecord {
         #region Edge Identification
         
-        /// <summary>Index of the first cell.</summary>
-        public int CellA;
-        
-        /// <summary>Index of the second cell.</summary>
-        public int CellB;
+        /// <summary>Canonical key identifying this edge.</summary>
+        public CanonicalEdgeKey Key;
         
         #endregion
         
@@ -50,23 +47,23 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// Midpoint of the edge on the unit sphere.
         /// Computed as normalized average of cell centers.
         /// </summary>
-        public Double3 EdgeMidpoint;
+        public Double3 Midpoint;
         
         /// <summary>
         /// Normal direction perpendicular to edge in tangent plane at midpoint.
-        /// Points from CellA toward CellB (approximately).
-        /// Positive DeltaV_Normal = opening/divergence.
+        /// Points from ACell toward BCell (approximately).
+        /// Positive DvNormal = opening/divergence.
         /// </summary>
-        public Double3 EdgeNormal;
+        public Double3 Normal;
         
         /// <summary>
         /// Tangent direction along the edge in tangent plane at midpoint.
         /// Used for computing shear component.
         /// </summary>
-        public Double3 EdgeTangent;
+        public Double3 Tangent;
         
         /// <summary>
-        /// Arc length (angular distance in radians) between cell centers.
+        /// Arc length between cell centers (great circle distance).
         /// </summary>
         public double ArcLength;
         
@@ -75,100 +72,96 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         #region Residual Kinematics
         
         /// <summary>
-        /// Normal component of RESIDUAL relative velocity (v_res_B - v_res_A) · EdgeNormal.
+        /// Normal component of RESIDUAL relative velocity (vRes[B] - vRes[A]) · Normal.
         /// Positive = opening/divergence (tension).
         /// Negative = closing/convergence (compression).
         /// </summary>
-        public double ResidualDeltaV_Normal;
+        public double DvNormal;
         
         /// <summary>
-        /// Tangential component of RESIDUAL relative velocity (v_res_B - v_res_A) · EdgeTangent.
+        /// Tangential component of RESIDUAL relative velocity (vRes[B] - vRes[A]) · Tangent.
         /// Non-zero = shear/strike-slip motion.
         /// </summary>
-        public double ResidualDeltaV_Tangent;
+        public double DvTangent;
+        
+        /// <summary>
+        /// Normal strain rate: DvNormal / ArcLength.
+        /// </summary>
+        public double StrainRateN;
+        
+        /// <summary>
+        /// Tangential strain rate: DvTangent / ArcLength.
+        /// </summary>
+        public double StrainRateT;
         
         #endregion
         
-        #region Individual Failure Ratios
+        #region Failure Ratios
         
         /// <summary>
-        /// Rift (tensile) failure ratio: opening rate / tensile strength.
+        /// Rift (tensile) failure ratio: opening stress proxy / tensile strength.
         /// Only positive when edge is opening.
         /// </summary>
         public double RiftRatio;
         
         /// <summary>
-        /// Thrust (compressive) failure ratio: closing rate / compressive yield.
+        /// Thrust (compressive) failure ratio: closing stress proxy / compressive yield.
         /// Only positive when edge is closing.
         /// </summary>
         public double ThrustRatio;
         
         /// <summary>
-        /// Shear (transform) failure ratio: shear rate / shear strength.
-        /// Based on Mohr-Coulomb criterion with residual compression as confining pressure.
+        /// Shear (transform) failure ratio: shear stress proxy / shear strength.
+        /// Based on Mohr-Coulomb criterion with compression as confining pressure.
         /// </summary>
         public double ShearRatio;
-        
-        #endregion
-        
-        #region Failure State
-        
-        /// <summary>
-        /// The dominant failure mode at this edge.
-        /// </summary>
-        public FailureMode Mode;
         
         /// <summary>
         /// Maximum of all failure ratios: max(RiftRatio, ThrustRatio, ShearRatio).
         /// </summary>
-        public double MaxFailureRatio;
+        public double MaxRatio;
         
         /// <summary>
-        /// Whether the edge would fail right now (MaxFailureRatio >= 1).
+        /// The dominant failure mode at this edge (highest ratio).
+        /// </summary>
+        public FailureMode DominantMode;
+        
+        #endregion
+        
+        #region Status Flags
+        
+        /// <summary>
+        /// Whether the edge would fail right now (MaxRatio >= 1).
         /// </summary>
         public bool WouldFailNow;
         
         /// <summary>
-        /// Whether this edge is a future hotspot (high ratio but not yet failed).
-        /// Set by the analysis based on percentile/threshold configuration.
+        /// Whether this edge is a hotspot (high ratio but not yet failed).
+        /// Set based on percentile/threshold configuration.
         /// </summary>
-        public bool IsFutureHotspot;
+        public bool IsHotspot;
         
         #endregion
         
-        #region Legacy Compatibility (computed from residuals)
+        #region Multi-Band Visualization Weights
         
         /// <summary>
-        /// Alias for ResidualDeltaV_Normal for legacy code compatibility.
+        /// Normalized weight for rift contribution (0-1).
+        /// Used for multi-band visualization.
         /// </summary>
-        public double DeltaV_Normal {
-            get => ResidualDeltaV_Normal;
-            set => ResidualDeltaV_Normal = value;
-        }
+        public float WeightRift;
         
         /// <summary>
-        /// Alias for ResidualDeltaV_Tangent for legacy code compatibility.
+        /// Normalized weight for thrust contribution (0-1).
+        /// Used for multi-band visualization.
         /// </summary>
-        public double DeltaV_Tangent {
-            get => ResidualDeltaV_Tangent;
-            set => ResidualDeltaV_Tangent = value;
-        }
+        public float WeightThrust;
         
         /// <summary>
-        /// Alias for MaxFailureRatio for legacy code compatibility.
+        /// Normalized weight for shear contribution (0-1).
+        /// Used for multi-band visualization.
         /// </summary>
-        public double FailureRatio {
-            get => MaxFailureRatio;
-            set => MaxFailureRatio = value;
-        }
-        
-        /// <summary>
-        /// Alias for WouldFailNow for legacy code compatibility.
-        /// </summary>
-        public bool HasFailed {
-            get => WouldFailNow;
-            set => WouldFailNow = value;
-        }
+        public float WeightShear;
         
         #endregion
         
@@ -177,55 +170,24 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// <summary>
         /// Gets whether this edge is under tension (positive normal component).
         /// </summary>
-        public bool IsUnderTension => ResidualDeltaV_Normal > 0;
+        public bool IsUnderTension => DvNormal > 0;
         
         /// <summary>
         /// Gets whether this edge is under compression (negative normal component).
         /// </summary>
-        public bool IsUnderCompression => ResidualDeltaV_Normal < 0;
+        public bool IsUnderCompression => DvNormal < 0;
         
         /// <summary>
         /// Gets whether this failure causes feature splitting.
         /// Rift, Transform, and Transtension failures split; Thrust and Transpression do not.
         /// </summary>
         public bool CausesSplit => WouldFailNow && 
-            (Mode == FailureMode.Rift || Mode == FailureMode.Transform || Mode == FailureMode.Transtension);
-        
-        /// <summary>
-        /// Gets a canonical edge key (smaller index first) for deduplication.
-        /// </summary>
-        public (int, int) CanonicalKey => CellA < CellB ? (CellA, CellB) : (CellB, CellA);
+            (DominantMode == FailureMode.Rift || DominantMode == FailureMode.Transform || DominantMode == FailureMode.Transtension);
         
         /// <summary>
         /// Gets whether this edge has significant oblique motion (both normal and shear).
         /// </summary>
-        public bool IsOblique => Mode == FailureMode.Transtension || Mode == FailureMode.Transpression;
-        
-        #endregion
-        
-        #region Constructors
-        
-        /// <summary>
-        /// Creates an EdgeFailureResult with cell indices.
-        /// Other fields must be populated separately.
-        /// </summary>
-        public EdgeFailureResult(int cellA, int cellB) {
-            CellA = cellA;
-            CellB = cellB;
-            EdgeMidpoint = Double3.zero;
-            EdgeNormal = Double3.zero;
-            EdgeTangent = Double3.zero;
-            ArcLength = 0;
-            ResidualDeltaV_Normal = 0;
-            ResidualDeltaV_Tangent = 0;
-            RiftRatio = 0;
-            ThrustRatio = 0;
-            ShearRatio = 0;
-            Mode = FailureMode.None;
-            MaxFailureRatio = 0;
-            WouldFailNow = false;
-            IsFutureHotspot = false;
-        }
+        public bool IsOblique => DominantMode == FailureMode.Transtension || DominantMode == FailureMode.Transpression;
         
         #endregion
         
@@ -243,20 +205,20 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             out Double3 midpoint, out Double3 normal, out Double3 tangent) {
             
             // Midpoint on sphere
-            midpoint = (posA + posB).normalized;
+            Double3 upA = posA.normalized;
+            Double3 upB = posB.normalized;
+            midpoint = (upA + upB).normalized;
             
-            // Edge tangent direction (along the edge in tangent plane at midpoint)
-            Double3 edge = posB - posA;
-            tangent = edge - midpoint * Double3.Dot(edge, midpoint);
+            // Chord direction projected to tangent plane at midpoint
+            Double3 chord = posB - posA;
+            tangent = chord - midpoint * Double3.Dot(chord, midpoint);
             double tangentMag = tangent.magnitude;
-            if (tangentMag > Double3.kEpsilon) {
+            if (tangentMag > Double3.kEpsilon)
                 tangent = tangent / tangentMag;
-            } else {
+            else
                 tangent = Double3.zero;
-            }
             
-            // Edge normal (perpendicular to tangent, in tangent plane)
-            // Points roughly from A toward B
+            // Normal perpendicular to tangent, in tangent plane at midpoint
             normal = Double3.Cross(midpoint, tangent);
             double normalMag = normal.magnitude;
             if (normalMag > Double3.kEpsilon) {
@@ -264,9 +226,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 
                 // Ensure normal points from A toward B
                 Double3 aToB = posB - posA;
-                if (Double3.Dot(normal, aToB) < 0) {
+                if (Double3.Dot(normal, aToB) < 0)
                     normal = -normal;
-                }
             } else {
                 normal = Double3.zero;
             }
@@ -276,20 +237,14 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// Determines the dominant failure mode from individual ratios.
         /// Includes oblique mode detection (transtension/transpression).
         /// </summary>
-        /// <param name="riftRatio">Rift failure ratio.</param>
-        /// <param name="thrustRatio">Thrust failure ratio.</param>
-        /// <param name="shearRatio">Shear failure ratio.</param>
-        /// <param name="obliqueThreshold">Threshold for considering oblique motion (default 0.3).</param>
-        /// <returns>The dominant failure mode.</returns>
         public static FailureMode DetermineDominantMode(
             double riftRatio, double thrustRatio, double shearRatio,
             double obliqueThreshold = 0.3) {
             
             double maxRatio = Math.Max(Math.Max(riftRatio, thrustRatio), shearRatio);
             
-            if (maxRatio < Double3.kEpsilon) {
+            if (maxRatio < Double3.kEpsilon)
                 return FailureMode.None;
-            }
             
             // Check for oblique modes (significant both normal and shear)
             bool hasSignificantShear = shearRatio >= obliqueThreshold * maxRatio;
@@ -297,23 +252,36 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             bool hasSignificantThrust = thrustRatio >= obliqueThreshold * maxRatio;
             
             // Transtension: significant rift + shear
-            if (hasSignificantRift && hasSignificantShear && riftRatio > thrustRatio) {
+            if (hasSignificantRift && hasSignificantShear && riftRatio > thrustRatio)
                 return FailureMode.Transtension;
-            }
             
             // Transpression: significant thrust + shear
-            if (hasSignificantThrust && hasSignificantShear && thrustRatio > riftRatio) {
+            if (hasSignificantThrust && hasSignificantShear && thrustRatio > riftRatio)
                 return FailureMode.Transpression;
-            }
             
             // Pure modes - pick the maximum
-            if (riftRatio >= thrustRatio && riftRatio >= shearRatio) {
+            if (riftRatio >= thrustRatio && riftRatio >= shearRatio)
                 return FailureMode.Rift;
-            }
-            if (thrustRatio >= riftRatio && thrustRatio >= shearRatio) {
+            if (thrustRatio >= riftRatio && thrustRatio >= shearRatio)
                 return FailureMode.Thrust;
-            }
             return FailureMode.Transform;
+        }
+        
+        /// <summary>
+        /// Computes normalized weights for multi-band visualization.
+        /// </summary>
+        public static void ComputeBandWeights(double riftRatio, double thrustRatio, double shearRatio,
+            out float wRift, out float wThrust, out float wShear) {
+            
+            double sum = riftRatio + thrustRatio + shearRatio;
+            if (sum < Double3.kEpsilon) {
+                wRift = wThrust = wShear = 0f;
+                return;
+            }
+            
+            wRift = (float)(riftRatio / sum);
+            wThrust = (float)(thrustRatio / sum);
+            wShear = (float)(shearRatio / sum);
         }
         
         #endregion
@@ -321,3 +289,4 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
     
     #endregion
 }
+

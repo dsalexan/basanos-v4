@@ -1,3 +1,4 @@
+using System;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
@@ -9,6 +10,7 @@ namespace Basanos.Runtime.Features.Kinematics.Forces {
     /// The feature rotates around the specified axis (Euler pole) at a constant angular velocity.
     /// Used for modeling plate rotation around a fixed pole.
     /// </summary>
+    [Serializable]
     public class RotationalAxisForce : BaseForce {
         #region Fields
         

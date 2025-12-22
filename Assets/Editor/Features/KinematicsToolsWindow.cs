@@ -388,6 +388,44 @@ namespace Basanos.Editor.Features {
         }
 
         #endregion
+        
+        #region Shared Visualization Helpers
+        
+        /// <summary>
+        /// Applies the given cell colors to the FeatureObject mesh for the selected feature.
+        /// Used by both stress analysis and tectonic failure visualizations.
+        /// </summary>
+        /// <param name="cellColors">Dictionary mapping cell indices to colors.</param>
+        void ApplyCellColorsToSelectedFeatureMesh(Dictionary<int, Color> cellColors) {
+            if (_selectedFeature == null) return;
+            
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return;
+            
+            // Find the FeatureObject for the selected feature
+            var featureObject = featuresManager.GetComponentsInChildren<FeatureObject>()
+                .FirstOrDefault(fo => fo.FeatureID == _selectedFeature.ID);
+            
+            if (featureObject != null) {
+                featureObject.ApplyCellColorsToMesh(cellColors);
+            }
+        }
+        
+        /// <summary>
+        /// Restores the FeatureObject mesh to its original colors by regenerating it.
+        /// Used when hiding stress or tectonic failure visualizations.
+        /// </summary>
+        void RestoreSelectedFeatureMeshColors() {
+            if (_selectedFeature == null) return;
+            
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return;
+            
+            // Trigger visualization update to restore original colors
+            featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+        }
+        
+        #endregion
     }
     
     #endregion

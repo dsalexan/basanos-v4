@@ -265,20 +265,40 @@ namespace Basanos.Runtime.Planet {
 
             var copy = new List<Feature>(source.Count);
             foreach (var feature in source) {
-                // Deep copy forces list including Color and IsPreviewVisible
-                var forcesCopy = feature.PointForces?
-                    .Select(f => new PointTractionForce(f.AnchorPoint, f.Velocity, f.Color, f.IsPreviewVisible))
+                // Deep copy point forces
+                var pointForcesCopy = feature.PointForces?
+                    .Select(f => new PointTractionForce(f.AnchorPoint, f.Velocity, f.Color, f.IsPreviewVisible, f.VelocityInputUnit))
                     .ToList() ?? new List<PointTractionForce>();
 
-                copy.Add(new Feature(
+                // Deep copy trench forces
+                var trenchForcesCopy = feature.TrenchForces?
+                    .Select(f => new TrenchTractionForce(f.StartPoint, f.EndPoint, f.Velocity, f.Color, f.IsPreviewVisible, f.VelocityInputUnit))
+                    .ToList() ?? new List<TrenchTractionForce>();
+
+                // Deep copy rotational forces
+                var rotationalForcesCopy = feature.RotationalForces?
+                    .Select(f => new RotationalAxisForce(f.Axis, f.Velocity, f.Color, f.IsPreviewVisible, f.VelocityInputUnit))
+                    .ToList() ?? new List<RotationalAxisForce>();
+
+                var featureCopy = new Feature(
                     feature.ID,
                     feature.Type,
                     new List<Utilities.Mathematics.Double3>(feature.SphericalPolygon),
                     feature.StartTimestamp,
                     feature.EndTimestamp,
                     feature.VisualColor,
-                    forcesCopy
-                ));
+                    pointForcesCopy
+                );
+                
+                // Assign the other force lists
+                featureCopy.TrenchForces = trenchForcesCopy;
+                featureCopy.RotationalForces = rotationalForcesCopy;
+                
+                // Copy nested craton IDs
+                if (feature.NestedCratonIDs != null)
+                    featureCopy.NestedCratonIDs = new List<string>(feature.NestedCratonIDs);
+
+                copy.Add(featureCopy);
             }
             return copy;
         }

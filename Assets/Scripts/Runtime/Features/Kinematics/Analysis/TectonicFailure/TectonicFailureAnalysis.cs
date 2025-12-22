@@ -25,6 +25,15 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         
         /// <summary>Threshold for considering motion oblique (fraction of max ratio).</summary>
         public double ObliqueThreshold = 0.3;
+        
+        /// <summary>Normal traction coefficient for stress proxy computation (cn).</summary>
+        public double Cn = 1.0;
+        
+        /// <summary>Tangential traction coefficient for stress proxy computation (ct).</summary>
+        public double Ct = 1.0;
+        
+        /// <summary>Maximum ratio for visualization intensity normalization.</summary>
+        public double VizMaxRatio = 2.0;
     }
     
     #endregion
@@ -32,9 +41,9 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
     #region TectonicFailureAnalysis
     
     /// <summary>
-    /// Main orchestrator for residual-based tectonic failure analysis.
+    /// Edge-first residual-based tectonic failure analysis.
     /// Fits rigid motion to the feature, computes residual deformation velocities,
-    /// and applies failure criteria to residuals only.
+    /// and applies failure criteria to edges using residuals only.
     /// </summary>
     public class TectonicFailureAnalysis {
         #region Fields
@@ -46,6 +55,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         private QueryContext _queryContext;
         private FeatureVelocityComputer _velocityComputer;
         private TectonicFailureSettings _settings;
+        private NeighbourIndexCache _neighbourCache;
         
         #endregion
         
@@ -80,11 +90,15 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 _dual = cellCollection.Dual;
                 _resolution = _dual.Resolution;
                 _settings = settings ?? new TectonicFailureSettings();
+                _neighbourCache = NeighbourIndexCache.GetOrCreate(_dual);
                 
                 // Store configuration used
                 result.VelocityScale = _settings.VelocityScale;
                 result.HotspotThreshold = _settings.HotspotThreshold;
                 result.HotspotPercentile = _settings.HotspotPercentile;
+                result.Cn = _settings.Cn;
+                result.Ct = _settings.Ct;
+                result.VizMaxRatio = _settings.VizMaxRatio;
                 result.CellCount = _cellCollection.Set.Count;
                 
                 // Create query context for efficient cell data access
@@ -93,22 +107,22 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 _velocityComputer = new FeatureVelocityComputer();
                 
                 // Step 1: Compute per-cell velocities from forces
-                result.CellVelocities = _velocityComputer.ComputeCellVelocities(
+                var rawVelocities = _velocityComputer.ComputeCellVelocities(
                     _feature, _cellCollection, _queryContext, _settings.VelocityScale);
                 
-                if (result.CellVelocities.Count == 0) {
+                if (rawVelocities.Count == 0) {
                     result.Success = false;
                     result.ErrorMessage = "No cell velocities computed - check that feature has forces defined.";
                     return result;
                 }
                 
                 // Step A: Ensure velocities are tangent-projected
-                EnsureTangentVelocities(result.CellVelocities);
+                EnsureTangentVelocities(rawVelocities);
                 
                 // Step B: Build position dictionary and fit rigid motion
                 var positions = BuildPositionDictionary();
                 var fitResult = RigidMotionFitter.FitRigidMotion(
-                    _cellCollection.Set, positions, result.CellVelocities);
+                    _cellCollection.Set, positions, rawVelocities);
                 
                 if (!fitResult.Success) {
                     result.Success = false;
@@ -124,20 +138,20 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 result.MeanResidual = fitResult.ResidualMean;
                 result.MaxResidual = fitResult.ResidualMax;
                 
-                // Step C: Store residual velocities
-                result.CellResidualVelocities = fitResult.CellResiduals;
+                // Step C: Store per-cell debug data
+                StoreCellDebugData(result, rawVelocities, fitResult, positions);
                 
-                // Step D: Compute edge kinematics from residuals
-                ComputeEdgeFailures(result, fitResult.CellResiduals);
+                // Step D-G: Edge-first analysis using canonical iteration
+                ComputeEdgeAnalysis(result, fitResult.CellResiduals, positions);
                 
-                // Step E: Compute per-cell results
-                ComputeCellResults(result, fitResult);
-                
-                // Step F: Identify hotspots
+                // Step H: Identify hotspots
                 IdentifyHotspots(result);
                 
-                // Step G: Compute summary statistics and histograms
+                // Step I: Compute summary statistics and histograms
                 ComputeStatistics(result);
+                
+                // Step J: Compute cell aggregation from incident edges
+                ComputeCellAggregation(result);
                 
                 result.Success = true;
             }
@@ -164,9 +178,12 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 Double3 up = cell.Centre.normalized;
                 Double3 v = velocities[cellIndex];
                 
-                // Project to tangent plane: v = v - (v · up) * up
+                // Project to tangent plane: v = v - (v dot up) * up
                 v = v - up * Double3.Dot(v, up);
                 velocities[cellIndex] = v;
+                
+                // Assert tangent (debug)
+                Debug.Assert(Math.Abs(Double3.Dot(v, up)) < 1e-9, $"Velocity not tangent at cell {cellIndex}");
             }
         }
         
@@ -188,79 +205,127 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         
         #endregion
         
-        #region Step D: Edge Kinematics and Failure Criteria
+        #region Step C: Cell Debug Data
         
         /// <summary>
-        /// Computes edge kinematics and applies failure criteria using residual velocities.
+        /// Stores per-cell debug data for velocity arrow rendering.
         /// </summary>
-        private void ComputeEdgeFailures(TectonicFailureResult result, Dictionary<int, Double3> residualVelocities) {
-            var processedEdges = new HashSet<(int, int)>();
+        private void StoreCellDebugData(TectonicFailureResult result, 
+            Dictionary<int, Double3> rawVelocities,
+            RigidMotionFitResult fitResult,
+            Dictionary<int, Double3> positions) {
             
-            foreach (int cellA in _cellCollection.Set) {
-                var neighbors = _dual.Neighbourhood[cellA];
+            foreach (int cellIndex in _cellCollection.Set) {
+                var debugData = new PerCellDebugData {
+                    CellIndex = cellIndex,
+                    RawVelocity = rawVelocities.TryGetValue(cellIndex, out var raw) ? raw : Double3.zero,
+                    RigidVelocity = fitResult.CellRigidVelocities.TryGetValue(cellIndex, out var rigid) ? rigid : Double3.zero,
+                    ResidualVelocity = fitResult.CellResiduals.TryGetValue(cellIndex, out var res) ? res : Double3.zero
+                };
+                debugData.ResidualMagnitude = debugData.ResidualVelocity.magnitude;
                 
-                foreach (int cellB in neighbors) {
-                    // Skip if neighbor is not in the feature
-                    if (!_cellCollection.Set.Contains(cellB)) continue;
+                result.CellDebugData[cellIndex] = debugData;
+                result.CellPositions[cellIndex] = positions[cellIndex];
+            }
+        }
+        
+        #endregion
+        
+        #region Steps D-G: Edge Analysis
+        
+        /// <summary>
+        /// Performs edge-first analysis using canonical edge iteration.
+        /// </summary>
+        private void ComputeEdgeAnalysis(TectonicFailureResult result,
+            Dictionary<int, Double3> residualVelocities,
+            Dictionary<int, Double3> positions) {
+            
+            // Iterate over each cell in feature
+            foreach (int cell in _cellCollection.Set) {
+                var neighbours = _dual.Neighbourhood[cell];
+                
+                for (int ni = 0; ni < neighbours.Length; ni++) {
+                    int neighbour = neighbours[ni];
                     
-                    // Avoid processing the same edge twice
-                    var edgeKey = cellA < cellB ? (cellA, cellB) : (cellB, cellA);
-                    if (!processedEdges.Add(edgeKey)) continue;
+                    // Skip external edges (neighbour not in feature)
+                    if (!_cellCollection.Set.Contains(neighbour))
+                        continue;
                     
-                    // Compute edge kinematics from residuals
-                    var edgeResult = ComputeEdgeKinematics(cellA, cellB, residualVelocities);
+                    // Create canonical edge key
+                    if (!_neighbourCache.TryMakeCanonicalEdgeKey(cell, ni, out var key))
+                        continue;
                     
-                    // Apply failure criteria
-                    ApplyFailureCriteria(ref edgeResult);
+                    // Only process from canonical A-side to avoid duplicates
+                    if (key.ACell != cell)
+                        continue;
                     
-                    result.EdgeResults.Add(edgeResult);
+                    // Compute edge analysis record
+                    var record = ComputeEdgeRecord(key, residualVelocities, positions);
                     
-                    if (edgeResult.WouldFailNow) {
-                        result.FailedEdges.Add(edgeResult);
-                    }
+                    // Store in result (canonical key)
+                    result.EdgeRecords[key] = record;
+                    result.EdgeList.Add(record);
+                    
+                    // Store in directed lookup (both directions for mesh painting)
+                    result.DirectedEdgeLookup[(key.ACell, key.ANeighbourIndex)] = record;
+                    result.DirectedEdgeLookup[(key.BCell, key.BNeighbourIndex)] = record;
+                    
+                    if (record.WouldFailNow)
+                        result.FailedEdges.Add(record);
                 }
             }
         }
         
         /// <summary>
-        /// Computes edge kinematics (residual relative velocity decomposition) for a single edge.
+        /// Computes the analysis record for a single edge.
         /// </summary>
-        private EdgeFailureResult ComputeEdgeKinematics(int cellA, int cellB, 
-            Dictionary<int, Double3> residualVelocities) {
+        private EdgeAnalysisRecord ComputeEdgeRecord(CanonicalEdgeKey key,
+            Dictionary<int, Double3> residualVelocities,
+            Dictionary<int, Double3> positions) {
             
-            var result = new EdgeFailureResult(cellA, cellB);
+            var record = new EdgeAnalysisRecord { Key = key };
             
-            Double3 posA = _dual.GetCell(cellA).Centre;
-            Double3 posB = _dual.GetCell(cellB).Centre;
+            int cellA = key.ACell;
+            int cellB = key.BCell;
             
-            // Compute edge geometry on-the-fly
-            EdgeFailureResult.ComputeEdgeGeometry(posA, posB, 
-                out result.EdgeMidpoint, out result.EdgeNormal, out result.EdgeTangent);
+            Double3 posA = positions[cellA];
+            Double3 posB = positions[cellB];
+            
+            // Step E: Compute edge geometry at midpoint
+            EdgeAnalysisRecord.ComputeEdgeGeometry(posA, posB, 
+                out record.Midpoint, out record.Normal, out record.Tangent);
             
             // Arc length
-            result.ArcLength = Cell.ComputeArcLength(posA, posB);
+            record.ArcLength = Cell.ComputeArcLength(posA, posB);
+            double L = Math.Max(record.ArcLength, Double3.kEpsilon);
             
-            // Get RESIDUAL velocities
+            // Assert edge basis is valid
+            Debug.Assert(Math.Abs(Double3.Dot(record.Normal, record.Midpoint)) < 1e-6, "Edge normal not tangent");
+            Debug.Assert(Math.Abs(Double3.Dot(record.Tangent, record.Midpoint)) < 1e-6, "Edge tangent not tangent");
+            Debug.Assert(Math.Abs(Double3.Dot(record.Normal, record.Tangent)) < 1e-6, "Edge n and t not orthogonal");
+            
+            // Step F: Residual edge kinematics
             Double3 vResA = residualVelocities.TryGetValue(cellA, out var va) ? va : Double3.zero;
             Double3 vResB = residualVelocities.TryGetValue(cellB, out var vb) ? vb : Double3.zero;
             
-            // Relative residual velocity (B - A)
-            Double3 deltaVRes = vResB - vResA;
+            Double3 deltaV = vResB - vResA;
+            record.DvNormal = Double3.Dot(deltaV, record.Normal);
+            record.DvTangent = Double3.Dot(deltaV, record.Tangent);
+            record.StrainRateN = record.DvNormal / L;
+            record.StrainRateT = record.DvTangent / L;
             
-            // Decompose into normal and tangential components
-            result.ResidualDeltaV_Normal = Double3.Dot(deltaVRes, result.EdgeNormal);
-            result.ResidualDeltaV_Tangent = Double3.Dot(deltaVRes, result.EdgeTangent);
+            // Step G: Material + failure ratios
+            ApplyFailureCriteria(ref record, cellA, cellB);
             
-            return result;
+            return record;
         }
         
         /// <summary>
-        /// Applies failure criteria to determine failure ratios and mode.
-        /// All criteria use RESIDUAL velocities.
+        /// Applies failure criteria to compute failure ratios and determine mode.
         /// </summary>
-        private void ApplyFailureCriteria(ref EdgeFailureResult edge) {
-            var dataA = _queryContext.GetCellData(edge.CellA);
-            var dataB = _queryContext.GetCellData(edge.CellB);
+        private void ApplyFailureCriteria(ref EdgeAnalysisRecord record, int cellA, int cellB) {
+            var dataA = _queryContext.GetCellData(cellA);
+            var dataB = _queryContext.GetCellData(cellB);
             
             // Compute effective edge properties using harmonic mean (weaker-wins)
             double T0_eff = HarmonicMean(dataA.TensileStrength, dataB.TensileStrength);
@@ -271,225 +336,109 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             // Apply sediment weakening modifier
             double maxSediment = Math.Max(dataA.SedimentThickness, dataB.SedimentThickness);
             if (maxSediment > 0) {
-                double sedimentMod = 1.0 - 0.3 * Math.Min(maxSediment, 1.0); // Up to 30% weakening
+                double sedimentMod = 1.0 - 0.3 * Math.Min(maxSediment, 1.0);
                 T0_eff *= sedimentMod;
                 c_eff *= sedimentMod;
             }
             
-            // Ensure minimum values to avoid division by zero
+            // Ensure minimum values
             T0_eff = Math.Max(T0_eff, 0.01);
             c_eff = Math.Max(c_eff, 0.01);
             C0_eff = Math.Max(C0_eff, 0.01);
             
-            // Compute all three failure ratios from RESIDUAL velocities
+            // Traction proxies using cn, ct scaling factors
+            double cn = _settings.Cn;
+            double ct = _settings.Ct;
             
-            // Rift (tensile) criterion: opening rate / tensile strength
-            edge.RiftRatio = 0;
-            if (edge.ResidualDeltaV_Normal > 0) {
-                edge.RiftRatio = edge.ResidualDeltaV_Normal / T0_eff;
-            }
+            double en = record.StrainRateN;
+            double et = record.StrainRateT;
             
-            // Thrust (compressive) criterion: closing rate / compressive yield
-            edge.ThrustRatio = 0;
-            if (edge.ResidualDeltaV_Normal < 0) {
-                edge.ThrustRatio = -edge.ResidualDeltaV_Normal / C0_eff;
-            }
+            double sigmaOpen = cn * Math.Max(0, en);
+            double sigmaClose = cn * Math.Max(0, -en);
+            double tau = ct * Math.Abs(et);
+            double sigmaConf = sigmaClose; // compression-only confinement
             
-            // Shear (transform) criterion using Mohr-Coulomb
-            // Use residual compression as confining pressure proxy
-            double confiningProxy = Math.Max(0, -edge.ResidualDeltaV_Normal);
-            double shearStrength = c_eff + mu_eff * confiningProxy;
+            // Failure ratios
+            record.RiftRatio = sigmaOpen / T0_eff;
+            record.ThrustRatio = sigmaClose / C0_eff;
+            
+            double shearStrength = c_eff + mu_eff * sigmaConf;
             shearStrength = Math.Max(shearStrength, 0.01);
-            edge.ShearRatio = Math.Abs(edge.ResidualDeltaV_Tangent) / shearStrength;
+            record.ShearRatio = tau / shearStrength;
             
-            // Compute maximum failure ratio
-            edge.MaxFailureRatio = Math.Max(Math.Max(edge.RiftRatio, edge.ThrustRatio), edge.ShearRatio);
+            // Max ratio and dominant mode
+            record.MaxRatio = Math.Max(Math.Max(record.RiftRatio, record.ThrustRatio), record.ShearRatio);
+            record.DominantMode = EdgeAnalysisRecord.DetermineDominantMode(
+                record.RiftRatio, record.ThrustRatio, record.ShearRatio, _settings.ObliqueThreshold);
             
-            // Determine dominant mode (including oblique detection)
-            edge.Mode = EdgeFailureResult.DetermineDominantMode(
-                edge.RiftRatio, edge.ThrustRatio, edge.ShearRatio, _settings.ObliqueThreshold);
+            // Status flags
+            record.WouldFailNow = record.MaxRatio >= 1.0;
             
-            // Check if would fail now
-            edge.WouldFailNow = edge.MaxFailureRatio >= 1.0;
+            // Compute normalized weights for multi-band visualization
+            EdgeAnalysisRecord.ComputeBandWeights(record.RiftRatio, record.ThrustRatio, record.ShearRatio,
+                out record.WeightRift, out record.WeightThrust, out record.WeightShear);
         }
         
         /// <summary>
         /// Computes harmonic mean of two values, handling edge cases.
         /// </summary>
         private static double HarmonicMean(double a, double b) {
-            if (a < 1e-10 || b < 1e-10) {
+            if (a < 1e-10 || b < 1e-10)
                 return Math.Max(a, b);
-            }
             return 2.0 * a * b / (a + b);
         }
         
         #endregion
         
-        #region Step E: Cell Results
-        
-        /// <summary>
-        /// Computes per-cell results from residual data and edge failures.
-        /// </summary>
-        private void ComputeCellResults(TectonicFailureResult result, RigidMotionFitResult fitResult) {
-            // Initialize cell results
-            foreach (int cellIndex in _cellCollection.Set) {
-                var cellResult = new CellResidualResult {
-                    CellIndex = cellIndex,
-                    OriginalVelocity = result.CellVelocities.TryGetValue(cellIndex, out var origV) ? origV : Double3.zero,
-                    RigidVelocity = fitResult.CellRigidVelocities.TryGetValue(cellIndex, out var rigidV) ? rigidV : Double3.zero,
-                    ResidualVelocity = fitResult.CellResiduals.TryGetValue(cellIndex, out var resV) ? resV : Double3.zero,
-                    DominantMode = FailureMode.None,
-                    LikelyFaultDirection = Double3.zero
-                };
-                
-                cellResult.ResidualMagnitude = cellResult.ResidualVelocity.magnitude;
-                result.CellResults[cellIndex] = cellResult;
-            }
-            
-            // Accumulate edge contributions to cells
-            foreach (var edge in result.EdgeResults) {
-                AccumulateEdgeToCell(result.CellResults, edge.CellA, edge);
-                AccumulateEdgeToCell(result.CellResults, edge.CellB, edge);
-            }
-            
-            // Finalize cell results (determine dominant mode, fault direction)
-            FinalizeCellResults(result);
-        }
-        
-        /// <summary>
-        /// Accumulates edge contribution to a cell's proxies.
-        /// </summary>
-        private void AccumulateEdgeToCell(Dictionary<int, CellResidualResult> cellResults, 
-            int cellIndex, EdgeFailureResult edge) {
-            
-            if (!cellResults.TryGetValue(cellIndex, out var cellResult)) return;
-            
-            // Accumulate divergence/compression from residual normal
-            if (edge.ResidualDeltaV_Normal > 0) {
-                cellResult.DivergenceProxy += edge.ResidualDeltaV_Normal;
-            } else {
-                cellResult.CompressionProxy += -edge.ResidualDeltaV_Normal;
-            }
-            
-            // Accumulate shear from residual tangent
-            cellResult.ShearProxy += Math.Abs(edge.ResidualDeltaV_Tangent);
-            
-            // Track maximum failure ratio
-            if (edge.MaxFailureRatio > cellResult.MaxFailureRatio) {
-                cellResult.MaxFailureRatio = edge.MaxFailureRatio;
-                
-                // Update likely fault direction based on highest-stressed edge
-                cellResult.LikelyFaultDirection = edge.EdgeTangent;
-            }
-            
-            // Track failure/hotspot flags
-            if (edge.WouldFailNow) {
-                cellResult.HasFailingEdge = true;
-            }
-            if (edge.IsFutureHotspot) {
-                cellResult.HasHotspotEdge = true;
-            }
-            
-            cellResults[cellIndex] = cellResult;
-        }
-        
-        /// <summary>
-        /// Finalizes cell results by determining dominant mode from aggregates.
-        /// </summary>
-        private void FinalizeCellResults(TectonicFailureResult result) {
-            var keys = result.CellResults.Keys.ToList();
-            foreach (int cellIndex in keys) {
-                var cellResult = result.CellResults[cellIndex];
-                cellResult.DominantMode = DetermineModeFromAggregates(cellResult);
-                result.CellResults[cellIndex] = cellResult;
-            }
-        }
-        
-        /// <summary>
-        /// Determines the dominant failure mode from aggregate cell proxies.
-        /// </summary>
-        private static FailureMode DetermineModeFromAggregates(CellResidualResult cell) {
-            double totalNormal = cell.DivergenceProxy + cell.CompressionProxy;
-            double shear = cell.ShearProxy;
-            
-            // Check for oblique modes
-            bool hasSignificantShear = shear > 0.3 * Math.Max(totalNormal, shear);
-            bool netDivergent = cell.DivergenceProxy > cell.CompressionProxy;
-            bool netConvergent = cell.CompressionProxy > cell.DivergenceProxy;
-            
-            if (netDivergent && hasSignificantShear) {
-                return FailureMode.Transtension;
-            }
-            if (netConvergent && hasSignificantShear) {
-                return FailureMode.Transpression;
-            }
-            if (netDivergent) {
-                return FailureMode.Rift;
-            }
-            if (netConvergent) {
-                return FailureMode.Thrust;
-            }
-            if (shear > 0) {
-                return FailureMode.Transform;
-            }
-            
-            return FailureMode.None;
-        }
-        
-        #endregion
-        
-        #region Step F: Hotspot Identification
+        #region Step H: Hotspot Identification
         
         /// <summary>
         /// Identifies future hotspot edges based on percentile and threshold.
         /// </summary>
         private void IdentifyHotspots(TectonicFailureResult result) {
-            if (result.EdgeResults.Count == 0) return;
+            if (result.EdgeList.Count == 0)
+                return;
             
-            // Sort edges by max failure ratio (descending)
-            var sortedEdges = result.EdgeResults
-                .Where(e => !e.WouldFailNow) // Exclude already-failed edges
-                .OrderByDescending(e => e.MaxFailureRatio)
+            // Sort edges by max failure ratio (descending) excluding already-failed
+            var candidates = result.EdgeList
+                .Where(e => !e.WouldFailNow)
+                .OrderByDescending(e => e.MaxRatio)
                 .ToList();
             
-            if (sortedEdges.Count == 0) return;
+            if (candidates.Count == 0)
+                return;
             
-            // Determine how many edges to mark as hotspots
-            int topK = Math.Max(1, (int)(sortedEdges.Count * _settings.HotspotPercentile));
+            // Determine how many edges to mark as hotspots (top percentile)
+            int topK = Math.Max(1, (int)(candidates.Count * _settings.HotspotPercentile));
             
-            // Mark hotspots
+            // Mark hotspots in the main dictionary and lists
             result.HotspotEdges.Clear();
-            for (int i = 0; i < result.EdgeResults.Count; i++) {
-                var edge = result.EdgeResults[i];
-                
-                // Skip already-failed edges
-                if (edge.WouldFailNow) continue;
-                
-                // Check if this edge is in the top percentile AND above threshold
-                int sortedIndex = sortedEdges.FindIndex(e => e.CellA == edge.CellA && e.CellB == edge.CellB);
-                if (sortedIndex >= 0 && sortedIndex < topK && edge.MaxFailureRatio >= _settings.HotspotThreshold) {
-                    edge.IsFutureHotspot = true;
-                    result.EdgeResults[i] = edge;
-                    result.HotspotEdges.Add(edge);
-                }
-            }
             
-            // Update cell hotspot flags
-            foreach (var edge in result.HotspotEdges) {
-                if (result.CellResults.TryGetValue(edge.CellA, out var cellA)) {
-                    cellA.HasHotspotEdge = true;
-                    result.CellResults[edge.CellA] = cellA;
-                }
-                if (result.CellResults.TryGetValue(edge.CellB, out var cellB)) {
-                    cellB.HasHotspotEdge = true;
-                    result.CellResults[edge.CellB] = cellB;
-                }
+            for (int i = 0; i < candidates.Count && i < topK; i++) {
+                var edge = candidates[i];
+                
+                // Must also be above threshold
+                if (edge.MaxRatio < _settings.HotspotThreshold)
+                    continue;
+                
+                // Mark as hotspot
+                edge.IsHotspot = true;
+                
+                // Update in dictionary
+                result.EdgeRecords[edge.Key] = edge;
+                
+                // Update in EdgeList
+                int listIndex = result.EdgeList.FindIndex(e => e.Key == edge.Key);
+                if (listIndex >= 0)
+                    result.EdgeList[listIndex] = edge;
+                
+                result.HotspotEdges.Add(edge);
             }
         }
         
         #endregion
         
-        #region Step G: Statistics
+        #region Step I: Statistics
         
         /// <summary>
         /// Computes summary statistics and histograms.
@@ -498,47 +447,96 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             result.MaxFailureRatio = 0;
             double sumRatio = 0;
             
-            foreach (var edge in result.EdgeResults) {
+            foreach (var edge in result.EdgeList) {
                 // Track max and sum failure ratio
-                if (edge.MaxFailureRatio > result.MaxFailureRatio) {
-                    result.MaxFailureRatio = edge.MaxFailureRatio;
-                }
-                sumRatio += edge.MaxFailureRatio;
+                if (edge.MaxRatio > result.MaxFailureRatio)
+                    result.MaxFailureRatio = edge.MaxRatio;
+                sumRatio += edge.MaxRatio;
                 
                 // Count by mode
-                result.FailureModeCounts[edge.Mode]++;
+                result.FailureModeCounts[edge.DominantMode]++;
                 
                 // Build failure ratio histogram
-                int bucket = GetHistogramBucket(edge.MaxFailureRatio, 0, 2.0, TectonicFailureResult.FailureRatioHistogramBuckets);
-                if (bucket >= 0 && bucket < result.FailureRatioHistogram.Length) {
+                int bucket = GetHistogramBucket(edge.MaxRatio, 0, 2.0, TectonicFailureResult.FailureRatioHistogramBuckets);
+                if (bucket >= 0 && bucket < result.FailureRatioHistogram.Length)
                     result.FailureRatioHistogram[bucket]++;
-                }
             }
             
-            if (result.EdgeResults.Count > 0) {
-                result.MeanFailureRatio = sumRatio / result.EdgeResults.Count;
-            }
+            if (result.EdgeList.Count > 0)
+                result.MeanFailureRatio = sumRatio / result.EdgeList.Count;
             
             // Build residual magnitude histogram
             if (result.MaxResidual > Double3.kEpsilon) {
-                foreach (var kvp in result.CellResults) {
+                foreach (var kvp in result.CellDebugData) {
                     int bucket = GetHistogramBucket(kvp.Value.ResidualMagnitude, 0, result.MaxResidual, 
                         TectonicFailureResult.ResidualHistogramBuckets);
-                    if (bucket >= 0 && bucket < result.ResidualHistogram.Length) {
+                    if (bucket >= 0 && bucket < result.ResidualHistogram.Length)
                         result.ResidualHistogram[bucket]++;
-                    }
                 }
             }
+            
+            // Sort EdgeList by MaxRatio descending for convenience
+            result.EdgeList.Sort((a, b) => b.MaxRatio.CompareTo(a.MaxRatio));
         }
         
         /// <summary>
         /// Gets the histogram bucket index for a value.
         /// </summary>
         private static int GetHistogramBucket(double value, double min, double max, int bucketCount) {
-            if (max <= min) return 0;
+            if (max <= min)
+                return 0;
             double normalized = (value - min) / (max - min);
             int bucket = (int)(normalized * bucketCount);
             return Math.Max(0, Math.Min(bucketCount - 1, bucket));
+        }
+        
+        #endregion
+        
+        #region Step J: Cell Aggregation
+        
+        /// <summary>
+        /// Computes cell-level aggregation from incident edge records.
+        /// Used for cell visualization (colors, overlays).
+        /// </summary>
+        private void ComputeCellAggregation(TectonicFailureResult result) {
+            // Initialize aggregates for all cells
+            foreach (int cell in _cellCollection.Set)
+                result.CellAggregates[cell] = new CellAggregateData { CellIndex = cell };
+            
+            // Iterate all edges and accumulate to both endpoint cells
+            foreach (var edge in result.EdgeList)
+                AccumulateEdgeToCell(result, edge);
+        }
+        
+        /// <summary>
+        /// Accumulates an edge's failure data to both of its endpoint cells.
+        /// </summary>
+        private void AccumulateEdgeToCell(TectonicFailureResult result, EdgeAnalysisRecord edge) {
+            // Accumulate to A cell
+            if (result.CellAggregates.TryGetValue(edge.Key.ACell, out var aggA)) {
+                aggA.RiftAccum += edge.RiftRatio;
+                aggA.ThrustAccum += edge.ThrustRatio;
+                aggA.ShearAccum += edge.ShearRatio;
+                aggA.MaxIncidentRatio = Math.Max(aggA.MaxIncidentRatio, edge.MaxRatio);
+                aggA.IncidentEdgeCount++;
+                aggA.NetTnSum += edge.DvNormal; // Positive = opening from this cell's perspective
+                aggA.HasFailingEdge |= edge.WouldFailNow;
+                aggA.HasHotspotEdge |= edge.IsHotspot;
+                result.CellAggregates[edge.Key.ACell] = aggA;
+            }
+            
+            // Accumulate to B cell (sign of DvNormal is reversed from B's perspective)
+            if (result.CellAggregates.TryGetValue(edge.Key.BCell, out var aggB)) {
+                aggB.RiftAccum += edge.RiftRatio;
+                aggB.ThrustAccum += edge.ThrustRatio;
+                aggB.ShearAccum += edge.ShearRatio;
+                aggB.MaxIncidentRatio = Math.Max(aggB.MaxIncidentRatio, edge.MaxRatio);
+                aggB.IncidentEdgeCount++;
+                aggB.NetTnSum -= edge.DvNormal; // Reversed sign from B's perspective
+                aggB.HasFailingEdge |= edge.WouldFailNow;
+                aggB.HasHotspotEdge |= edge.IsHotspot;
+                result.CellAggregates[edge.Key.BCell] = aggB;
+            }
         }
         
         #endregion

@@ -179,11 +179,11 @@ namespace Basanos.Runtime.Planet {
                 // Check if this is extended format (13+ columns)
                 if (parts.Length >= 13) {
                     // Parse extended tectonic parameters
-                    BasementType basement = BasementType.Oceanic;
+                    CrustalBasementType crustalBasement = CrustalBasementType.Oceanic;
                     if (int.TryParse(parts[3].Trim(), out int basementInt)) {
-                        basement = (BasementType)basementInt;
-                    } else if (Enum.TryParse<BasementType>(parts[3].Trim(), true, out var basementEnum)) {
-                        basement = basementEnum;
+                        crustalBasement = (CrustalBasementType)basementInt;
+                    } else if (Enum.TryParse<CrustalBasementType>(parts[3].Trim(), true, out var basementEnum)) {
+                        crustalBasement = basementEnum;
                     }
                     
                     ContinentalKind continentalKind = ContinentalKind.Generic;
@@ -211,7 +211,7 @@ namespace Basanos.Runtime.Planet {
                     
                     data = new PlanetCellData(
                         stiffness, thickness,
-                        basement, continentalKind,
+                        crustalBasement, continentalKind,
                         sedimentThickness, oceanicAge,
                         tensileStrength, cohesion, frictionCoeff, compressYield,
                         mobility, densityProxy);
@@ -296,7 +296,7 @@ namespace Basanos.Runtime.Planet {
                 cellIndex,
                 data.Stiffness,
                 data.Thickness,
-                (int)data.Basement,
+                (int)data.crustalBasement,
                 (int)data.ContinentalKind,
                 data.SedimentThickness,
                 data.OceanicAge,

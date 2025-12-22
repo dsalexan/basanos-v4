@@ -1,3 +1,4 @@
+using System;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
@@ -23,6 +24,7 @@ namespace Basanos.Runtime.Features.Kinematics.Forces {
     /// All forces are ultimately expressed as a rotation axis + angular velocity for spherical movement.
     /// Provides shared properties for velocity, visualization color, and preview visibility.
     /// </summary>
+    [Serializable]
     public abstract class BaseForce {
         #region Fields
         

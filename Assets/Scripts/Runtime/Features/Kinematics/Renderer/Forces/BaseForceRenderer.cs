@@ -22,6 +22,8 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
         public float BoundaryArrowHeadLength;
         public float CellArcLineWidth;
         public float CellArrowHeadLength;
+        public float ComponentArcLineWidth;
+        public float ComponentArrowHeadLength;
         public float CentroidMarkerRadius;
         public double FixedArcAngleRad;
     }
@@ -54,7 +56,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
         public float ArcLineWidthRatio = 0.0075f;
         public int ArcSegments = 64;
         [Tooltip("Height above sphere surface as fraction of planet radius")]
-        public float ArcHeightRatio = 0.02f;
+        public float ArcHeightRatio = 0.001f;
 
         [Header("Motion Preview Settings")]
         public Color MotionArcColor = new Color(0f, 1f, 0.5f, 1f);
@@ -78,6 +80,12 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
         [Tooltip("Arrow head length multiplier for cell arcs (relative to single arc)")]
         public float CellArrowHeadMultiplier = 0.3f;
         
+        [Header("Components Mode Settings")]
+        [Tooltip("Line width multiplier for component arcs (relative to single arc)")]
+        public float ComponentLineWidthMultiplier = 0.25f;
+        [Tooltip("Arrow head length multiplier for component arcs (relative to single arc)")]
+        public float ComponentArrowHeadMultiplier = 0.25f;
+        
         [Header("Centroid Marker Settings")]
         [Tooltip("Radius of centroid marker circle as fraction of planet radius")]
         public float CentroidMarkerRadiusRatio = 0.02f;
@@ -97,7 +105,9 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
         /// <summary>Multiple arcs from boundary cells facing the movement direction.</summary>
         Boundary,
         /// <summary>Arcs from ALL cells in feature (most discreet).</summary>
-        Cell
+        Cell,
+        /// <summary>One arrow per cell edge showing velocity component perpendicular to that edge.</summary>
+        Components
     }
     
     #endregion
@@ -187,6 +197,8 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Forces {
             values.BoundaryArrowHeadLength = values.MotionArrowHeadLength * settings.BoundaryArrowHeadMultiplier;
             values.CellArcLineWidth = values.MotionArcLineWidth * settings.CellLineWidthMultiplier;
             values.CellArrowHeadLength = values.MotionArrowHeadLength * settings.CellArrowHeadMultiplier;
+            values.ComponentArcLineWidth = values.MotionArcLineWidth * settings.ComponentLineWidthMultiplier;
+            values.ComponentArrowHeadLength = values.MotionArrowHeadLength * settings.ComponentArrowHeadMultiplier;
             
             // Fixed arc length: approximately one cell diameter
             if (resolution > 0) {

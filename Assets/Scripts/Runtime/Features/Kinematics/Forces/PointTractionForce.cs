@@ -1,3 +1,4 @@
+using System;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
@@ -9,6 +10,7 @@ namespace Basanos.Runtime.Features.Kinematics.Forces {
     /// The feature experiences force toward or away from this anchor point.
     /// Used for modeling ridge push or hotspot-style forces.
     /// </summary>
+    [Serializable]
     public class PointTractionForce : BaseForce {
         #region Fields
         

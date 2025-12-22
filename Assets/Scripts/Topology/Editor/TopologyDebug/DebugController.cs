@@ -1,18 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Spherical;
-using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering.VirtualTexturing;
 
-namespace Basanos.Topology.Editor.Debug {
+namespace Basanos.Topology.Editor.TopologyDebug {
     /// <summary>
     /// Draws topology debug visuals in the Scene view for both edit and play mode.
     /// </summary>

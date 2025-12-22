@@ -1,8 +1,7 @@
 using Basanos.Topology.SubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
-
-namespace Basanos.Topology.Editor.Debug {
+namespace Basanos.Topology.Editor.TopologyDebug {
     
     /// <summary>
     /// Editor window for configuring topology debug drawing inputs.
