@@ -1,4 +1,4 @@
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
@@ -35,21 +35,21 @@ namespace Basanos.Editor.Features {
         /// <summary>
         /// Gets the currently selected point force, or null if none.
         /// </summary>
-        PointTractionForce GetSelectedPointForce() {
-            if (_selectedFeature == null || !_selectedFeature.HasPointForces) return null;
+        PointVelocityDriver GetSelectedPointForce() {
+            if (_selectedFeature == null || !_selectedFeature.HasForce(KinematicDriverType.PointVelocity)) return null;
             var list = _pointForceConfig.GetOrCreateForceList(_selectedFeature);
             if (_pointForceState.SelectedIndex < 0 || _pointForceState.SelectedIndex >= list.Count) return null;
-            return list[_pointForceState.SelectedIndex];
+            return list[_pointForceState.SelectedIndex] as PointVelocityDriver;
         }
         
         /// <summary>
         /// Sets the currently selected point force.
         /// </summary>
-        void SetSelectedPointForce(PointTractionForce force) {
-            if (_selectedFeature == null || !_selectedFeature.HasPointForces) return;
+        void SetSelectedPointForce(PointVelocityDriver kinematicDriver) {
+            if (_selectedFeature == null || !_selectedFeature.HasForce(KinematicDriverType.PointVelocity)) return;
             var list = _pointForceConfig.GetOrCreateForceList(_selectedFeature);
             if (_pointForceState.SelectedIndex < 0 || _pointForceState.SelectedIndex >= list.Count) return;
-            list[_pointForceState.SelectedIndex] = force;
+            list[_pointForceState.SelectedIndex] = kinematicDriver;
         }
         
         #endregion

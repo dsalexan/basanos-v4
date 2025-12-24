@@ -19,4 +19,4 @@ MonoBehaviour:
   CentralMeridianOffset: 0
   PlanetMaterial: {fileID: 2100000, guid: f8da5be1f93d1d04a91e376e67974658, type: 2}
   Display: 0
-  ColorMode: 3
+  ColorMode: 0

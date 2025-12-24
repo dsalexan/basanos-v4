@@ -3,6 +3,7 @@ using Basanos.Interaction.Runtime;
 using Basanos.Interaction.Runtime.Rendering;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
 

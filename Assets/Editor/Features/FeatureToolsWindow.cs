@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Interaction.Runtime;
+using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEditor;
@@ -151,7 +153,7 @@ namespace Basanos.Editor.Features {
                 }
 
                 EditorGUILayout.Space(5);
-                EditorGUILayout.LabelField($"Active Features: {(featuresManager != null ? featuresManager.Features.Count(f => f.IsActiveAtTime(_timelineValue)) : 0)}");
+                EditorGUILayout.LabelField($"Active Features: {(featuresManager != null ? featuresManager.Features.Count(f => f.TemporalRange.IsActiveAtTime(_timelineValue)) : 0)}");
             }
 
             EditorGUILayout.Space(5);
@@ -247,8 +249,8 @@ namespace Basanos.Editor.Features {
             
             EditorGUI.BeginChangeCheck();
             feature.Type = (FeatureType)EditorGUILayout.EnumPopup("Type", feature.Type);
-            feature.StartTimestamp = EditorGUILayout.DoubleField("Start Time (Ma)", feature.StartTimestamp);
-            feature.EndTimestamp = EditorGUILayout.DoubleField("End Time (Ma)", feature.EndTimestamp);
+            feature.TemporalRange.StartTimestamp = EditorGUILayout.DoubleField("Start Time (Ma)", feature.TemporalRange.StartTimestamp);
+            feature.TemporalRange.EndTimestamp = EditorGUILayout.DoubleField("End Time (Ma)", feature.TemporalRange.EndTimestamp);
             feature.VisualColor = EditorGUILayout.ColorField("Visual Color", feature.VisualColor);
             
             if (EditorGUI.EndChangeCheck()) {
@@ -258,7 +260,7 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(5);
             EditorGUILayout.LabelField($"Polygon Vertices: {feature.SphericalPolygon?.Count ?? 0}");
             
-            bool isActive = feature.IsActiveAtTime(_timelineValue);
+            bool isActive = feature.TemporalRange.IsActiveAtTime(_timelineValue);
             EditorGUILayout.LabelField("Status:", isActive ? "Active" : "Inactive");
             
             // Draw FeatureObject-specific settings if available
@@ -354,10 +356,10 @@ namespace Basanos.Editor.Features {
                 foreach (var feature in filteredFeatures) {
                     EditorGUILayout.BeginHorizontal();
                     
-                    bool isActive = feature.IsActiveAtTime(_timelineValue);
+                    bool isActive = feature.TemporalRange.IsActiveAtTime(_timelineValue);
                     string statusIcon = isActive ? "✓" : "○";
                     
-                    if (GUILayout.Button($"{statusIcon} {feature.ID.Substring(0, 8)}... [{feature.StartTimestamp:F1}-{feature.EndTimestamp:F1}Ma]", GUILayout.Height(25))) {
+                    if (GUILayout.Button($"{statusIcon} {feature.ID.Substring(0, 8)}... [{feature.TemporalRange.StartTimestamp:F1}-{feature.TemporalRange.EndTimestamp:F1}Ma]", GUILayout.Height(25))) {
                         _selectedFeature = feature;
                         _selectedFeatureFoldout = true;
                     }

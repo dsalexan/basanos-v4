@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Analysis.StressAnalysis;
 using Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure;
+using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -52,7 +54,6 @@ namespace Basanos.Runtime.Planet {
         private CellCollection _cellCollection;
         private Dictionary<int, int> _cellToVertexStart;      // Maps cell index to outer vertex start
         private Dictionary<int, int> _cellToInnerVertexStart; // Maps cell index to inner vertex start
-        private QuasiStaticAnalysis.AnalysisResult _stressResult;
         private bool _isShowingStress;
 
         #endregion
@@ -75,7 +76,7 @@ namespace Basanos.Runtime.Planet {
         public TemporalState CurrentTemporalState {
             get {
                 if (Feature == null || Timeline.Instance == null) return TemporalState.NonExistent;
-                return Feature.GetTemporalState(Timeline.Instance.CurrentTime);
+                return Feature.TemporalRange.GetState(Timeline.Instance.CurrentTime);
             }
         }
 
@@ -148,9 +149,7 @@ namespace Basanos.Runtime.Planet {
             SetupMaterial();
             
             // Apply initial kinematics if timeline exists
-            if (Timeline.Instance != null) {
-                UpdateKinematics(Timeline.Instance.CurrentTime);
-            }
+            if (Timeline.Instance != null) UpdateKinematics(Timeline.Instance.CurrentTime);
         }
 
         /// <summary>
@@ -185,13 +184,11 @@ namespace Basanos.Runtime.Planet {
             if (_kinematics == null || Feature == null) return;
             
             // Update temporal state visibility
-            var temporalState = Feature.GetTemporalState(currentTime);
+            var temporalState = Feature.TemporalRange.GetState(currentTime);
             UpdateTemporalVisibility(temporalState);
             
             // Only update kinematics if feature is active
-            if (temporalState == TemporalState.Active) {
-                _kinematics.UpdateKinematics(currentTime);
-            }
+            if (temporalState == TemporalState.Active) _kinematics.UpdateKinematics(currentTime);
         }
 
         /// <summary>
@@ -203,15 +200,6 @@ namespace Basanos.Runtime.Planet {
             
             bool isVisible = state == TemporalState.Active;
             _meshRenderer.enabled = isVisible;
-        }
-
-        /// <summary>
-        /// Gets the feature's polygon rotated to the specified time.
-        /// </summary>
-        /// <param name="time">Time in millions of years ago (Ma).</param>
-        /// <returns>List of rotated polygon vertices, or null if not available.</returns>
-        public List<Double3> GetRotatedPolygon(double time) {
-            return _kinematics?.GetRotatedPolygon(time);
         }
 
         /// <summary>
@@ -266,108 +254,108 @@ namespace Basanos.Runtime.Planet {
 
         #region Stress Visualization
 
-        /// <summary>
-        /// Applies stress visualization colors to the mesh.
-        /// </summary>
-        /// <param name="stressResult">Analysis results with stress values.</param>
-        /// <param name="stressType">Type of stress to visualize.</param>
-        /// <param name="colorScheme">Color scheme to use.</param>
-        /// <param name="useLogScale">Whether to use logarithmic scaling.</param>
-        public void ApplyStressVisualization(
-            QuasiStaticAnalysis.AnalysisResult stressResult,
-            StressPostprocessor.StressType stressType = StressPostprocessor.StressType.MaxPrincipal,
-            StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed,
-            bool useLogScale = false) {
-            
-            if (stressResult == null || !stressResult.Success) return;
-            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
-            if (_cellCollection == null) return;
-            
-            _stressResult = stressResult;
-            
-            // Get stress values (recompute if different type requested)
-            var stresses = stressType == StressPostprocessor.StressType.MaxPrincipal
-                ? stressResult.CellStress
-                : StressPostprocessor.RecomputeStressScalars(stressResult, stressType);
-            
-            var (minStress, maxStress) = StressPostprocessor.GetStressRange(stresses);
-            
-            // Compute colors per cell
-            var cellColors = StressPostprocessor.ComputeStressColors(
-                stresses, minStress, maxStress, colorScheme, useLogScale);
-            
-            // Apply colors to mesh vertices
-            ApplyCellColorsToMesh(cellColors);
-            
-            _isShowingStress = true;
-        }
-
-        /// <summary>
-        /// Clears stress visualization and restores original colors.
-        /// Edge triangle vertices are restored to alpha=0, inner triangle vertices to their cell colors.
-        /// </summary>
-        public void ClearStressVisualization() {
-            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
-            if (_cellCollection == null) return;
-            
-            var mesh = _meshFilter.sharedMesh;
-            var colors = new Color[mesh.vertexCount];
-            var dual = _cellCollection.Dual;
-            Color edgeColor = new Color(0, 0, 0, 0); // Alpha=0 for edge
-            
-            // Restore colors for each cell
-            foreach (var cellIndex in _cellCollection.Set) {
-                var cell = dual.GetCell(cellIndex);
-                if (cell == null || cell.Boundary == null) continue;
-                
-                int boundaryCount = cell.Boundary.Count;
-                Color cellColor = GetCellColor(cellIndex, dual.Resolution, dual);
-                Color cellColorWithAlpha = new Color(cellColor.r, cellColor.g, cellColor.b, 1f);
-                
-                // Restore edge triangle vertices (6 vertices per edge: 2 triangles × 3 vertices)
-                if (_cellToVertexStart != null && _cellToVertexStart.TryGetValue(cellIndex, out int edgeStart)) {
-                    int edgeVertexCount = boundaryCount * 6; // 2 triangles per edge × 3 vertices
-                    for (int i = 0; i < edgeVertexCount; i++) {
-                        int vertIndex = edgeStart + i;
-                        if (vertIndex < colors.Length) {
-                            colors[vertIndex] = edgeColor;
-                        }
-                    }
-                }
-                
-                // Restore inner triangle vertices ((boundaryCount - 2) triangles × 3 vertices)
-                if (_cellToInnerVertexStart != null && _cellToInnerVertexStart.TryGetValue(cellIndex, out int innerStart)) {
-                    int innerTriangleCount = boundaryCount - 2;
-                    int innerVertexCount = innerTriangleCount * 3;
-                    for (int i = 0; i < innerVertexCount; i++) {
-                        int vertIndex = innerStart + i;
-                        if (vertIndex < colors.Length) {
-                            colors[vertIndex] = cellColorWithAlpha;
-                        }
-                    }
-                }
-            }
-            
-            mesh.colors = colors;
-            _isShowingStress = false;
-        }
-
-        /// <summary>
-        /// Applies displacement visualization to the mesh.
-        /// </summary>
-        public void ApplyDisplacementVisualization(
-            QuasiStaticAnalysis.AnalysisResult stressResult,
-            StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed) {
-            
-            if (stressResult == null || !stressResult.Success) return;
-            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
-            if (_cellCollection == null) return;
-            
-            var displacementColors = StressPostprocessor.ComputeDisplacementColors(stressResult, colorScheme);
-            ApplyCellColorsToMesh(displacementColors);
-            
-            _isShowingStress = true;
-        }
+        // /// <summary>
+        // /// Applies stress visualization colors to the mesh.
+        // /// </summary>
+        // /// <param name="stressResult">Analysis results with stress values.</param>
+        // /// <param name="stressType">Type of stress to visualize.</param>
+        // /// <param name="colorScheme">Color scheme to use.</param>
+        // /// <param name="useLogScale">Whether to use logarithmic scaling.</param>
+        // public void ApplyStressVisualization(
+        //     QuasiStaticAnalysis.AnalysisResult stressResult,
+        //     StressPostprocessor.StressType stressType = StressPostprocessor.StressType.MaxPrincipal,
+        //     StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed,
+        //     bool useLogScale = false) {
+        //     
+        //     if (stressResult == null || !stressResult.Success) return;
+        //     if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
+        //     if (_cellCollection == null) return;
+        //     
+        //     _stressResult = stressResult;
+        //     
+        //     // Get stress values (recompute if different type requested)
+        //     var stresses = stressType == StressPostprocessor.StressType.MaxPrincipal
+        //         ? stressResult.CellStress
+        //         : StressPostprocessor.RecomputeStressScalars(stressResult, stressType);
+        //     
+        //     var (minStress, maxStress) = StressPostprocessor.GetStressRange(stresses);
+        //     
+        //     // Compute colors per cell
+        //     var cellColors = StressPostprocessor.ComputeStressColors(
+        //         stresses, minStress, maxStress, colorScheme, useLogScale);
+        //     
+        //     // Apply colors to mesh vertices
+        //     ApplyCellColorsToMesh(cellColors);
+        //     
+        //     _isShowingStress = true;
+        // }
+        //
+        // /// <summary>
+        // /// Clears stress visualization and restores original colors.
+        // /// Edge triangle vertices are restored to alpha=0, inner triangle vertices to their cell colors.
+        // /// </summary>
+        // public void ClearStressVisualization() {
+        //     if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
+        //     if (_cellCollection == null) return;
+        //     
+        //     var mesh = _meshFilter.sharedMesh;
+        //     var colors = new Color[mesh.vertexCount];
+        //     var dual = _cellCollection.Dual;
+        //     Color edgeColor = new Color(0, 0, 0, 0); // Alpha=0 for edge
+        //     
+        //     // Restore colors for each cell
+        //     foreach (var cellIndex in _cellCollection.Set) {
+        //         var cell = dual.GetCell(cellIndex);
+        //         if (cell == null || cell.Boundary == null) continue;
+        //         
+        //         int boundaryCount = cell.Boundary.Count;
+        //         Color cellColor = GetCellColor(cellIndex, dual.Resolution, dual);
+        //         Color cellColorWithAlpha = new Color(cellColor.r, cellColor.g, cellColor.b, 1f);
+        //         
+        //         // Restore edge triangle vertices (6 vertices per edge: 2 triangles × 3 vertices)
+        //         if (_cellToVertexStart != null && _cellToVertexStart.TryGetValue(cellIndex, out int edgeStart)) {
+        //             int edgeVertexCount = boundaryCount * 6; // 2 triangles per edge × 3 vertices
+        //             for (int i = 0; i < edgeVertexCount; i++) {
+        //                 int vertIndex = edgeStart + i;
+        //                 if (vertIndex < colors.Length) {
+        //                     colors[vertIndex] = edgeColor;
+        //                 }
+        //             }
+        //         }
+        //         
+        //         // Restore inner triangle vertices ((boundaryCount - 2) triangles × 3 vertices)
+        //         if (_cellToInnerVertexStart != null && _cellToInnerVertexStart.TryGetValue(cellIndex, out int innerStart)) {
+        //             int innerTriangleCount = boundaryCount - 2;
+        //             int innerVertexCount = innerTriangleCount * 3;
+        //             for (int i = 0; i < innerVertexCount; i++) {
+        //                 int vertIndex = innerStart + i;
+        //                 if (vertIndex < colors.Length) {
+        //                     colors[vertIndex] = cellColorWithAlpha;
+        //                 }
+        //             }
+        //         }
+        //     }
+        //     
+        //     mesh.colors = colors;
+        //     _isShowingStress = false;
+        // }
+        //
+        // /// <summary>
+        // /// Applies displacement visualization to the mesh.
+        // /// </summary>
+        // public void ApplyDisplacementVisualization(
+        //     QuasiStaticAnalysis.AnalysisResult stressResult,
+        //     StressPostprocessor.ColorScheme colorScheme = StressPostprocessor.ColorScheme.BlueToRed) {
+        //     
+        //     if (stressResult == null || !stressResult.Success) return;
+        //     if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
+        //     if (_cellCollection == null) return;
+        //     
+        //     var displacementColors = StressPostprocessor.ComputeDisplacementColors(stressResult, colorScheme);
+        //     ApplyCellColorsToMesh(displacementColors);
+        //     
+        //     _isShowingStress = true;
+        // }
 
         /// <summary>
         /// Applies tectonic failure visualization to edge colors.

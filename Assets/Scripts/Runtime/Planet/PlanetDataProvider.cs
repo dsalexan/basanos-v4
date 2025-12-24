@@ -101,9 +101,9 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="cellIndex">Cell index at the query resolution.</param>
         /// <param name="queryResolution">The resolution of the cell index.</param>
-        /// <returns>PlanetCellData from the global store.</returns>
+        /// <returns>MaterialData from the global store.</returns>
         /// <exception cref="InvalidOperationException">Thrown if no global store is configured.</exception>
-        public PlanetCellData GetCellData(int cellIndex, int queryResolution) {
+        public MaterialData GetCellData(int cellIndex, int queryResolution) {
             return GlobalStore.GetDataAtResolution(cellIndex, queryResolution);
         }
         
@@ -112,28 +112,10 @@ namespace Basanos.Runtime.Planet {
         /// No resolution sampling is performed.
         /// </summary>
         /// <param name="cellIndex">Cell index at the data resolution.</param>
-        /// <returns>PlanetCellData from the global store.</returns>
+        /// <returns>MaterialData from the global store.</returns>
         /// <exception cref="InvalidOperationException">Thrown if no global store is configured.</exception>
-        public PlanetCellData GetCellDataAtNativeResolution(int cellIndex) {
+        public MaterialData GetCellDataAtNativeResolution(int cellIndex) {
             return GetCellData(cellIndex, GlobalStore.DataResolution);
-        }
-        
-        #endregion
-        
-        #region Data Access - Convenience Methods
-        
-        /// <summary>
-        /// Gets the stiffness value for a cell.
-        /// </summary>
-        public double GetStiffness(int cellIndex, int queryResolution) {
-            return GetCellData(cellIndex, queryResolution).Stiffness;
-        }
-        
-        /// <summary>
-        /// Gets the thickness value for a cell.
-        /// </summary>
-        public double GetThickness(int cellIndex, int queryResolution) {
-            return GetCellData(cellIndex, queryResolution).Thickness;
         }
         
         #endregion
@@ -240,22 +222,8 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Gets cell data using this context's settings.
         /// </summary>
-        public PlanetCellData GetCellData(int cellIndex) {
+        public MaterialData GetCellData(int cellIndex) {
             return _provider.GetCellData(cellIndex, _queryResolution);
-        }
-        
-        /// <summary>
-        /// Gets stiffness using this context's settings.
-        /// </summary>
-        public double GetStiffness(int cellIndex) {
-            return GetCellData(cellIndex).Stiffness;
-        }
-        
-        /// <summary>
-        /// Gets thickness using this context's settings.
-        /// </summary>
-        public double GetThickness(int cellIndex) {
-            return GetCellData(cellIndex).Thickness;
         }
         
         #endregion
@@ -263,24 +231,10 @@ namespace Basanos.Runtime.Planet {
         #region Tectonic Query Methods
         
         /// <summary>
-        /// Gets the basement type for a cell.
-        /// </summary>
-        public CrustalBasementType GetBasementType(int cellIndex) {
-            return GetCellData(cellIndex).crustalBasement;
-        }
-        
-        /// <summary>
-        /// Gets the continental kind for a cell (only meaningful if continental).
-        /// </summary>
-        public ContinentalKind GetContinentalKind(int cellIndex) {
-            return GetCellData(cellIndex).ContinentalKind;
-        }
-        
-        /// <summary>
         /// Gets the tensile strength for a cell.
         /// </summary>
         public float GetTensileStrength(int cellIndex) {
-            return GetCellData(cellIndex).TensileStrength;
+            return GetCellData(cellIndex).OpeningTensileStrength;
         }
         
         /// <summary>
@@ -294,14 +248,14 @@ namespace Basanos.Runtime.Planet {
         /// Gets the friction coefficient for a cell.
         /// </summary>
         public float GetFrictionCoeff(int cellIndex) {
-            return GetCellData(cellIndex).FrictionCoeff;
+            return GetCellData(cellIndex).FrictionCoefficient;
         }
         
         /// <summary>
         /// Gets the compressive yield threshold for a cell.
         /// </summary>
         public float GetCompressYield(int cellIndex) {
-            return GetCellData(cellIndex).CompressYield;
+            return GetCellData(cellIndex).CompressYieldThreshold;
         }
         
         /// <summary>
@@ -312,24 +266,10 @@ namespace Basanos.Runtime.Planet {
         }
         
         /// <summary>
-        /// Gets the density proxy for a cell.
-        /// </summary>
-        public float GetDensityProxy(int cellIndex) {
-            return GetCellData(cellIndex).DensityProxy;
-        }
-        
-        /// <summary>
         /// Gets the sediment thickness for a cell.
         /// </summary>
         public float GetSedimentThickness(int cellIndex) {
             return GetCellData(cellIndex).SedimentThickness;
-        }
-        
-        /// <summary>
-        /// Gets the oceanic age for a cell.
-        /// </summary>
-        public float GetOceanicAge(int cellIndex) {
-            return GetCellData(cellIndex).OceanicAge;
         }
         
         #endregion

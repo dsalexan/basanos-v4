@@ -1,4 +1,4 @@
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -38,21 +38,21 @@ namespace Basanos.Editor.Features {
         /// <summary>
         /// Gets the currently selected trench force, or null if none.
         /// </summary>
-        TrenchTractionForce GetSelectedTrenchForce() {
-            if (_selectedFeature == null || !_selectedFeature.HasTrenchForces) return null;
+        TrenchVelocityDriver GetSelectedTrenchForce() {
+            if (_selectedFeature == null || !_selectedFeature.HasForce(KinematicDriverType.TrenchVelocity)) return null;
             var list = _trenchForceConfig.GetOrCreateForceList(_selectedFeature);
             if (_trenchForceState.SelectedIndex < 0 || _trenchForceState.SelectedIndex >= list.Count) return null;
-            return list[_trenchForceState.SelectedIndex];
+            return list[_trenchForceState.SelectedIndex] as TrenchVelocityDriver;
         }
         
         /// <summary>
         /// Sets the currently selected trench force.
         /// </summary>
-        void SetSelectedTrenchForce(TrenchTractionForce force) {
-            if (_selectedFeature == null || !_selectedFeature.HasTrenchForces) return;
+        void SetSelectedTrenchForce(TrenchVelocityDriver kinematicDriver) {
+            if (_selectedFeature == null || !_selectedFeature.HasForce(KinematicDriverType.TrenchVelocity)) return;
             var list = _trenchForceConfig.GetOrCreateForceList(_selectedFeature);
             if (_trenchForceState.SelectedIndex < 0 || _trenchForceState.SelectedIndex >= list.Count) return;
-            list[_trenchForceState.SelectedIndex] = force;
+            list[_trenchForceState.SelectedIndex] = kinematicDriver;
         }
         
         #endregion

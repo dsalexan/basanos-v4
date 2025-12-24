@@ -1,4 +1,4 @@
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -40,21 +40,21 @@ namespace Basanos.Editor.Features {
         /// <summary>
         /// Gets the currently selected rotational force, or null if none.
         /// </summary>
-        RotationalAxisForce GetSelectedRotationalForce() {
-            if (_selectedFeature == null || !_selectedFeature.HasRotationalForces) return null;
+        RotationalAxisVelocityDriver GetSelectedRotationalForce() {
+            if (_selectedFeature == null || !_selectedFeature.HasForce(KinematicDriverType.RotationalAxisVelocity)) return null;
             var list = _rotationalForceConfig.GetOrCreateForceList(_selectedFeature);
             if (_rotationalForceState.SelectedIndex < 0 || _rotationalForceState.SelectedIndex >= list.Count) return null;
-            return list[_rotationalForceState.SelectedIndex];
+            return list[_rotationalForceState.SelectedIndex] as RotationalAxisVelocityDriver;
         }
         
         /// <summary>
         /// Sets the currently selected rotational force.
         /// </summary>
-        void SetSelectedRotationalForce(RotationalAxisForce force) {
-            if (_selectedFeature == null || !_selectedFeature.HasRotationalForces) return;
+        void SetSelectedRotationalForce(RotationalAxisVelocityDriver velocityDriver) {
+            if (_selectedFeature == null || !_selectedFeature.HasForce(KinematicDriverType.RotationalAxisVelocity)) return;
             var list = _rotationalForceConfig.GetOrCreateForceList(_selectedFeature);
             if (_rotationalForceState.SelectedIndex < 0 || _rotationalForceState.SelectedIndex >= list.Count) return;
-            list[_rotationalForceState.SelectedIndex] = force;
+            list[_rotationalForceState.SelectedIndex] = velocityDriver;
         }
         
         #endregion

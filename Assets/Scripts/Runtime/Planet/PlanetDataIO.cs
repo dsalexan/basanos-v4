@@ -126,13 +126,13 @@ namespace Basanos.Runtime.Planet {
             
             // Parse data lines
             var cellIndices = new List<int>();
-            var cellData = new List<PlanetCellData>();
+            var cellData = new List<MaterialData>();
             
             for (int i = dataStartIndex; i < lines.Length; i++) {
                 string line = lines[i].Trim();
                 if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#")) continue;
                 
-                if (TryParseDataLine(line, out int cellIndex, out PlanetCellData data)) {
+                if (TryParseDataLine(line, out int cellIndex, out MaterialData data)) {
                     cellIndices.Add(cellIndex);
                     cellData.Add(data);
                 }
@@ -152,7 +152,7 @@ namespace Basanos.Runtime.Planet {
         /// Parses a single data line from the CSV.
         /// Supports both legacy (3 columns) and extended (13 columns) formats.
         /// </summary>
-        private static bool TryParseDataLine(string line, out int cellIndex, out PlanetCellData data) {
+        private static bool TryParseDataLine(string line, out int cellIndex, out MaterialData data) {
             cellIndex = -1;
             data = default;
             
@@ -166,59 +166,27 @@ namespace Basanos.Runtime.Planet {
                 // Parse CellIndex
                 if (!int.TryParse(parts[0].Trim(), out cellIndex)) return false;
                 
-                // Parse Stiffness
-                if (!double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double stiffness)) {
-                    stiffness = PlanetCellData.DefaultContinentalStiffness;
-                }
+                if (!float.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float tensileStrength))
+                    tensileStrength = MaterialData.DefaultOceanicTensileStrength;
+                if (!float.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float cohesion))
+                    cohesion = MaterialData.DefaultOceanicCohesion;
+                if (!float.TryParse(parts[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float frictionCoeff))
+                    frictionCoeff = MaterialData.DefaultFrictionCoeff;
+                if (!float.TryParse(parts[4].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float compressYield))
+                    compressYield = MaterialData.DefaultCompressYield;
+                if (!float.TryParse(parts[5].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float mobility))
+                    mobility = MaterialData.DefaultOceanicMobility;
                 
-                // Parse Thickness
-                if (!double.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double thickness)) {
-                    thickness = 1.0;
-                }
-                
-                // Check if this is extended format (13+ columns)
-                if (parts.Length >= 13) {
-                    // Parse extended tectonic parameters
-                    CrustalBasementType crustalBasement = CrustalBasementType.Oceanic;
-                    if (int.TryParse(parts[3].Trim(), out int basementInt)) {
-                        crustalBasement = (CrustalBasementType)basementInt;
-                    } else if (Enum.TryParse<CrustalBasementType>(parts[3].Trim(), true, out var basementEnum)) {
-                        crustalBasement = basementEnum;
-                    }
-                    
-                    ContinentalKind continentalKind = ContinentalKind.Generic;
-                    if (int.TryParse(parts[4].Trim(), out int kindInt)) {
-                        continentalKind = (ContinentalKind)kindInt;
-                    } else if (Enum.TryParse<ContinentalKind>(parts[4].Trim(), true, out var kindEnum)) {
-                        continentalKind = kindEnum;
-                    }
-                    
-                    float.TryParse(parts[5].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float sedimentThickness);
-                    float.TryParse(parts[6].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float oceanicAge);
-                    
-                    if (!float.TryParse(parts[7].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float tensileStrength))
-                        tensileStrength = PlanetCellData.DefaultOceanicTensileStrength;
-                    if (!float.TryParse(parts[8].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float cohesion))
-                        cohesion = PlanetCellData.DefaultOceanicCohesion;
-                    if (!float.TryParse(parts[9].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float frictionCoeff))
-                        frictionCoeff = PlanetCellData.DefaultFrictionCoeff;
-                    if (!float.TryParse(parts[10].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float compressYield))
-                        compressYield = PlanetCellData.DefaultCompressYield;
-                    if (!float.TryParse(parts[11].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float mobility))
-                        mobility = PlanetCellData.DefaultOceanicMobility;
-                    if (!float.TryParse(parts[12].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float densityProxy))
-                        densityProxy = PlanetCellData.DefaultOceanicDensity;
-                    
-                    data = new PlanetCellData(
-                        stiffness, thickness,
-                        crustalBasement, continentalKind,
-                        sedimentThickness, oceanicAge,
-                        tensileStrength, cohesion, frictionCoeff, compressYield,
-                        mobility, densityProxy);
-                } else {
-                    // Legacy format - use defaults for tectonic parameters
-                    data = new PlanetCellData(stiffness, thickness);
-                }
+                float.TryParse(parts[6].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float sedimentThickness);
+
+                data = new MaterialData() {
+                    Mobility = mobility,
+                    OpeningTensileStrength = tensileStrength,
+                    CompressYieldThreshold = compressYield,
+                    Cohesion = cohesion,
+                    FrictionCoefficient = frictionCoeff,
+                    SedimentThickness = sedimentThickness
+                };
                 
                 return true;
             }
@@ -278,7 +246,7 @@ namespace Basanos.Runtime.Planet {
             sb.AppendLine(HeaderLine);
             
             // Write data
-            store.ExportToArrays(out int[] indices, out PlanetCellData[] data);
+            store.ExportToArrays(out int[] indices, out MaterialData[] data);
             
             for (int i = 0; i < indices.Length; i++) {
                 sb.AppendLine(FormatDataLine(indices[i], data[i]));
@@ -290,22 +258,17 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Formats a single data line for CSV output (extended format with all tectonic parameters).
         /// </summary>
-        private static string FormatDataLine(int cellIndex, PlanetCellData data) {
+        private static string FormatDataLine(int cellIndex, MaterialData data) {
             return string.Format(CultureInfo.InvariantCulture,
-                "{0},{1:F6},{2:F6},{3},{4},{5:F4},{6:F4},{7:F4},{8:F4},{9:F4},{10:F4},{11:F4},{12:F4}",
+                "{0},{1:F4},{2:F4},{3:F4},{4:F4},{5:F4},{6:F4}",
                 cellIndex,
-                data.Stiffness,
-                data.Thickness,
-                (int)data.crustalBasement,
-                (int)data.ContinentalKind,
-                data.SedimentThickness,
-                data.OceanicAge,
-                data.TensileStrength,
-                data.Cohesion,
-                data.FrictionCoeff,
-                data.CompressYield,
                 data.Mobility,
-                data.DensityProxy);
+                data.OpeningTensileStrength,
+                data.CompressYieldThreshold,
+                data.Cohesion,
+                data.FrictionCoefficient,
+                data.SedimentThickness
+            );
         }
         
         #endregion
@@ -318,17 +281,12 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="resolution">The mesh resolution.</param>
         /// <param name="filePath">Path to the output CSV file.</param>
-        /// <param name="defaultStiffness">Default stiffness value for all cells.</param>
-        /// <param name="defaultThickness">Default thickness value for all cells.</param>
         /// <returns>True if creation was successful.</returns>
-        public static bool ExportTemplate(int resolution, string filePath, 
-            double defaultStiffness = PlanetCellData.DefaultOceanicStiffness,
-            double defaultThickness = 1.0) {
-            
+        public static bool ExportTemplate(int resolution, string filePath) {
             try {
                 var dual = Builder.GetOrBuild(resolution);
                 int cellCount = dual.Cells.Length;
-                var defaultData = new PlanetCellData(defaultStiffness, defaultThickness);
+                var defaultData = new MaterialData();
                 
                 var sb = new StringBuilder();
                 
@@ -387,17 +345,7 @@ namespace Basanos.Runtime.Planet {
                 
                 // Write randomized data for all cells
                 for (int i = 0; i < cellCount; i++) {
-                    double stiffness;
-                    if (random.NextDouble() < oceanicRatio) {
-                        stiffness = PlanetCellData.DefaultOceanicStiffness;
-                    } else {
-                        // Split remaining between continental and cratonic
-                        stiffness = random.NextDouble() < 0.8 
-                            ? PlanetCellData.DefaultContinentalStiffness 
-                            : PlanetCellData.DefaultCratonStiffness;
-                    }
-                    
-                    var data = new PlanetCellData(stiffness, 1.0);
+                    var data = new MaterialData();
                     sb.AppendLine(FormatDataLine(i, data));
                 }
                 

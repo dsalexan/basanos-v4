@@ -1,13 +1,10 @@
 using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
-using Basanos.Runtime.Features.Kinematics;
 using UnityEditor;
 using UnityEngine;
 
 namespace Basanos.Editor.Features {
-    #region Preview Partial
-    
     /// <summary>
     /// Partial class containing preview management using specialized force renderers.
     /// </summary>
@@ -15,101 +12,48 @@ namespace Basanos.Editor.Features {
         #region Preview Options
 
         /// <summary>
-        /// Draws the preview options (composite toggle, motion arc mode dropdown, and fixed length toggle).
-        /// Uses the new specialized renderers instead of the deprecated KinematicsPreviewRenderer.
+        /// Draws the preview options section.
+        /// Preview visualization is handled automatically by the KinematicsVisualization system.
         /// </summary>
         void DrawPreviewOptions() {
-            bool hasKinematicsManager = KinematicsManager.Instance != null;
+            EditorGUILayout.LabelField("Preview", EditorStyles.boldLabel);
             
-            EditorGUI.BeginDisabledGroup(!hasKinematicsManager);
-            
-            var pointRenderer = KinematicsManager.Instance?.PointTractionRenderer;
-            if (pointRenderer != null) {
-                EditorGUILayout.LabelField("Point Force Preview", EditorStyles.boldLabel);
-                
-                // Composite force toggle
-                EditorGUI.BeginChangeCheck();
-                pointRenderer.ShowCompositeRotation = EditorGUILayout.Toggle("Show Composite", pointRenderer.ShowCompositeRotation);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-                
-                // Disable motion mode when composite is active (forces Cell mode)
-                EditorGUI.BeginDisabledGroup(pointRenderer.ShowCompositeRotation);
-                
-                // Motion arc mode dropdown
-                EditorGUI.BeginChangeCheck();
-                pointRenderer.MotionMode = (MotionArcMode)EditorGUILayout.EnumPopup("Motion Arc Mode", pointRenderer.MotionMode);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-                
-                EditorGUI.EndDisabledGroup();
-                
-                // Fixed arc length toggle (available in all modes including composite)
-                EditorGUI.BeginChangeCheck();
-                pointRenderer.UseFixedArcLength = EditorGUILayout.Toggle("Fixed Arc Length", pointRenderer.UseFixedArcLength);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-            }
-            
-            var trenchRenderer = KinematicsManager.Instance?.TrenchTractionRenderer;
-            if (trenchRenderer != null) {
-                EditorGUILayout.Space(5);
-                EditorGUILayout.LabelField("Trench Force Preview", EditorStyles.boldLabel);
-                
-                // Show trench preview status
-                bool hasPolygon = _selectedFeature?.SphericalPolygon != null && _selectedFeature.SphericalPolygon.Count >= 3;
-                int trenchCount = _selectedFeature?.TrenchForces?.Count ?? 0;
-                
-                if (trenchCount > 0) {
-                    // Motion arc mode dropdown
-                    EditorGUI.BeginChangeCheck();
-                    trenchRenderer.MotionMode = (MotionArcMode)EditorGUILayout.EnumPopup("Motion Arc Mode", trenchRenderer.MotionMode);
-                    if (EditorGUI.EndChangeCheck()) {
-                        UpdatePreview();
-                    }
-                    
-                    // Fixed arc length toggle
-                    EditorGUI.BeginChangeCheck();
-                    trenchRenderer.UseFixedArcLength = EditorGUILayout.Toggle("Fixed Arc Length", trenchRenderer.UseFixedArcLength);
-                    if (EditorGUI.EndChangeCheck()) {
-                        UpdatePreview();
-                    }
-                    
-                    if (!hasPolygon) {
-                        EditorGUILayout.HelpBox("Motion arcs require a feature polygon (3+ vertices).", MessageType.Info);
-                    }
-                } else {
-                    EditorGUILayout.LabelField("No trench forces defined.");
-                }
-            }
-            
-            var rotationalRenderer = KinematicsManager.Instance?.RotationalAxisRenderer;
-            if (rotationalRenderer != null) {
-                EditorGUILayout.Space(5);
-                EditorGUILayout.LabelField("Rotational Axis Preview", EditorStyles.boldLabel);
-                
-                // Motion arc mode dropdown for rotational
-                EditorGUI.BeginChangeCheck();
-                rotationalRenderer.MotionMode = (MotionArcMode)EditorGUILayout.EnumPopup("Motion Arc Mode", rotationalRenderer.MotionMode);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-                
-                // Fixed arc length toggle
-                EditorGUI.BeginChangeCheck();
-                rotationalRenderer.UseFixedArcLength = EditorGUILayout.Toggle("Fixed Arc Length", rotationalRenderer.UseFixedArcLength);
-                if (EditorGUI.EndChangeCheck()) {
-                    UpdatePreview();
-                }
-            }
-            
-            EditorGUI.EndDisabledGroup();
+            bool hasKinematicsManager = KinematicsVisualization.Instance != null;
             
             if (!hasKinematicsManager) {
-                EditorGUILayout.HelpBox("Add KinematicsManager as a child of FeaturesManager to enable preview.", MessageType.Info);
+                EditorGUILayout.HelpBox("Add KinematicsVisualization as a child of FeaturesManager to enable preview.", MessageType.Info);
+                return;
+            }
+            
+            bool isPreviewActive = KinematicsVisualization.Instance.IsPreviewActive;
+            string previewStatus = isPreviewActive ? "Active" : "Inactive";
+            EditorGUILayout.LabelField($"Preview Status: {previewStatus}");
+            
+            // Show force counts
+            int rotationalCount = _selectedFeature?.ForceCount(KinematicDriverType.RotationalAxisVelocity) ?? 0;
+            int pointCount = _selectedFeature?.ForceCount(KinematicDriverType.PointVelocity) ?? 0;
+            int trenchCount = _selectedFeature?.ForceCount(KinematicDriverType.TrenchVelocity) ?? 0;
+            
+            if (pointCount > 0 || trenchCount > 0 || rotationalCount > 0) {
+                EditorGUILayout.LabelField($"Visualizing: {pointCount} point, {trenchCount} trench, {rotationalCount} rotational");
+            }
+            
+            // Velocity arrow mode dropdown
+            EditorGUILayout.Space(5);
+            EditorGUI.BeginChangeCheck();
+            var currentMode = Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.VelocityVisualizationMode;
+            var newMode = (Basanos.Runtime.Features.Kinematics.Renderer.VelocityVisualizationMode)EditorGUILayout.EnumPopup("Velocity Arrows", currentMode);
+            if (EditorGUI.EndChangeCheck()) {
+                Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.VelocityVisualizationMode = newMode;
+                UpdatePreview();
+            }
+
+            EditorGUI.BeginChangeCheck();
+            var fixedLength = Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.FixedVelocityLength;
+            var newFixedLength = EditorGUILayout.Toggle("Fix Arrow Length (Cell Diameter)", fixedLength);
+            if (EditorGUI.EndChangeCheck()) {
+                Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.FixedVelocityLength = newFixedLength;
+                UpdatePreview();
             }
             
             EditorGUILayout.HelpBox("Use visibility toggles (✓) next to each force to show/hide individual forces.", MessageType.None);
@@ -123,7 +67,7 @@ namespace Basanos.Editor.Features {
         /// Shows the preview for the currently selected feature.
         /// </summary>
         void ShowPreview() {
-            var kinematicsManager = KinematicsManager.Instance;
+            var kinematicsManager = KinematicsVisualization.Instance;
             if (kinematicsManager == null || _selectedFeature == null) return;
             
             var planetSettings = PlanetSettings.GetInstance();
@@ -136,7 +80,7 @@ namespace Basanos.Editor.Features {
         /// Hides the preview.
         /// </summary>
         void HidePreview() {
-            var kinematicsManager = KinematicsManager.Instance;
+            var kinematicsManager = KinematicsVisualization.Instance;
             if (kinematicsManager != null) {
                 kinematicsManager.HidePreview();
             }
@@ -159,6 +103,4 @@ namespace Basanos.Editor.Features {
 
         #endregion
     }
-    
-    #endregion
 }

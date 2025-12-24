@@ -1,12 +1,10 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics {
-    #region FeatureKinematics
-    
     /// <summary>
     /// Component that handles kinematic updates for a geological feature.
     /// Applies rotation to the feature's transform based on timeline progression.
@@ -61,7 +59,7 @@ namespace Basanos.Runtime.Features.Kinematics {
 
             _lastUpdateTime = currentTime;
 
-            double deltaTime = currentTime - _feature.StartTimestamp;
+            double deltaTime = currentTime - _feature.TemporalRange.StartTimestamp;
             Double3 featureCentroid = GetFeatureCentroid();
             Quaternion composedRotation = CalculateComposedRotation(deltaTime, featureCentroid);
             transform.localRotation = composedRotation;
@@ -75,23 +73,11 @@ namespace Basanos.Runtime.Features.Kinematics {
         /// <param name="featureCentroid">The centroid of the feature for axis calculation.</param>
         /// <returns>The composed quaternion rotation.</returns>
         Quaternion CalculateComposedRotation(double deltaTime, Double3 featureCentroid) {
-            if (_feature == null || !_feature.HasPointForces) {
-                return Quaternion.identity;
-            }
+            if (_feature == null || !_feature.HasForces()) return Quaternion.identity;
 
-            Quaternion composedRotation = Quaternion.identity;
-            foreach (var force in _feature.PointForces) {
-                double angularVelocity = force.GetAngularVelocity(featureCentroid);
-                if (System.Math.Abs(angularVelocity) < Double3.kEpsilon) continue;
-                
-                // Convert force to rotation axis based on centroid position
-                Double3 axis = force.GetRotationAxis(featureCentroid);
-                
-                double angleDegrees = SphericalRotation.CalculateRotationAngleDegrees(angularVelocity, deltaTime);
-                Quaternion q = SphericalRotation.ToQuaternionDegrees(axis, angleDegrees);
-                composedRotation = q * composedRotation;
-            }
-            return composedRotation;
+            // TODO: Implement this. Should this be rigid motion or handle failure?
+            
+            return Quaternion.identity;
         }
 
         /// <summary>
@@ -119,71 +105,5 @@ namespace Basanos.Runtime.Features.Kinematics {
         }
 
         #endregion
-
-        #region Polygon Baking
-
-        /// <summary>
-        /// Gets the feature's polygon vertices rotated to the specified time.
-        /// Applies all forces composed together.
-        /// </summary>
-        /// <param name="time">Time in millions of years ago (Ma).</param>
-        /// <returns>List of rotated polygon vertices, or null if feature is not initialized.</returns>
-        public List<Double3> GetRotatedPolygon(double time) {
-            if (_feature == null || _feature.SphericalPolygon == null) return null;
-            if (!_feature.HasPointForces) return new List<Double3>(_feature.SphericalPolygon);
-
-            double deltaTime = time - _feature.StartTimestamp;
-            Double3 featureCentroid = GetFeatureCentroid();
-            
-            // Apply all forces in sequence to the polygon
-            List<Double3> result = new List<Double3>(_feature.SphericalPolygon);
-            foreach (var force in _feature.PointForces) {
-                double angularVelocity = force.GetAngularVelocity(featureCentroid);
-                if (System.Math.Abs(angularVelocity) < Double3.kEpsilon) continue;
-                
-                Double3 axis = force.GetRotationAxis(featureCentroid);
-                double angleRadians = SphericalRotation.CalculateRotationAngle(angularVelocity, deltaTime);
-                result = SphericalRotation.RotatePolygon(result, axis, angleRadians);
-            }
-            return result;
-        }
-
-        /// <summary>
-        /// Gets the feature's polygon vertices rotated to the current timeline time.
-        /// </summary>
-        /// <returns>List of rotated polygon vertices at current time, or null if feature is not initialized.</returns>
-        public List<Double3> GetRotatedPolygonAtCurrentTime() {
-            if (Timeline.Instance == null) return GetRotatedPolygon(_feature?.StartTimestamp ?? 0);
-            return GetRotatedPolygon(Timeline.Instance.CurrentTime);
-        }
-
-        /// <summary>
-        /// Bakes the current forces into the feature's SphericalPolygon.
-        /// This permanently modifies the feature's polygon vertices to include the current rotation.
-        /// After baking, all forces are cleared.
-        /// </summary>
-        /// <param name="time">Time at which to bake the rotation.</param>
-        /// <param name="resetKinematics">If true, clears all forces after baking.</param>
-        public void BakeRotationToPolygon(double time, bool resetKinematics = true) {
-            if (_feature == null || _feature.SphericalPolygon == null) return;
-
-            var rotatedPolygon = GetRotatedPolygon(time);
-            if (rotatedPolygon == null) return;
-
-            // Replace the feature's polygon with the rotated version
-            _feature.SphericalPolygon.Clear();
-            _feature.SphericalPolygon.AddRange(rotatedPolygon);
-
-            if (resetKinematics) {
-                _feature.PointForces.Clear();
-            }
-
-            // Reset the transform rotation since the polygon now includes the rotation
-            ResetRotation();
-        }
-
-        #endregion
     }
-    
-    #endregion
 }

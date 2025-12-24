@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Drivers;
+using Basanos.Runtime.Features.Timeline;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -126,7 +128,7 @@ namespace Basanos.Runtime.Planet {
             foreach (var featureObject in featureObjects) {
                 if (featureObject != null && featureObject.gameObject != null) {
                     // Skip if this object has KinematicsManager
-                    if (featureObject.GetComponent<KinematicsManager>() != null) continue;
+                    if (featureObject.GetComponent<KinematicsVisualization>() != null) continue;
                     
                     DestroyImmediate(featureObject.gameObject);
                 }
@@ -265,38 +267,52 @@ namespace Basanos.Runtime.Planet {
 
             var copy = new List<Feature>(source.Count);
             foreach (var feature in source) {
-                // Deep copy point forces
-                var pointForcesCopy = feature.PointForces?
-                    .Select(f => new PointTractionForce(f.AnchorPoint, f.Velocity, f.Color, f.IsPreviewVisible, f.VelocityInputUnit))
-                    .ToList() ?? new List<PointTractionForce>();
+                // Deep copy temporal range (struct, so already a copy, but being explicit)
+                var temporalRangeCopy = new TemporalRange(feature.TemporalRange.StartTimestamp, feature.TemporalRange.EndTimestamp);
 
-                // Deep copy trench forces
-                var trenchForcesCopy = feature.TrenchForces?
-                    .Select(f => new TrenchTractionForce(f.StartPoint, f.EndPoint, f.Velocity, f.Color, f.IsPreviewVisible, f.VelocityInputUnit))
-                    .ToList() ?? new List<TrenchTractionForce>();
-
-                // Deep copy rotational forces
-                var rotationalForcesCopy = feature.RotationalForces?
-                    .Select(f => new RotationalAxisForce(f.Axis, f.Velocity, f.Color, f.IsPreviewVisible, f.VelocityInputUnit))
-                    .ToList() ?? new List<RotationalAxisForce>();
+                // Deep copy forces dictionary
+                var forcesCopy = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
+                if (feature.Forces != null) {
+                    foreach (var kvp in feature.Forces) {
+                        if (kvp.Value == null || kvp.Value.Count == 0) continue;
+                        
+                        var driversCopy = new List<BaseKinematicDriver>();
+                        foreach (var driver in kvp.Value) {
+                            BaseKinematicDriver driverCopy = driver switch {
+                                RotationalAxisVelocityDriver rotDriver => new RotationalAxisVelocityDriver(
+                                    rotDriver.Axis, 
+                                    rotDriver.Velocity, 
+                                    rotDriver.Color, 
+                                    rotDriver.IsPreviewVisible),
+                                
+                                PointVelocityDriver pointDriver => new PointVelocityDriver(
+                                    pointDriver.AnchorPoint, 
+                                    pointDriver.Velocity, 
+                                    pointDriver.Color, 
+                                    pointDriver.IsPreviewVisible),
+                                
+                                TrenchVelocityDriver trenchDriver => new TrenchVelocityDriver(
+                                    trenchDriver.StartPoint, 
+                                    trenchDriver.EndPoint, 
+                                    trenchDriver.Velocity, 
+                                    trenchDriver.Color, 
+                                    trenchDriver.IsPreviewVisible),
+                                _ => throw new Exception($"Unknown driver type: {driver.GetType()}")
+                            };
+                            driversCopy.Add(driverCopy);
+                        }
+                        forcesCopy[kvp.Key] = driversCopy;
+                    }
+                }
 
                 var featureCopy = new Feature(
                     feature.ID,
                     feature.Type,
                     new List<Utilities.Mathematics.Double3>(feature.SphericalPolygon),
-                    feature.StartTimestamp,
-                    feature.EndTimestamp,
+                    temporalRangeCopy,
                     feature.VisualColor,
-                    pointForcesCopy
+                    forcesCopy
                 );
-                
-                // Assign the other force lists
-                featureCopy.TrenchForces = trenchForcesCopy;
-                featureCopy.RotationalForces = rotationalForcesCopy;
-                
-                // Copy nested craton IDs
-                if (feature.NestedCratonIDs != null)
-                    featureCopy.NestedCratonIDs = new List<string>(feature.NestedCratonIDs);
 
                 copy.Add(featureCopy);
             }
@@ -442,7 +458,7 @@ namespace Basanos.Runtime.Planet {
                 MarkDirty();
                 
                 // Hide kinematics preview if it was showing this feature
-                var kinematicsManager = KinematicsManager.Instance;
+                var kinematicsManager = KinematicsVisualization.Instance;
                 if (kinematicsManager != null && kinematicsManager.CurrentPreviewFeature?.ID == featureID) {
                     kinematicsManager.HidePreview();
                 }
@@ -482,7 +498,7 @@ namespace Basanos.Runtime.Planet {
             MarkDirty();
             
             // Hide kinematics preview
-            var kinematicsManager = KinematicsManager.Instance;
+            var kinematicsManager = KinematicsVisualization.Instance;
             if (kinematicsManager != null) {
                 kinematicsManager.HidePreview();
             }

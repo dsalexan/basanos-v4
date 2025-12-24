@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Spherical;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics {
@@ -18,47 +19,6 @@ namespace Basanos.Runtime.Features.Kinematics {
 
         #endregion
 
-        #region Point Rotation
-
-        /// <summary>
-        /// Rotates a point around an axis using the Rodrigues rotation formula.
-        /// </summary>
-        /// <param name="point">The point to rotate (should be normalized for spherical operations).</param>
-        /// <param name="axis">The rotation axis (must be normalized).</param>
-        /// <param name="angleRadians">The rotation angle in radians.</param>
-        /// <returns>The rotated point.</returns>
-        /// <remarks>
-        /// Rodrigues rotation formula:
-        /// v_rot = v*cos(θ) + (k × v)*sin(θ) + k*(k·v)*(1 - cos(θ))
-        /// where k is the unit rotation axis, v is the vector to rotate, and θ is the angle.
-        /// </remarks>
-        public static Double3 RotatePoint(Double3 point, Double3 axis, double angleRadians) {
-            if (Math.Abs(angleRadians) < Epsilon) return point;
-
-            double cosTheta = Math.Cos(angleRadians);
-            double sinTheta = Math.Sin(angleRadians);
-            double oneMinusCos = 1.0 - cosTheta;
-
-            Double3 k = axis.normalized;
-            double kDotV = Double3.Dot(k, point);
-            Double3 kCrossV = Double3.Cross(k, point);
-
-            // Rodrigues formula: v_rot = v*cos(θ) + (k × v)*sin(θ) + k*(k·v)*(1 - cos(θ))
-            return point * cosTheta + kCrossV * sinTheta + k * (kDotV * oneMinusCos);
-        }
-
-        /// <summary>
-        /// Rotates a point around an axis by a specified angle in degrees.
-        /// </summary>
-        /// <param name="point">The point to rotate.</param>
-        /// <param name="axis">The rotation axis (must be normalized).</param>
-        /// <param name="angleDegrees">The rotation angle in degrees.</param>
-        /// <returns>The rotated point.</returns>
-        public static Double3 RotatePointDegrees(Double3 point, Double3 axis, double angleDegrees) {
-            return RotatePoint(point, axis, angleDegrees * Double3.Deg2Rad);
-        }
-
-        #endregion
 
         #region Polygon Rotation
 
@@ -77,21 +37,10 @@ namespace Basanos.Runtime.Features.Kinematics {
             Double3 normalizedAxis = axis.normalized;
 
             foreach (var vertex in polygon) {
-                rotated.Add(RotatePoint(vertex, normalizedAxis, angleRadians));
+                rotated.Add(Rotation.RotateAroundAxis(vertex, normalizedAxis, angleRadians));
             }
 
             return rotated;
-        }
-
-        /// <summary>
-        /// Rotates all vertices of a polygon around an axis by a specified angle in degrees.
-        /// </summary>
-        /// <param name="polygon">List of polygon vertices to rotate.</param>
-        /// <param name="axis">The rotation axis (must be normalized).</param>
-        /// <param name="angleDegrees">The rotation angle in degrees.</param>
-        /// <returns>New list containing the rotated vertices.</returns>
-        public static List<Double3> RotatePolygonDegrees(List<Double3> polygon, Double3 axis, double angleDegrees) {
-            return RotatePolygon(polygon, axis, angleDegrees * Double3.Deg2Rad);
         }
 
         /// <summary>
@@ -106,7 +55,7 @@ namespace Basanos.Runtime.Features.Kinematics {
             Double3 normalizedAxis = axis.normalized;
 
             for (int i = 0; i < polygon.Count; i++) {
-                polygon[i] = RotatePoint(polygon[i], normalizedAxis, angleRadians);
+                polygon[i] = Rotation.RotateAroundAxis(polygon[i], normalizedAxis, angleRadians);
             }
         }
 

@@ -1,25 +1,13 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Kinematics.Drivers;
+using Basanos.Runtime.Features.Timeline;
+using Basanos.Runtime.Planet;
+using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
-using UnityEngine.Serialization;
-
-namespace Basanos.Runtime.Planet {
-    #region Enums
-
-    /// <summary>
-    /// Represents the temporal existence state of a feature at a given time.
-    /// </summary>
-    public enum TemporalState {
-        /// <summary>Feature does not exist at the current time (before start or after end).</summary>
-        NonExistent,
-        /// <summary>Feature exists and is active at the current time.</summary>
-        Active
-    }
-
-    #endregion
-
+namespace Basanos.Runtime.Features.Data {
     #region Feature
     
     /// <summary>
@@ -36,6 +24,11 @@ namespace Basanos.Runtime.Planet {
         public string ID;
 
         /// <summary>
+        /// Visual color for rendering this feature.
+        /// </summary>
+        public Color VisualColor;
+
+        /// <summary>
         /// The type of geological feature.
         /// </summary>
         public FeatureType Type;
@@ -44,79 +37,102 @@ namespace Basanos.Runtime.Planet {
         /// Base polygon defining the feature's boundary.
         /// Stored as normalized cartesian direction vectors.
         /// </summary>
-        [FormerlySerializedAs("BasePolygon")]
         public List<Double3> SphericalPolygon;
 
+        public TemporalRange TemporalRange;
+        
+        #endregion
+        
+        #region Forces
+
+        public Dictionary<KinematicDriverType, List<BaseKinematicDriver>> Forces = new();
+
+        public int ForceCount() {
+            int count = 0;
+            
+            if (Forces == null || Forces.Count == 0) return count;
+            foreach (var list in Forces.Values)
+                if (list is { Count: > 0 })
+                    count += list.Count;
+            
+            return count;
+        }
+        
         /// <summary>
-        /// Start timestamp (in millions of years ago, Ma).
-        /// Feature comes into existence at this time.
+        /// Gets whether this feature has any forces defined (of any type).
         /// </summary>
-        public double StartTimestamp;
+        public bool HasForces() {
+            if (Forces == null || Forces.Count == 0) return false;
+            foreach (var list in Forces.Values) if (list != null && list.Count > 0) return true;
+            return false;
+        }
+
+        public int ForceCount(KinematicDriverType type) => Forces.ContainsKey(type) ? Forces[type].Count : 0;
 
         /// <summary>
-        /// End timestamp (in millions of years ago, Ma).
-        /// Feature ceases to exist at this time.
+        /// Gets whether this feature has any forces of the specified type.
         /// </summary>
-        public double EndTimestamp;
+        /// <param name="type">The type of kinematic driver to check for.</param>
+        public bool HasForce(KinematicDriverType type) => Forces.ContainsKey(type) && Forces[type] != null && Forces[type].Count > 0;
 
-        /// <summary>
-        /// Visual color for rendering this feature.
-        /// </summary>
-        public Color VisualColor;
+        public void AddForce(KinematicDriverType type, BaseKinematicDriver kinematicDriver) {
+            if (!Forces.ContainsKey(type)) Forces[type] = new List<BaseKinematicDriver>();
+            Forces[type].Add(kinematicDriver);
+        }
 
         #endregion
 
-        #region Kinematics
+        // #region Kinematics
+        //
+        // /// <summary>
+        // /// List of point forces applied to this feature.
+        // /// Forces are converted to rotations and composed using quaternion multiplication.
+        // /// </summary>
+        // public List<PointTractionForce> PointForces = new();
+        //
+        // /// <summary>
+        // /// Gets whether this feature has any point forces defined.
+        // /// </summary>
+        // public bool HasPointForces => PointForces != null && PointForces.Count > 0;
+        //
+        // /// <summary>
+        // /// List of trench forces applied to this feature.
+        // /// Trench forces apply traction along a line segment (great circle arc).
+        // /// </summary>
+        // public List<TrenchTractionForce> TrenchForces = new();
+        //
+        // /// <summary>
+        // /// Gets whether this feature has any trench forces defined.
+        // /// </summary>
+        // public bool HasTrenchForces => TrenchForces != null && TrenchForces.Count > 0;
+        //
+        // /// <summary>
+        // /// List of rotational axis forces applied to this feature.
+        // /// Rotational forces define an Euler pole and angular velocity for plate rotation.
+        // /// </summary>
+        // public List<RotationalAxisForce> RotationalForces = new();
+        //
+        // /// <summary>
+        // /// Gets whether this feature has any rotational axis forces defined.
+        // /// </summary>
+        // public bool HasRotationalForces => RotationalForces != null && RotationalForces.Count > 0;
+        //
+        // #endregion
 
-        /// <summary>
-        /// List of point forces applied to this feature.
-        /// Forces are converted to rotations and composed using quaternion multiplication.
-        /// </summary>
-        public List<PointTractionForce> PointForces = new();
-
-        /// <summary>
-        /// Gets whether this feature has any point forces defined.
-        /// </summary>
-        public bool HasPointForces => PointForces != null && PointForces.Count > 0;
-        
-        /// <summary>
-        /// List of trench forces applied to this feature.
-        /// Trench forces apply traction along a line segment (great circle arc).
-        /// </summary>
-        public List<TrenchTractionForce> TrenchForces = new();
-        
-        /// <summary>
-        /// Gets whether this feature has any trench forces defined.
-        /// </summary>
-        public bool HasTrenchForces => TrenchForces != null && TrenchForces.Count > 0;
-        
-        /// <summary>
-        /// List of rotational axis forces applied to this feature.
-        /// Rotational forces define an Euler pole and angular velocity for plate rotation.
-        /// </summary>
-        public List<RotationalAxisForce> RotationalForces = new();
-        
-        /// <summary>
-        /// Gets whether this feature has any rotational axis forces defined.
-        /// </summary>
-        public bool HasRotationalForces => RotationalForces != null && RotationalForces.Count > 0;
-
-        #endregion
-
-        #region Stress Analysis
-        
-        /// <summary>
-        /// List of nested craton feature IDs that should be treated as rigid blocks.
-        /// These features will use rigid body DOFs (rotation only) in stress analysis.
-        /// </summary>
-        public List<string> NestedCratonIDs = new();
-        
-        /// <summary>
-        /// Gets whether this feature has any nested cratons defined.
-        /// </summary>
-        public bool HasNestedCratons => NestedCratonIDs != null && NestedCratonIDs.Count > 0;
-        
-        #endregion
+        // #region Stress Analysis
+        //
+        // /// <summary>
+        // /// List of nested craton feature IDs that should be treated as rigid blocks.
+        // /// These features will use rigid body DOFs (rotation only) in stress analysis.
+        // /// </summary>
+        // public List<string> NestedCratonIDs = new();
+        //
+        // /// <summary>
+        // /// Gets whether this feature has any nested cratons defined.
+        // /// </summary>
+        // public bool HasNestedCratons => NestedCratonIDs != null && NestedCratonIDs.Count > 0;
+        //
+        // #endregion
 
         #region Constructors
 
@@ -126,72 +142,72 @@ namespace Basanos.Runtime.Planet {
         public Feature() {
             ID = Guid.NewGuid().ToString();
             Type = FeatureType.Craton;
-            SphericalPolygon = new List<Double3>();
-            StartTimestamp = 0.0;
-            EndTimestamp = 0.0;
             VisualColor = Color.gray;
-            PointForces = new List<PointTractionForce>();
-            TrenchForces = new List<TrenchTractionForce>();
-            RotationalForces = new List<RotationalAxisForce>();
-            NestedCratonIDs = new List<string>();
+            //
+            SphericalPolygon = new List<Double3>();
+            //
+            TemporalRange = new ();
+            //
+            Forces = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
         }
 
         /// <summary>
         /// Creates a new feature with specified parameters.
         /// </summary>
-        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, double startTimestamp, double endTimestamp, Color color) {
+        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, TemporalRange temporalRange, Color color) {
             ID = id;
             Type = type;
-            SphericalPolygon = sphericalPolygon;
-            StartTimestamp = startTimestamp;
-            EndTimestamp = endTimestamp;
             VisualColor = color;
-            PointForces = new List<PointTractionForce>();
-            TrenchForces = new List<TrenchTractionForce>();
-            RotationalForces = new List<RotationalAxisForce>();
-            NestedCratonIDs = new List<string>();
+            //
+            SphericalPolygon = sphericalPolygon;
+            //
+            TemporalRange = new TemporalRange() {
+                StartTimestamp = temporalRange.StartTimestamp,
+                EndTimestamp = temporalRange.EndTimestamp
+            };
+            //
+            Forces = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
         }
 
         /// <summary>
         /// Creates a new feature with specified parameters including kinematics.
         /// </summary>
-        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, double startTimestamp, double endTimestamp, Color color, List<PointTractionForce> forces) {
+        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, TemporalRange temporalRange, Color color, Dictionary<KinematicDriverType, List<BaseKinematicDriver>> forces) {
             ID = id;
             Type = type;
-            SphericalPolygon = sphericalPolygon;
-            StartTimestamp = startTimestamp;
-            EndTimestamp = endTimestamp;
             VisualColor = color;
-            PointForces = forces ?? new List<PointTractionForce>();
-            TrenchForces = new List<TrenchTractionForce>();
-            RotationalForces = new List<RotationalAxisForce>();
-            NestedCratonIDs = new List<string>();
+            //
+            SphericalPolygon = sphericalPolygon;
+            //
+            TemporalRange = temporalRange;
+            //
+            Forces = forces ?? new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
         }
 
         #endregion
 
-        #region Temporal State
+        #region Cells
 
-        /// <summary>
-        /// Checks if this feature is active at the given time.
-        /// </summary>
-        /// <param name="time">Time in millions of years ago (Ma).</param>
-        /// <returns>True if the feature exists at the given time.</returns>
-        public bool IsActiveAtTime(double time) {
-            return time >= StartTimestamp && time <= EndTimestamp;
+        public CellCollection BuildCellCollection(int resolution) => CellCollection.FromPolygon(resolution, SphericalPolygon);
+
+        public Dictionary<int, MaterialData> BuildMaterialMap(CellCollection cellCollection) {
+            var map = new Dictionary<int, MaterialData>();
+
+            foreach (var cellIndex in cellCollection.Set) {
+                map[cellIndex] = Type switch {
+                    FeatureType.Craton => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Craton),
+                    FeatureType.ContinentalCrust => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Generic),
+                    FeatureType.OceanicCrust => MaterialData.CreateDefault(CrustalBasementType.Oceanic),
+                    _ => throw new Exception($"Unknown feature type: {Type}")
+                };
+            }
+
+            return map;
         }
-
-        /// <summary>
-        /// Gets the temporal existence state of this feature at the given time.
-        /// </summary>
-        /// <param name="time">Time in millions of years ago (Ma).</param>
-        /// <returns>TemporalState indicating whether the feature exists at the given time.</returns>
-        public TemporalState GetTemporalState(double time) {
-            if (time < StartTimestamp || time > EndTimestamp) return TemporalState.NonExistent;
-            return TemporalState.Active;
-        }
-
+        
+        
         #endregion
+        
     }
     
     #endregion

@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Interaction.Runtime;
+using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
@@ -26,8 +29,7 @@ namespace Basanos.Editor.Features {
 
             var newFeature = new Feature {
                 Type = featureType,
-                StartTimestamp = timelineValue,
-                EndTimestamp = timelineValue + 100.0,
+                TemporalRange = new TemporalRange(timelineValue, timelineValue + 100.0),
                 VisualColor = GetDefaultColorForType(featureType)
             };
 

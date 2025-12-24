@@ -3,6 +3,7 @@ using System.Linq;
 using Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using UnityEditor;
@@ -133,7 +134,7 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.LabelField("Analysis", EditorStyles.boldLabel);
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             
-            bool hasForces = _selectedFeature.HasPointForces || _selectedFeature.HasTrenchForces || _selectedFeature.HasRotationalForces;
+            bool hasForces = _selectedFeature.HasForces();
             
             if (!hasForces)
                 EditorGUILayout.HelpBox("Add at least one force (Point, Trench, or Rotational) to run failure analysis.", MessageType.Warning);

@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Forces;
-using Basanos.Runtime.Planet;
+using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using UnityEngine;
@@ -9,39 +9,40 @@ namespace Basanos.Editor.Features {
     /// <summary>
     /// Configuration for editing Point Traction Forces in the kinematics tools window.
     /// </summary>
-    public class PointForceEditorConfig : IForceEditorConfig<PointTractionForce> {
+    public class PointForceEditorConfig : IForceEditorConfig<PointVelocityDriver> {
         #region IForceEditorConfig Implementation
         
         public string ForceTypeName => "Point Forces";
         public string AddButtonLabel => "+ Add Force";
         public string EmptyListHelpText => "No forces defined. Add a force to configure plate motion.";
-        public Color[] DefaultColors => PointTractionForce.DefaultColors;
+        public Color[] DefaultColors => PointVelocityDriver.DefaultColors;
         
-        public List<PointTractionForce> GetOrCreateForceList(Feature feature) {
-            feature.PointForces ??= new List<PointTractionForce>();
-            return feature.PointForces;
+        public List<BaseKinematicDriver> GetOrCreateForceList(Feature feature) {
+            if (!feature.Forces.ContainsKey(KinematicDriverType.PointVelocity)) feature.Forces[KinematicDriverType.PointVelocity] = new List<BaseKinematicDriver>();
+            return feature.Forces[KinematicDriverType.PointVelocity];
         }
         
-        public PointTractionForce CreateDefault(int colorIndex) {
+        public PointVelocityDriver CreateDefault(int colorIndex) {
             Color autoColor = DefaultColors[colorIndex % DefaultColors.Length];
-            return new PointTractionForce(Double3.forward, 1.0, autoColor, true);
+            return new PointVelocityDriver(Double3.forward, Rotation.DegPerMyToCmPerY, autoColor, true);
         }
         
-        public PointTractionForce WithVisibility(PointTractionForce force, bool visible) {
-            return new PointTractionForce(force.AnchorPoint, force.Velocity, force.Color, visible, force.VelocityInputUnit);
+        public PointVelocityDriver WithVisibility(PointVelocityDriver kinematicDriver, bool visible) {
+            return new PointVelocityDriver(kinematicDriver.AnchorPoint, kinematicDriver.Velocity, kinematicDriver.Color, visible);
         }
         
-        public PointTractionForce WithColor(PointTractionForce force, Color color) {
-            return new PointTractionForce(force.AnchorPoint, force.Velocity, color, force.IsPreviewVisible, force.VelocityInputUnit);
+        public PointVelocityDriver WithColor(PointVelocityDriver kinematicDriver, Color color) {
+            return new PointVelocityDriver(kinematicDriver.AnchorPoint, kinematicDriver.Velocity, color, kinematicDriver.IsPreviewVisible);
         }
         
-        public bool GetVisibility(PointTractionForce force) => force.IsPreviewVisible;
-        public Color GetColor(PointTractionForce force) => force.Color;
+        public bool GetVisibility(PointVelocityDriver kinematicDriver) => kinematicDriver.IsPreviewVisible;
+        public Color GetColor(PointVelocityDriver kinematicDriver) => kinematicDriver.Color;
         
-        public string GetEntryDisplayText(PointTractionForce force, int index) {
-            var (lat, lon) = Sphere.ToGeographic(force.AnchorPoint);
+        public string GetEntryDisplayText(PointVelocityDriver kinematicDriver, int index) {
+            var (lat, lon) = Sphere.ToGeographic(kinematicDriver.AnchorPoint);
             string anchorInfo = $"({lat:F1}°, {lon:F1}°)";
-            string velocityInfo = $"v: {force.Velocity:F2}°/My";
+            double degPerMy = kinematicDriver.Velocity * Rotation.CmPerYToRadPerMy * Double3.Rad2Deg;
+            string velocityInfo = $"v: {degPerMy:F2}°/My ({kinematicDriver.Velocity:F2} cm/y)";
             return $"[{index}] {anchorInfo} | {velocityInfo}";
         }
         
@@ -52,15 +53,15 @@ namespace Basanos.Editor.Features {
         /// <summary>
         /// Creates a new force with updated anchor point, preserving other properties.
         /// </summary>
-        public PointTractionForce WithAnchorPoint(PointTractionForce force, Double3 anchor) {
-            return new PointTractionForce(anchor.normalized, force.Velocity, force.Color, force.IsPreviewVisible, force.VelocityInputUnit);
+        public PointVelocityDriver WithAnchorPoint(PointVelocityDriver kinematicDriver, Double3 anchor) {
+            return new PointVelocityDriver(anchor.normalized, kinematicDriver.Velocity, kinematicDriver.Color, kinematicDriver.IsPreviewVisible);
         }
         
         /// <summary>
         /// Creates a new force with updated velocity, preserving other properties.
         /// </summary>
-        public PointTractionForce WithVelocity(PointTractionForce force, double velocity) {
-            return new PointTractionForce(force.AnchorPoint, velocity, force.Color, force.IsPreviewVisible, force.VelocityInputUnit);
+        public PointVelocityDriver WithVelocity(PointVelocityDriver kinematicDriver, double velocity) {
+            return new PointVelocityDriver(kinematicDriver.AnchorPoint, velocity, kinematicDriver.Color, kinematicDriver.IsPreviewVisible);
         }
         
         #endregion

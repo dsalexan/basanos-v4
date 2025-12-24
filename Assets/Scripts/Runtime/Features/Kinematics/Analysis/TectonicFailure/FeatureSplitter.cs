@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
@@ -316,23 +318,23 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                     Guid.NewGuid().ToString(),
                     originalFeature.Type,
                     new List<Double3>(polygon),
-                    originalFeature.StartTimestamp,
-                    originalFeature.EndTimestamp,
+                    originalFeature.TemporalRange,
                     GenerateSplitColor(originalFeature.VisualColor, i)
                 );
                 
                 // Copy forces (they may need to be redistributed)
-                if (originalFeature.HasPointForces) {
-                    foreach (var force in originalFeature.PointForces) {
-                        newFeature.PointForces.Add(new PointTractionForce(
-                            force.AnchorPoint, force.Velocity, force.Color, force.IsPreviewVisible));
-                    }
-                }
-                
-                if (originalFeature.HasRotationalForces) {
-                    foreach (var rotForce in originalFeature.RotationalForces) {
-                        newFeature.RotationalForces.Add(new RotationalAxisForce(
-                            rotForce.Axis, rotForce.Velocity, rotForce.Color, rotForce.IsPreviewVisible));
+                if (originalFeature.HasForces()) {
+                    foreach (var key in originalFeature.Forces.Keys) {
+                        foreach (var driver in originalFeature.Forces[key]) {
+                            BaseKinematicDriver newDriver = driver switch {
+                                RotationalAxisVelocityDriver rotationalAxisVelocityDriver => new RotationalAxisVelocityDriver(rotationalAxisVelocityDriver.Axis, rotationalAxisVelocityDriver.Velocity, driver.Color, driver.IsPreviewVisible),
+                                PointVelocityDriver pointVelocityDriver => new PointVelocityDriver(pointVelocityDriver.AnchorPoint, pointVelocityDriver.Velocity, driver.Color, driver.IsPreviewVisible),
+                                TrenchVelocityDriver trenchVelocityDriver => new TrenchVelocityDriver(trenchVelocityDriver.StartPoint, trenchVelocityDriver.EndPoint, trenchVelocityDriver.Velocity, driver.Color, driver.IsPreviewVisible),
+                                _ => throw new Exception($"Unsupported driver type: {driver.GetType()}")
+                            };
+
+                            newFeature.Forces[key].Add(newDriver);
+                        }
                     }
                 }
                 

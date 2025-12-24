@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using UnityEditor;
 using UnityEngine;
-using Debug = System.Diagnostics.Debug;
 
 namespace Basanos.Editor.Features {
     #region Force Editor Configuration Interface
@@ -15,11 +16,11 @@ namespace Basanos.Editor.Features {
     /// Configuration interface for generic force list editing.
     /// Each force type implements this to customize list behavior.
     /// </summary>
-    public interface IForceEditorConfig<T> where T : class {
+    public interface IForceEditorConfig<T> where T : BaseKinematicDriver {
         #region List Management
         
         /// <summary>Gets or initializes the force list from a feature.</summary>
-        List<T> GetOrCreateForceList(Feature feature);
+        List<BaseKinematicDriver> GetOrCreateForceList(Feature feature);
         
         /// <summary>Creates a new default force with the given color index for palette selection.</summary>
         T CreateDefault(int colorIndex);
@@ -111,7 +112,7 @@ namespace Basanos.Editor.Features {
             ForceEditorState state,
             Action onSelectionChanged = null,
             Action onForceAdded = null,
-            Action onListModified = null) where T : class 
+            Action onListModified = null) where T : BaseKinematicDriver 
         {
             EditorGUILayout.LabelField(config.ForceTypeName, EditorStyles.boldLabel);
             
@@ -140,7 +141,7 @@ namespace Basanos.Editor.Features {
             if (GUILayout.Button("Show All", GUILayout.Height(20))) {
                 Undo.RecordObject(FeaturesManager.Instance, $"Show All {config.ForceTypeName}");
                 for (int i = 0; i < forceList.Count; i++) {
-                    forceList[i] = config.WithVisibility(forceList[i], true);
+                    forceList[i] = config.WithVisibility((T)forceList[i], true);
                 }
                 EditorUtility.SetDirty(FeaturesManager.Instance);
                 onListModified?.Invoke();
@@ -148,7 +149,7 @@ namespace Basanos.Editor.Features {
             if (GUILayout.Button("Hide All", GUILayout.Height(20))) {
                 Undo.RecordObject(FeaturesManager.Instance, $"Hide All {config.ForceTypeName}");
                 for (int i = 0; i < forceList.Count; i++) {
-                    forceList[i] = config.WithVisibility(forceList[i], false);
+                    forceList[i] = config.WithVisibility((T)forceList[i], false);
                 }
                 EditorUtility.SetDirty(FeaturesManager.Instance);
                 onListModified?.Invoke();
@@ -168,7 +169,7 @@ namespace Basanos.Editor.Features {
             state.ScrollPosition = EditorGUILayout.BeginScrollView(state.ScrollPosition, GUILayout.Height(dynamicHeight));
             
             for (int i = 0; i < forceList.Count; i++) {
-                var force = forceList[i];
+                var force = (T)forceList[i];
                 bool isSelected = i == state.SelectedIndex;
                 
                 EditorGUILayout.BeginHorizontal(isSelected ? EditorStyles.helpBox : EditorStyles.inspectorDefaultMargins);
@@ -220,7 +221,7 @@ namespace Basanos.Editor.Features {
             
             // Return selected force
             if (state.SelectedIndex >= 0 && state.SelectedIndex < forceList.Count) {
-                return forceList[state.SelectedIndex];
+                return (T)forceList[state.SelectedIndex];
             }
             return null;
         }
@@ -331,47 +332,91 @@ namespace Basanos.Editor.Features {
         #region Velocity Input Helper
         
         /// <summary>
-        /// Draws a velocity/magnitude input field with unit selection.
+        /// Draws a velocity/magnitude input field.
+        /// Velocity is stored in cm/y internally.
         /// </summary>
         /// <param name="label">Section label.</param>
-        /// <param name="force">The force being edited (to get/set velocity unit).</param>
+        /// <param name="kinematicDriver">The force being edited.</param>
         /// <param name="helpText">Help text shown below the field.</param>
-        /// <returns>True if the velocity or unit was changed.</returns>
-        bool DrawVelocityInputWithUnits(string label, Basanos.Runtime.Features.Kinematics.Forces.BaseForce force, string helpText) {
+        /// <returns>True if the velocity was changed.</returns>
+        bool DrawVelocityInputWithUnits(string label, BaseKinematicDriver kinematicDriver, string helpText) {
             EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
             
             bool changed = false;
             
-            // Unit selector
-            EditorGUI.BeginChangeCheck();
-            var newUnit = (Basanos.Runtime.Features.Kinematics.Forces.VelocityUnit)EditorGUILayout.EnumPopup("Unit", force.VelocityInputUnit);
-            if (EditorGUI.EndChangeCheck()) {
-                force.VelocityInputUnit = newUnit;
-                changed = true;
+            // Get the velocity from the specific driver type (always in cm/y)
+            double internalVelocity = GetDriverVelocity(kinematicDriver);
+            double displayVelocity = internalVelocity;
+            
+            // Convert to display units if needed
+            if (_selectedVelocityUnit == VelocityUnit.DegPerMillionYears) {
+                // 1 cm/y = (10^6 / R) * (180/PI) °/My
+                displayVelocity = internalVelocity * Rotation.CmPerYToRadPerMy * Double3.Rad2Deg;
             }
             
-            // Get unit label for display
-            string unitLabel = force.VelocityInputUnit switch {
-                Basanos.Runtime.Features.Kinematics.Forces.VelocityUnit.DegreesPerMy => "deg/My",
-                Basanos.Runtime.Features.Kinematics.Forces.VelocityUnit.CentimetersPerYear => "cm/y",
-                _ => ""
-            };
-            
-            // Velocity input in selected unit
-            EditorGUI.BeginChangeCheck();
-            double velocityInUnit = force.GetVelocityInInputUnit();
             EditorGUILayout.BeginHorizontal();
-            double newVelocityInUnit = EditorGUILayout.DoubleField($"Speed ({unitLabel})", velocityInUnit);
-            EditorGUILayout.EndHorizontal();
+            
+            // Unit selection dropdown
+            EditorGUI.BeginChangeCheck();
+            _selectedVelocityUnit = (VelocityUnit)EditorGUILayout.Popup((int)_selectedVelocityUnit, _velocityUnitNames, GUILayout.Width(60));
+            if (EditorGUI.EndChangeCheck()) {
+                Repaint();
+            }
+            
+            // Velocity input
+            EditorGUI.BeginChangeCheck();
+            double newDisplayVelocity = EditorGUILayout.DoubleField("Speed", displayVelocity);
             
             if (EditorGUI.EndChangeCheck()) {
-                force.SetVelocityFromInputUnit(newVelocityInUnit);
+                double newInternalVelocity = newDisplayVelocity;
+                
+                // Convert back to internal units (cm/y) if needed
+                if (_selectedVelocityUnit == VelocityUnit.DegPerMillionYears) {
+                    double conv = Rotation.CmPerYToRadPerMy * Double3.Rad2Deg;
+                    if (Math.Abs(conv) > 1e-15) {
+                        newInternalVelocity = newDisplayVelocity / conv;
+                    }
+                }
+                
+                SetDriverVelocity(kinematicDriver, newInternalVelocity);
                 changed = true;
             }
+            
+            EditorGUILayout.EndHorizontal();
             
             EditorGUILayout.LabelField(helpText, EditorStyles.miniLabel);
             
             return changed;
+        }
+
+        
+        /// <summary>
+        /// Gets the velocity from a kinematic driver (handles different driver types).
+        /// </summary>
+        double GetDriverVelocity(BaseKinematicDriver driver) {
+            return driver switch {
+                PointVelocityDriver point => point.Velocity,
+                TrenchVelocityDriver trench => trench.Velocity,
+                RotationalAxisVelocityDriver rotational => rotational.Velocity,
+                _ => 0.0
+            };
+        }
+        
+        /// <summary>
+        /// Sets the velocity on a kinematic driver (handles different driver types).
+        /// </summary>
+        void SetDriverVelocity(BaseKinematicDriver driver, double velocity) {
+            switch (driver) {
+                case PointVelocityDriver point:
+                    point.Velocity = velocity;
+                    break;
+                case TrenchVelocityDriver trench:
+                    trench.Velocity = velocity;
+                    break;
+                case RotationalAxisVelocityDriver rotational:
+                    rotational.Velocity = velocity;
+                    break;
+            }
         }
         
         /// <summary>
@@ -499,7 +544,7 @@ namespace Basanos.Editor.Features {
         /// <returns>Normalized centroid, or null if no valid selection.</returns>
         Double3? GetSelectionCentroid() {
             if (!HasSelection) return null;
-            Debug.Assert(CurrentSelection != null, nameof(CurrentSelection) + " != null");
+            UnityEngine.Debug.Assert(CurrentSelection != null, nameof(CurrentSelection) + " != null");
             
             var dual = Builder.GetOrBuild(CurrentSelection.Value.Vertex.Resolution);
             Double3 centroid = Double3.zero;

@@ -1,12 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Noise;
 using UnityEngine;
 using Random = Basanos.Utilities.Mathematics.Random;
-namespace Basanos.Topology.DualSubdividedIcosahedron {
+
+namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
     public class CellCollection {
 
         #region Fields and Properties
@@ -50,7 +52,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         }
         
         public CellCollection(int resolution, IEnumerable<int> cells) {
-            Dual = DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            Dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
             Set = new HashSet<int>();
             Boundary = new List<int>();
             
@@ -58,7 +60,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         }
         
         public CellCollection(int resolution, int cell) {
-            Dual = DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            Dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
             Set = new HashSet<int>();
             Boundary = new List<int>();
             
@@ -66,7 +68,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         }
         
         public CellCollection(int resolution) {
-            Dual = DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            Dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
             Set = new HashSet<int>();
             Boundary = new List<int>();
         }
@@ -190,6 +192,21 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             return contour.ConvertAll(entry => entry.Position);
         }
 
+        #endregion
+        
+        #region ???
+
+        public Double3 GetCentre() {
+            Double3 collectionCentre = Double3.zero;
+            
+            var dual = Dual;
+            foreach (int cellIndex in Set) collectionCentre += dual.GetCell(cellIndex).Centre;
+            collectionCentre = (collectionCentre / Set.Count).normalized;
+
+            return collectionCentre;
+        }
+        
+        
         #endregion
 
         #region Expansion and Growth

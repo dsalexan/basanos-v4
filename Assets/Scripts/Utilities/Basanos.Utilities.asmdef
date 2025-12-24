@@ -1,6 +1,6 @@
 {
     "name": "Basanos.Utilities",
-    "rootNamespace": "Basanos.Utilities",
+    "rootNamespace": "Basanos",
     "references": [
       "Unity.Mathematics"
     ],

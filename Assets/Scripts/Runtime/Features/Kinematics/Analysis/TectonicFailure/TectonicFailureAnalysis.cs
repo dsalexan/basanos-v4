@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.Runtime.Features.Kinematics.Forces;
+using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 
@@ -53,7 +55,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         private Dual _dual;
         private int _resolution;
         private QueryContext _queryContext;
-        private FeatureVelocityComputer _velocityComputer;
+        private VelocityResolver _velocityResolver;
         private TectonicFailureSettings _settings;
         private NeighbourIndexCache _neighbourCache;
         
@@ -104,11 +106,11 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 // Create query context for efficient cell data access
                 var provider = PlanetDataProvider.Instance;
                 _queryContext = provider.CreateQueryContext(_resolution);
-                _velocityComputer = new FeatureVelocityComputer();
+                _velocityResolver = new VelocityResolver();
                 
                 // Step 1: Compute per-cell velocities from forces
-                var rawVelocities = _velocityComputer.ComputeCellVelocities(
-                    _feature, _cellCollection, _queryContext, _settings.VelocityScale);
+                var materials = feature.BuildMaterialMap(cellCollection);
+                var rawVelocities = _velocityResolver.ComputeCellVelocities(_cellCollection, materials, feature.Forces, _settings.VelocityScale);
                 
                 if (rawVelocities.Count == 0) {
                     result.Success = false;
@@ -328,10 +330,10 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             var dataB = _queryContext.GetCellData(cellB);
             
             // Compute effective edge properties using harmonic mean (weaker-wins)
-            double T0_eff = HarmonicMean(dataA.TensileStrength, dataB.TensileStrength);
+            double T0_eff = HarmonicMean(dataA.OpeningTensileStrength, dataB.OpeningTensileStrength);
             double c_eff = HarmonicMean(dataA.Cohesion, dataB.Cohesion);
-            double mu_eff = 0.5 * (dataA.FrictionCoeff + dataB.FrictionCoeff);
-            double C0_eff = HarmonicMean(dataA.CompressYield, dataB.CompressYield);
+            double mu_eff = 0.5 * (dataA.FrictionCoefficient + dataB.FrictionCoefficient);
+            double C0_eff = HarmonicMean(dataA.CompressYieldThreshold, dataB.CompressYieldThreshold);
             
             // Apply sediment weakening modifier
             double maxSediment = Math.Max(dataA.SedimentThickness, dataB.SedimentThickness);

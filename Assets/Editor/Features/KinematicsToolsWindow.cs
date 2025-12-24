@@ -1,8 +1,11 @@
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Interaction.Runtime;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Runtime.Features.Kinematics;
+using Basanos.Runtime.Features.Kinematics.Drivers;
+using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -12,6 +15,14 @@ using UnityEngine;
 namespace Basanos.Editor.Features {
     #region KinematicsToolsWindow
     
+    /// <summary>
+    /// Units for velocity input.
+    /// </summary>
+    public enum VelocityUnit {
+        CmPerYear,
+        DegPerMillionYears
+    }
+
     /// <summary>
     /// Editor window for managing feature kinematics (rotation parameters).
     /// Provides tools for setting rotation axis, angular velocity, and visualizing rotation state.
@@ -32,10 +43,6 @@ namespace Basanos.Editor.Features {
         private int _forceTypeTab = 0;
         private static readonly string[] _forceTypeTabs = { "Point Forces", "Trench Forces", "Rotational Forces" };
         
-        // Analysis type tab selection (0 = Stress Analysis, 1 = Tectonic Failure)
-        private int _analysisTypeTab = 0;
-        private static readonly string[] _analysisTypeTabs = { "Stress Analysis", "Tectonic Failure" };
-        
         // Trench force endpoint setting mode (0 = none, 1 = setting start, 2 = setting end)
         private int _trenchEndpointMode = 0;
         
@@ -50,6 +57,10 @@ namespace Basanos.Editor.Features {
         private CellRegionSpec? CurrentSelection => _interactionController.SelectedRegionSpec;
         private HashSet<int> CurrentSelectionCells => _interactionController.SelectedRegionCells;
         private bool HasSelection => CurrentSelection != null && CurrentSelectionCells != null && CurrentSelectionCells.Count > 0;
+
+        // Velocity unit state
+        private VelocityUnit _selectedVelocityUnit = VelocityUnit.CmPerYear;
+        private static readonly string[] _velocityUnitNames = { "cm/y", "°/My" };
 
         #endregion
 
@@ -181,7 +192,7 @@ namespace Basanos.Editor.Features {
                             EditorUtility.SetDirty(featuresManager);
                             SceneView.RepaintAll();
 
-                            int forceCount = _selectedFeature.HasPointForces ? _selectedFeature.PointForces.Count : 0;
+                            int forceCount = _selectedFeature.ForceCount();
                             Debug.Log($"Applied kinematics changes to feature {_selectedFeature.ID}: {forceCount} force(s)");
                         }
                     }
@@ -196,19 +207,10 @@ namespace Basanos.Editor.Features {
                 EditorGUILayout.Space(10);
                 
                 // Analysis Section (Foldout)
-                _analysisFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_analysisFoldout, "Analysis");
+                _analysisFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_analysisFoldout, "Tectonic Failure Analysis");
                 if (_analysisFoldout) {
                     EditorGUILayout.Space(5);
-                    _analysisTypeTab = GUILayout.Toolbar(_analysisTypeTab, _analysisTypeTabs);
-                    EditorGUILayout.Space(5);
-                    
-                    if (_analysisTypeTab == 0) {
-                        // Stress Analysis tab
-                        DrawStressAnalysisUI();
-                    } else {
-                        // Tectonic Failure tab
-                        DrawTectonicFailureUI();
-                    }
+                    DrawTectonicFailureUI();
                 }
                 EditorGUILayout.EndFoldoutHeaderGroup();
             }
@@ -252,7 +254,7 @@ namespace Basanos.Editor.Features {
             featureNames[0] = "-- Select Feature --";
             for (int i = 0; i < features.Count; i++) {
                 var f = features[i];
-                bool isActive = f.IsActiveAtTime(_timelineValue);
+                bool isActive = f.TemporalRange.IsActiveAtTime(_timelineValue);
                 string status = isActive ? "✓" : "○";
                 featureNames[i + 1] = $"{status} {f.Type}: {f.ID.Substring(0, 8)}...";
             }
@@ -296,10 +298,10 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             
             // Show total forces count
-            int forceCount = _selectedFeature.HasPointForces ? _selectedFeature.PointForces.Count : 0;
-            int trenchCount = _selectedFeature.HasTrenchForces ? _selectedFeature.TrenchForces.Count : 0;
-            int rotationalCount = _selectedFeature.HasRotationalForces ? _selectedFeature.RotationalForces.Count : 0;
-            EditorGUILayout.LabelField($"Point: {forceCount} | Trench: {trenchCount} | Rotational: {rotationalCount}");
+            int rotationalCount = _selectedFeature.ForceCount(KinematicDriverType.RotationalAxisVelocity);
+            int pointCount = _selectedFeature.ForceCount(KinematicDriverType.PointVelocity);
+            int trenchCount = _selectedFeature.ForceCount(KinematicDriverType.TrenchVelocity);
+            EditorGUILayout.LabelField($"Rotational: {rotationalCount} | Point: {pointCount} | Trench: {trenchCount}");
             
             if (_forceTypeTab == 0) {
                 // Point force info
@@ -368,19 +370,19 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(3);
             
             // Compute total movement at current timeline (sum of all velocities)
-            double deltaTime = _timelineValue - _selectedFeature.StartTimestamp;
-            double totalMovement = 0;
-            if (_selectedFeature.HasPointForces) {
-                foreach (var force in _selectedFeature.PointForces) {
-                    totalMovement += force.Velocity * deltaTime;
-                }
-            }
+            double deltaTime = _timelineValue - _selectedFeature.TemporalRange.StartTimestamp;
+            // double totalMovement = 0;
+            // if (_selectedFeature.HasPointForces) {
+            //     foreach (var force in _selectedFeature.PointForces) {
+            //         totalMovement += force.Velocity * deltaTime;
+            //     }
+            // }
             
             EditorGUILayout.LabelField($"Time since start: {deltaTime:F2} My");
-            EditorGUILayout.LabelField($"Total movement at current time: {totalMovement:F2}°");
+            // EditorGUILayout.LabelField($"Total movement at current time: {totalMovement:F2}°");
             
             // Show temporal state
-            var temporalState = _selectedFeature.GetTemporalState(_timelineValue);
+            var temporalState = _selectedFeature.TemporalRange.GetState(_timelineValue);
             string stateLabel = temporalState == TemporalState.Active ? "Active ✓" : "Non-Existent ○";
             EditorGUILayout.LabelField($"Temporal State: {stateLabel}");
             
@@ -393,7 +395,7 @@ namespace Basanos.Editor.Features {
         
         /// <summary>
         /// Applies the given cell colors to the FeatureObject mesh for the selected feature.
-        /// Used by both stress analysis and tectonic failure visualizations.
+        /// Used by tectonic failure visualization.
         /// </summary>
         /// <param name="cellColors">Dictionary mapping cell indices to colors.</param>
         void ApplyCellColorsToSelectedFeatureMesh(Dictionary<int, Color> cellColors) {
@@ -413,7 +415,7 @@ namespace Basanos.Editor.Features {
         
         /// <summary>
         /// Restores the FeatureObject mesh to its original colors by regenerating it.
-        /// Used when hiding stress or tectonic failure visualizations.
+        /// Used when hiding tectonic failure visualization.
         /// </summary>
         void RestoreSelectedFeatureMeshColors() {
             if (_selectedFeature == null) return;

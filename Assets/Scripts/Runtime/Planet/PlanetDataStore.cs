@@ -23,7 +23,7 @@ namespace Basanos.Runtime.Planet {
         [Header("Cell Data")]
         [Tooltip("Per-cell planetary data array.")]
         [SerializeField]
-        private List<PlanetCellDataEntry> _cellDataEntries = new();
+        private List<MaterialDataEntry> _cellDataEntries = new();
         
         #endregion
         
@@ -31,7 +31,7 @@ namespace Basanos.Runtime.Planet {
         
         // Runtime dictionary for fast lookup
         [NonSerialized]
-        private Dictionary<int, PlanetCellData> _cellDataCache;
+        private Dictionary<int, MaterialData> _cellDataCache;
         
         [NonSerialized]
         private bool _cacheBuilt = false;
@@ -73,12 +73,9 @@ namespace Basanos.Runtime.Planet {
             int cellCount = dual.Cells.Length;
             
             for (int i = 0; i < cellCount; i++) {
-                _cellDataEntries.Add(new PlanetCellDataEntry {
+                _cellDataEntries.Add(new MaterialDataEntry {
                     CellIndex = i,
-                    Data = new () {
-                        Stiffness = PlanetCellData.DefaultOceanicStiffness,
-                        Thickness = 1
-                    }
+                    Data = new ()
                 });
             }
             
@@ -103,7 +100,7 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="cellIndex">Cell index at the data resolution.</param>
         /// <returns>The cell data, or default if not found.</returns>
-        public PlanetCellData GetData(int cellIndex) {
+        public MaterialData GetData(int cellIndex) {
             BuildCacheIfNeeded();
             
             if (_cellDataCache.TryGetValue(cellIndex, out var data)) {
@@ -120,7 +117,7 @@ namespace Basanos.Runtime.Planet {
         /// <param name="cellIndex">Cell index at the target resolution.</param>
         /// <param name="targetResolution">The resolution of the cell index.</param>
         /// <returns>The cell data (sampled if necessary).</returns>
-        public PlanetCellData GetDataAtResolution(int cellIndex, int targetResolution) {
+        public MaterialData GetDataAtResolution(int cellIndex, int targetResolution) {
             if (targetResolution == _dataResolution) {
                 return GetData(cellIndex);
             }
@@ -135,14 +132,14 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="cellIndex">Cell index at the data resolution.</param>
         /// <param name="data">The data to set.</param>
-        public void SetData(int cellIndex, PlanetCellData data) {
+        public void SetData(int cellIndex, MaterialData data) {
             BuildCacheIfNeeded();
             
             _cellDataCache[cellIndex] = data;
             
             // Update serialized list
             int existingIndex = _cellDataEntries.FindIndex(e => e.CellIndex == cellIndex);
-            var entry = new PlanetCellDataEntry { CellIndex = cellIndex, Data = data };
+            var entry = new MaterialDataEntry { CellIndex = cellIndex, Data = data };
             
             if (existingIndex >= 0) {
                 _cellDataEntries[existingIndex] = entry;
@@ -157,7 +154,7 @@ namespace Basanos.Runtime.Planet {
         /// <param name="cellIndex">Cell index at the target resolution.</param>
         /// <param name="targetResolution">The resolution of the cell index.</param>
         /// <param name="data">The data to set.</param>
-        public void SetDataAtResolution(int cellIndex, int targetResolution, PlanetCellData data) {
+        public void SetDataAtResolution(int cellIndex, int targetResolution, MaterialData data) {
             if (targetResolution == _dataResolution) {
                 SetData(cellIndex, data);
                 return;
@@ -179,7 +176,7 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Gets all cell data as a read-only dictionary.
         /// </summary>
-        public IReadOnlyDictionary<int, PlanetCellData> GetAllData() {
+        public IReadOnlyDictionary<int, MaterialData> GetAllData() {
             BuildCacheIfNeeded();
             return _cellDataCache;
         }
@@ -192,7 +189,7 @@ namespace Basanos.Runtime.Planet {
         /// Sets data for multiple cells at once.
         /// </summary>
         /// <param name="cellData">Dictionary of cell index to data.</param>
-        public void SetBulkData(Dictionary<int, PlanetCellData> cellData) {
+        public void SetBulkData(Dictionary<int, MaterialData> cellData) {
             BuildCacheIfNeeded();
             
             foreach (var kvp in cellData) {
@@ -206,7 +203,7 @@ namespace Basanos.Runtime.Planet {
         /// <param name="resolution">The resolution of the data.</param>
         /// <param name="cellIndices">Array of cell indices.</param>
         /// <param name="cellData">Array of corresponding cell data.</param>
-        public void ImportFromArrays(int resolution, int[] cellIndices, PlanetCellData[] cellData) {
+        public void ImportFromArrays(int resolution, int[] cellIndices, MaterialData[] cellData) {
             if (cellIndices.Length != cellData.Length) {
                 throw new ArgumentException("Cell indices and data arrays must have the same length.");
             }
@@ -216,7 +213,7 @@ namespace Basanos.Runtime.Planet {
             _cacheBuilt = false;
             
             for (int i = 0; i < cellIndices.Length; i++) {
-                _cellDataEntries.Add(new PlanetCellDataEntry {
+                _cellDataEntries.Add(new MaterialDataEntry {
                     CellIndex = cellIndices[i],
                     Data = cellData[i]
                 });
@@ -230,9 +227,9 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="cellIndices">Output array of cell indices.</param>
         /// <param name="cellData">Output array of cell data.</param>
-        public void ExportToArrays(out int[] cellIndices, out PlanetCellData[] cellData) {
+        public void ExportToArrays(out int[] cellIndices, out MaterialData[] cellData) {
             cellIndices = new int[_cellDataEntries.Count];
-            cellData = new PlanetCellData[_cellDataEntries.Count];
+            cellData = new MaterialData[_cellDataEntries.Count];
             
             for (int i = 0; i < _cellDataEntries.Count; i++) {
                 cellIndices[i] = _cellDataEntries[i].CellIndex;
@@ -247,7 +244,7 @@ namespace Basanos.Runtime.Planet {
         private void BuildCacheIfNeeded() {
             if (_cacheBuilt && _cellDataCache != null) return;
             
-            _cellDataCache = new Dictionary<int, PlanetCellData>();
+            _cellDataCache = new Dictionary<int, MaterialData>();
             
             foreach (var entry in _cellDataEntries) {
                 _cellDataCache[entry.CellIndex] = entry.Data;
@@ -273,14 +270,14 @@ namespace Basanos.Runtime.Planet {
     
     #endregion
     
-    #region PlanetCellDataEntry
+    #region MaterialDataEntry
     
     /// <summary>
     /// Serializable entry for storing cell data with its index.
     /// Used for Unity serialization since dictionaries aren't directly serializable.
     /// </summary>
     [Serializable]
-    public struct PlanetCellDataEntry {
+    public struct MaterialDataEntry {
         /// <summary>
         /// Cell index in the dual mesh.
         /// </summary>
@@ -289,7 +286,7 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// The planetary data for this cell.
         /// </summary>
-        public PlanetCellData Data;
+        public MaterialData Data;
     }
     
     #endregion

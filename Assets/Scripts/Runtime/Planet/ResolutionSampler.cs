@@ -3,8 +3,6 @@ using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 
 namespace Basanos.Runtime.Planet {
-    #region ResolutionSampler
-    
     /// <summary>
     /// Utility for mapping cell indices between different mesh resolutions.
     /// Uses cell center position matching to find the closest corresponding cell.
@@ -217,6 +215,4 @@ namespace Basanos.Runtime.Planet {
         
         #endregion
     }
-    
-    #endregion
 }
