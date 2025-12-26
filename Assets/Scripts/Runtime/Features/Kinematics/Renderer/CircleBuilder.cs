@@ -12,7 +12,17 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
     /// Used for anchor points and other location markers.
     /// </summary>
     public class CircleBuilder : MeshBuilder {
+        /// <summary>
+        /// Builds a single circle marker.
+        /// </summary>
         public void Build(PlanetProjectionDefinition projection, Double3 center, float markerRadius, Color color) {
+            Build(projection, new List<Double3> { center }, markerRadius, color);
+        }
+        
+        /// <summary>
+        /// Builds multiple circle markers into a single mesh (batch mode).
+        /// </summary>
+        public void Build(PlanetProjectionDefinition projection, List<Double3> centers, float markerRadius, Color color) {
             var meshFilter = gameObject.GetComponent<MeshFilter>();
             if (meshFilter == null) meshFilter = gameObject.AddComponent<MeshFilter>();
             
@@ -25,10 +35,12 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 Normals = new List<Vector3>()
             };
 
-            if (projection.Projection == SphereProjectionType.Orthographic3D) {
-                BuildMesh_3D(indices, center, markerRadius, projection.Radius);
-            } else {
-                BuildMesh_2D(indices, center, markerRadius, projection.Radius);
+            foreach (var center in centers) {
+                if (projection.Projection == SphereProjectionType.Orthographic3D) {
+                    BuildMesh_3D(indices, center, markerRadius, projection.Radius);
+                } else {
+                    BuildMesh_2D(indices, center, markerRadius, projection.Radius);
+                }
             }
             
             mesh.Clear();
@@ -109,6 +121,10 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             var mat = CreateMaterial("CircleMarker_Material", MaterialUtils.GetUnlitMaterial());
             mat.color = color;
             mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            
+            // Enable transparency if alpha < 1
+            if (color.a < 1.0f) MaterialUtils.EnableTransparency(mat);
+            
             meshRenderer.sharedMaterial = mat;
             meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             meshRenderer.receiveShadows = false;

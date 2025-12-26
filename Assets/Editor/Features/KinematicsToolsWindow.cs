@@ -207,10 +207,10 @@ namespace Basanos.Editor.Features {
                 EditorGUILayout.Space(10);
                 
                 // Analysis Section (Foldout)
-                _analysisFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_analysisFoldout, "Tectonic Failure Analysis");
+                _analysisFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_analysisFoldout, "Edge Failure Analysis");
                 if (_analysisFoldout) {
                     EditorGUILayout.Space(5);
-                    DrawTectonicFailureUI();
+                    DrawEdgeFailureUI();
                 }
                 EditorGUILayout.EndFoldoutHeaderGroup();
             }
@@ -425,6 +425,25 @@ namespace Basanos.Editor.Features {
             
             // Trigger visualization update to restore original colors
             featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+        }
+        
+        #endregion
+        
+        #region Features
+        
+        /// <summary>
+        /// Gets the FeatureObject corresponding to the selected Feature.
+        /// </summary>
+        FeatureObject GetSelectedFeatureObject() {
+            if (_selectedFeature == null)
+                return null;
+            
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null)
+                return null;
+            
+            return featuresManager.GetComponentsInChildren<FeatureObject>()
+                .FirstOrDefault(fo => fo.FeatureID == _selectedFeature.ID);
         }
         
         #endregion

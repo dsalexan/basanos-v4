@@ -53,6 +53,21 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public float SedimentThickness;
         
+        /// <summary>
+        /// Normal stiffness coefficient (nk). Converts normal strain rate into stress proxy.
+        /// Higher values make the material react more strongly to divergence/convergence.
+        /// Stiffness is the extent to which an object resists deformation in response to an applied force.
+        /// k = F / δ, where δ is is the displacement produced by the force along the same degree of freedom
+        /// (for instance, the change in length of a stretched spring) 
+        /// </summary>
+        public float NormalStiffness;
+        
+        /// <summary>
+        /// Tangential stiffness coefficient (tk). Converts shear strain rate into stress proxy.
+        /// Higher values make the material react more strongly to lateral sliding.
+        /// </summary>
+        public float TangentialStiffness;
+        
         #region Defaults
         
         #region Mobility
@@ -111,6 +126,28 @@ namespace Basanos.Runtime.Planet {
         
         #endregion
         
+        #region Stiffness
+        
+        /// <summary>Default normal stiffness (uniform baseline).</summary>
+        public const float DefaultNormalStiffness = 1.0f;
+        
+        /// <summary>Default tangential stiffness (uniform baseline).</summary>
+        public const float DefaultTangentialStiffness = 1.0f;
+        
+        /// <summary>Normal stiffness for cratons (stiffer, more rigid).</summary>
+        public const float DefaultCratonNormalStiffness = 1.5f;
+        
+        /// <summary>Tangential stiffness for cratons (stiffer).</summary>
+        public const float DefaultCratonTangentialStiffness = 1.5f;
+        
+        /// <summary>Normal stiffness for orogens (softer, more ductile).</summary>
+        public const float DefaultOrogenNormalStiffness = 0.7f;
+        
+        /// <summary>Tangential stiffness for orogens (softer).</summary>
+        public const float DefaultOrogenTangentialStiffness = 0.7f;
+        
+        #endregion
+        
         #endregion
         
         #region Conversion
@@ -126,7 +163,9 @@ namespace Basanos.Runtime.Planet {
                     CompressYieldThreshold = DefaultCompressYield,
                     Cohesion = DefaultOceanicCohesion,
                     FrictionCoefficient = DefaultFrictionCoeff,
-                    SedimentThickness = 0f
+                    SedimentThickness = 0f,
+                    NormalStiffness = DefaultNormalStiffness,
+                    TangentialStiffness = DefaultTangentialStiffness
                 },
                 
                 CrustalBasementType.Continental => kind switch {
@@ -136,7 +175,9 @@ namespace Basanos.Runtime.Planet {
                         CompressYieldThreshold = DefaultCompressYield,
                         Cohesion = DefaultCratonCohesion,
                         FrictionCoefficient = DefaultFrictionCoeff,
-                        SedimentThickness = 0f
+                        SedimentThickness = 0f,
+                        NormalStiffness = DefaultCratonNormalStiffness,
+                        TangentialStiffness = DefaultCratonTangentialStiffness
                     },
                     
                     ContinentalKind.Orogen => new MaterialData() {
@@ -145,6 +186,8 @@ namespace Basanos.Runtime.Planet {
                         CompressYieldThreshold = DefaultCompressYield,
                         Cohesion = DefaultContinentalCohesion * 0.5f,
                         FrictionCoefficient = DefaultFrictionCoeff * 0.8f,
+                        NormalStiffness = DefaultOrogenNormalStiffness,
+                        TangentialStiffness = DefaultOrogenTangentialStiffness
                     },
                     
                     _ => new MaterialData() {
@@ -153,6 +196,8 @@ namespace Basanos.Runtime.Planet {
                         CompressYieldThreshold = DefaultCompressYield,
                         Cohesion = DefaultContinentalCohesion,
                         FrictionCoefficient = DefaultFrictionCoeff,
+                        NormalStiffness = DefaultNormalStiffness,
+                        TangentialStiffness = DefaultTangentialStiffness
                     }
                 }
             };

@@ -19,6 +19,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         public readonly Cell[] Cells;
 
         public readonly int[][] Neighbourhood;
+        public readonly int[][] ReciprocalNeighbourhood;
         
         #endregion
 
@@ -28,6 +29,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
             Primal = primal;
             Cells = new Cell[primal.Vertices.Length];
             Neighbourhood = new int[primal.Vertices.Length][];
+            ReciprocalNeighbourhood = new int[primal.Vertices.Length][];
         }
         
         #endregion

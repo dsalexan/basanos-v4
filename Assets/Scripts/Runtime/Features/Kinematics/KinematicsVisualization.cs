@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Data;
+using Basanos.Runtime.Features.Kinematics.Renderer;
 using Basanos.Runtime.Features.Kinematics.Renderer.Drivers;
 using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
 using Basanos.Runtime.Planet;
@@ -75,6 +76,9 @@ namespace Basanos.Runtime.Features.Kinematics {
         
         // Specialized driver renderers
         private Dictionary<string, KinematicDriverBuilder> _driverRenderers = new ();
+        
+        // Edge failure visualization
+        private EdgeFailureBuilder _edgeFailureBuilder = null;
 
         #endregion
 
@@ -168,6 +172,9 @@ namespace Basanos.Runtime.Features.Kinematics {
             }
             
             DestroyDriveRenderers();
+            
+            // Clear edge failure builder
+            if (_edgeFailureBuilder) _edgeFailureBuilder.Clear();
         }
 
         /// <summary>
@@ -233,6 +240,26 @@ namespace Basanos.Runtime.Features.Kinematics {
                 }
                 _driverRenderers.Remove(key);
             }
+        }
+        
+        /// <summary>
+        /// Gets or creates the EdgeFailureBuilder component.
+        /// </summary>
+        public EdgeFailureBuilder GetEdgeFailureBuilder() {
+            EnsurePreviewContainer();
+            
+            if (_edgeFailureBuilder == null) {
+                // Check if already exists
+                _edgeFailureBuilder = _previewContainer.GetComponentInChildren<EdgeFailureBuilder>();
+                
+                if (_edgeFailureBuilder == null) {
+                    var edgeFailureObject = new GameObject("EdgeFailureVisualization");
+                    edgeFailureObject.transform.SetParent(_previewContainer.transform, false);
+                    _edgeFailureBuilder = edgeFailureObject.AddComponent<EdgeFailureBuilder>();
+                }
+            }
+            
+            return _edgeFailureBuilder;
         }
 
         #endregion

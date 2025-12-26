@@ -28,10 +28,12 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
         /// <summary>Threshold for considering motion oblique (fraction of max ratio).</summary>
         public double ObliqueThreshold = 0.3;
         
-        /// <summary>Normal traction coefficient for stress proxy computation (cn).</summary>
+        /// <summary>[OBSOLETE] Global normal stiffness. Now sourced from per-cell MaterialData.NormalStiffness.</summary>
+        [Obsolete("Use per-cell MaterialData.NormalStiffness instead. This field is kept for backwards compatibility.")]
         public double Cn = 1.0;
         
-        /// <summary>Tangential traction coefficient for stress proxy computation (ct).</summary>
+        /// <summary>[OBSOLETE] Global tangential stiffness. Now sourced from per-cell MaterialData.TangentialStiffness.</summary>
+        [Obsolete("Use per-cell MaterialData.TangentialStiffness instead. This field is kept for backwards compatibility.")]
         public double Ct = 1.0;
         
         /// <summary>Maximum ratio for visualization intensity normalization.</summary>
@@ -307,12 +309,25 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             Debug.Assert(Math.Abs(Double3.Dot(record.Normal, record.Tangent)) < 1e-6, "Edge n and t not orthogonal");
             
             // Step F: Residual edge kinematics
+            // Retrieve the internal deformation velocities (residuals from the rigid motion fit).
+            // These are the "leftover" velocities not explained by the plate's bulk rotation.
             Double3 vResA = residualVelocities.TryGetValue(cellA, out var va) ? va : Double3.zero;
             Double3 vResB = residualVelocities.TryGetValue(cellB, out var vb) ? vb : Double3.zero;
             
+            // Compute relative velocity: how is cell B moving as seen from cell A?
             Double3 deltaV = vResB - vResA;
+            
+            // Project deltaV onto the edge's local basis:
+            // - Normal: perpendicular to the edge, pointing from A towards B.
+            //   Positive DvNormal => B is moving away from A (extension/rifting).
+            //   Negative DvNormal => B is moving toward A (compression/thrusting).
+            // - Tangent: parallel to the edge.
+            //   Non-zero DvTangent => B is sliding along the edge (shear/strike-slip).
             record.DvNormal = Double3.Dot(deltaV, record.Normal);
             record.DvTangent = Double3.Dot(deltaV, record.Tangent);
+            
+            // Convert velocity difference to strain rate by dividing by the edge's arc length.
+            // This gives a normalized rate of deformation (e.g., per My or per second).
             record.StrainRateN = record.DvNormal / L;
             record.StrainRateT = record.DvTangent / L;
             
@@ -335,7 +350,11 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             double mu_eff = 0.5 * (dataA.FrictionCoefficient + dataB.FrictionCoefficient);
             double C0_eff = HarmonicMean(dataA.CompressYieldThreshold, dataB.CompressYieldThreshold);
             
-            // Apply sediment weakening modifier
+            // Apply sediment weakening modifier.
+            // Rationale: Unlithified sediment lacks the internal "glue" (cohesion) and pulling-strength (tensile)
+            // of solid rock. However, it is not applied to friction (mu) because grain-to-grain contact 
+            // under pressure still resists motion, nor to compression yield (C0) as bulk compressive 
+            // support is typically dominated by the thick, crystalline lithosphere below.
             double maxSediment = Math.Max(dataA.SedimentThickness, dataB.SedimentThickness);
             if (maxSediment > 0) {
                 double sedimentMod = 1.0 - 0.3 * Math.Min(maxSediment, 1.0);
@@ -343,22 +362,34 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                 c_eff *= sedimentMod;
             }
             
-            // Ensure minimum values
+            // Ensure minimum values for numerical stability. 
+            // Rationale: No material has literally zero strength; enforcing a floor prevents 
+            // division-by-zero (NaN) when computing failure ratios and avoids visualization 
+            // "spikes" from infinitesimal denominations.
             T0_eff = Math.Max(T0_eff, 0.01);
             c_eff = Math.Max(c_eff, 0.01);
             C0_eff = Math.Max(C0_eff, 0.01);
             
-            // Traction proxies using cn, ct scaling factors
-            double cn = _settings.Cn;
-            double ct = _settings.Ct;
+            // Step 2: Convert kinematics (strain rates) to traction proxies (dynamic stress stand-ins).
+            // Instead of a global stiffness, we now use per-cell stiffness values averaged for the edge.
+            double cn_eff = 0.5 * (dataA.NormalStiffness + dataB.NormalStiffness);
+            double ct_eff = 0.5 * (dataA.TangentialStiffness + dataB.TangentialStiffness);
             
-            double en = record.StrainRateN;
-            double et = record.StrainRateT;
+            double en = record.StrainRateN; // Positive = opening, Negative = closing
+            double et = record.StrainRateT; // Sliding velocity
             
-            double sigmaOpen = cn * Math.Max(0, en);
-            double sigmaClose = cn * Math.Max(0, -en);
-            double tau = ct * Math.Abs(et);
-            double sigmaConf = sigmaClose; // compression-only confinement
+            // sigmaOpen: Tensile stress proxy. Only active if strain is positive (diverging).
+            double sigmaOpen = cn_eff * Math.Max(0, en);
+            
+            // sigmaClose: Compressive stress proxy. Only active if strain is negative (converging).
+            double sigmaClose = cn_eff * Math.Max(0, -en);
+            
+            // tau: Shear stress proxy. Magnitude of sliding motion irrespective of direction.
+            double tau = ct_eff * Math.Abs(et);
+            
+            // sigmaConf: Confinement stress. Used in the Mohr-Coulomb shear strength calc.
+            // Under compression (convergence), friction increases shear resistance.
+            double sigmaConf = sigmaClose; 
             
             // Failure ratios
             record.RiftRatio = sigmaOpen / T0_eff;

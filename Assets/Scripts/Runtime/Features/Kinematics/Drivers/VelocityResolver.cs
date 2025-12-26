@@ -31,8 +31,8 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
             // Accumulate velocity contributions from all drivers
             var driverTypes = Enum.GetValues(typeof(KinematicDriverType));
             foreach (KinematicDriverType driverType in driverTypes) {
-                var typeDrivers = drivers[driverType];
-                if (typeDrivers == null || typeDrivers.Count == 0) continue;
+                if (!drivers.TryGetValue(driverType, out var typeDrivers) || typeDrivers == null || typeDrivers.Count == 0) 
+                    continue;
 
                 Action<CellCollection, Dictionary<int, Double3>, BaseKinematicDriver, double> accumulator = driverType switch {
                     KinematicDriverType.RotationalAxisVelocity => AccumulateRotationalDriverVelocity,
@@ -71,7 +71,7 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
             foreach (var cellIndex in cellCollection.Set) {
                 var cell = cellCollection.Dual.GetCell(cellIndex);
                 
-                Double3 velocity = Double3.Cross(axis * angularVelocityAroundAxis, cell.Centre) * scale;
+                Double3 velocity = Double3.Cross(axis * angularVelocityAroundAxis, cell.Centre);
                 velocity -= cell.Centre * Double3.Dot(velocity, cell.Centre);
                 
                 velocities[cellIndex] += velocity;

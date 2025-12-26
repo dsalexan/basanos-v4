@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
@@ -356,90 +355,98 @@ namespace Basanos.Runtime.Planet {
         //     
         //     _isShowingStress = true;
         // }
+        //
+        // /// <summary>
+        // /// Applies tectonic failure visualization to edge colors.
+        // /// Uses FIXED band mapping: Band 0 = Rift, Band 1 = Thrust, Band 2 = Transform.
+        // /// Each band's intensity is based on its contribution weight and overall maxRatio.
+        // /// </summary>
+        // /// <param name="failureResult">The tectonic failure analysis result.</param>
+        // /// <param name="useIntensityGradient">Whether to use intensity gradients (darker = more stressed).</param>
+        // public void ApplyTectonicFailureVisualization(TectonicFailureResult failureResult, bool useIntensityGradient = true) {
+        //     if (failureResult == null || !failureResult.Success) return;
+        //     if (_cellCollection == null) return;
+        //     
+        //     ClearCustomEdgeColors();
+        //     _customEdgeColors = new Dictionary<(int, int, int), Color>();
+        //     
+        //     var dual = _cellCollection.Dual;
+        //     double vizMaxRatio = Math.Max(failureResult.VizMaxRatio, 0.5);
+        //     
+        //     // Apply colors to edges using DirectedEdgeLookup for efficient access
+        //     foreach (int cellIndex in _cellCollection.Set) {
+        //         var cell = dual.GetCell(cellIndex);
+        //         if (cell == null) continue;
+        //         
+        //         var neighbours = dual.Neighbourhood[cellIndex];
+        //         if (neighbours == null) continue;
+        //         
+        //         for (int neighbourIdx = 0; neighbourIdx < neighbours.Length; neighbourIdx++) {
+        //             int neighbourCellIndex = neighbours[neighbourIdx];
+        //             if (!_cellCollection.Set.Contains(neighbourCellIndex)) continue;
+        //             
+        //             // Look up edge result using directed edge lookup
+        //             if (!failureResult.TryGetDirectedEdgeRecord(cellIndex, neighbourIdx, out var edgeResult))
+        //                 continue;
+        //             
+        //             // FIXED band mapping: Band 0 = Rift, Band 1 = Thrust, Band 2 = Transform
+        //             // Each band gets its own color and intensity based on that mode's contribution
+        //             for (int innerEdgeIdx = 0; innerEdgeIdx < 3; innerEdgeIdx++) {
+        //                 Color baseColor;
+        //                 float weight;
+        //                 
+        //                 switch (innerEdgeIdx) {
+        //                     case 0: // Rift band
+        //                         baseColor = FailureModeColors.Rift;
+        //                         weight = (float)edgeResult.WeightRift;
+        //                         break;
+        //                     case 1: // Thrust band
+        //                         baseColor = FailureModeColors.Thrust;
+        //                         weight = (float)edgeResult.WeightThrust;
+        //                         break;
+        //                     case 2: // Transform band
+        //                     default:
+        //                         baseColor = FailureModeColors.Transform;
+        //                         weight = (float)edgeResult.WeightShear;
+        //                         break;
+        //                 }
+        //                 
+        //                 Color edgeColor = baseColor;
+        //                 
+        //                 if (useIntensityGradient) {
+        //                     // Intensity based on this band's weight and maxRatio
+        //                     float intensity = (float)Math.Clamp(edgeResult.MaxRatio / vizMaxRatio, 0, 1);
+        //                     float bandIntensity = intensity * weight;
+        //                     
+        //                     // Blend from grey (low intensity) to full color (high intensity)
+        //                     edgeColor = Color.Lerp(Color.grey, baseColor, 0.2f + 0.8f * bandIntensity);
+        //                     
+        //                     // Fail-now highlighting: brighten with white tint
+        //                     if (edgeResult.WouldFailNow)
+        //                         edgeColor = Color.Lerp(edgeColor, Color.white, 0.35f);
+        //                     // Hotspot styling: slight brightness boost
+        //                     else if (edgeResult.IsHotspot)
+        //                         edgeColor = Color.Lerp(edgeColor, Color.white, 0.15f);
+        //                 }
+        //                 
+        //                 _customEdgeColors[(cellIndex, neighbourIdx, innerEdgeIdx)] = edgeColor;
+        //             }
+        //         }
+        //     }
+        //     
+        //     // Set edge color mode to TectonicFailure and regenerate mesh
+        //     _edgeColorMode = PlanetMeshSettings.EdgeColorMode.TectonicFailure;
+        //     
+        //     var planetSettings = PlanetSettings.GetInstance();
+        //     UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+        // }
 
         /// <summary>
-        /// Applies tectonic failure visualization to edge colors.
-        /// Uses FIXED band mapping: Band 0 = Rift, Band 1 = Thrust, Band 2 = Transform.
-        /// Each band's intensity is based on its contribution weight and overall maxRatio.
+        /// Applies custom edge colors to the mesh.
         /// </summary>
-        /// <param name="failureResult">The tectonic failure analysis result.</param>
-        /// <param name="useIntensityGradient">Whether to use intensity gradients (darker = more stressed).</param>
-        public void ApplyTectonicFailureVisualization(TectonicFailureResult failureResult, bool useIntensityGradient = true) {
-            if (failureResult == null || !failureResult.Success) return;
-            if (_cellCollection == null) return;
-            
-            ClearCustomEdgeColors();
-            _customEdgeColors = new Dictionary<(int, int, int), Color>();
-            
-            var dual = _cellCollection.Dual;
-            double vizMaxRatio = Math.Max(failureResult.VizMaxRatio, 0.5);
-            
-            // Apply colors to edges using DirectedEdgeLookup for efficient access
-            foreach (int cellIndex in _cellCollection.Set) {
-                var cell = dual.GetCell(cellIndex);
-                if (cell == null) continue;
-                
-                var neighbours = dual.Neighbourhood[cellIndex];
-                if (neighbours == null) continue;
-                
-                for (int neighbourIdx = 0; neighbourIdx < neighbours.Length; neighbourIdx++) {
-                    int neighbourCellIndex = neighbours[neighbourIdx];
-                    if (!_cellCollection.Set.Contains(neighbourCellIndex)) continue;
-                    
-                    // Look up edge result using directed edge lookup
-                    if (!failureResult.TryGetDirectedEdgeRecord(cellIndex, neighbourIdx, out var edgeResult))
-                        continue;
-                    
-                    // FIXED band mapping: Band 0 = Rift, Band 1 = Thrust, Band 2 = Transform
-                    // Each band gets its own color and intensity based on that mode's contribution
-                    for (int innerEdgeIdx = 0; innerEdgeIdx < 3; innerEdgeIdx++) {
-                        Color baseColor;
-                        float weight;
-                        double ratio;
-                        
-                        switch (innerEdgeIdx) {
-                            case 0: // Rift band
-                                baseColor = FailureModeColors.Rift;
-                                weight = edgeResult.WeightRift;
-                                ratio = edgeResult.RiftRatio;
-                                break;
-                            case 1: // Thrust band
-                                baseColor = FailureModeColors.Thrust;
-                                weight = edgeResult.WeightThrust;
-                                ratio = edgeResult.ThrustRatio;
-                                break;
-                            case 2: // Transform band
-                            default:
-                                baseColor = FailureModeColors.Transform;
-                                weight = edgeResult.WeightShear;
-                                ratio = edgeResult.ShearRatio;
-                                break;
-                        }
-                        
-                        Color edgeColor = baseColor;
-                        
-                        if (useIntensityGradient) {
-                            // Intensity based on this band's weight and maxRatio
-                            float intensity = (float)Math.Clamp(edgeResult.MaxRatio / vizMaxRatio, 0, 1);
-                            float bandIntensity = intensity * weight;
-                            
-                            // Blend from grey (low intensity) to full color (high intensity)
-                            edgeColor = Color.Lerp(Color.grey, baseColor, 0.2f + 0.8f * bandIntensity);
-                            
-                            // Fail-now highlighting: brighten with white tint
-                            if (edgeResult.WouldFailNow)
-                                edgeColor = Color.Lerp(edgeColor, Color.white, 0.35f);
-                            // Hotspot styling: slight brightness boost
-                            else if (edgeResult.IsHotspot)
-                                edgeColor = Color.Lerp(edgeColor, Color.white, 0.15f);
-                        }
-                        
-                        _customEdgeColors[(cellIndex, neighbourIdx, innerEdgeIdx)] = edgeColor;
-                    }
-                }
-            }
-            
-            // Set edge color mode to TectonicFailure and regenerate mesh
+        /// <param name="customColors">Dictionary mapping (cellIndex, neighbourIndex, innerEdgeIndex) to colors.</param>
+        public void ApplyCustomEdgeColors(Dictionary<(int, int, int), Color> customColors) {
+            _customEdgeColors = customColors == null ? new Dictionary<(int, int, int), Color>() : new Dictionary<(int, int, int), Color>(customColors);
             _edgeColorMode = PlanetMeshSettings.EdgeColorMode.TectonicFailure;
             
             var planetSettings = PlanetSettings.GetInstance();
@@ -449,7 +456,7 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Clears tectonic failure visualization and restores default edge colors.
         /// </summary>
-        public void ClearTectonicFailureVisualization() {
+        public void ClearVisualization() {
             ClearCustomEdgeColors();
             _edgeColorMode = PlanetMeshSettings.EdgeColorMode.FlatColor;
             

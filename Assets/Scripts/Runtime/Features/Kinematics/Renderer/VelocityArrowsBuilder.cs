@@ -8,9 +8,24 @@ using Basanos.Utilities.Spherical;
 using Basanos.Utilities.Unity;
 using Basanos.Utilities.Utilities.Unity;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Basanos.Runtime.Features.Kinematics.Renderer {
     public class VelocityArrowsBuilder : MeshBuilder {
+        #region Constants
+        
+        private const float K_ARROW_HEAD_SIZE_MODIFIER = 0.75f;
+        
+        // Arc arrow parameters (relative to LineWidth)
+        private const float K_ARC_ARROW_HEAD_LENGTH_FACTOR = 3.0f * K_ARROW_HEAD_SIZE_MODIFIER;
+        private const float K_2D_ARROW_HEAD_WIDTH_FACTOR = 2.0f * K_ARROW_HEAD_SIZE_MODIFIER;
+        
+        // 3D Arrow head parameters (for BuildArrowHead, relative to LineWidth)
+        private const float K_3D_ARROW_HEAD_LENGTH_FACTOR = 5.0f * K_ARROW_HEAD_SIZE_MODIFIER;
+        private const float K_3D_ARROW_HEAD_WIDTH_FACTOR = 3.5f * K_ARROW_HEAD_SIZE_MODIFIER;
+
+        #endregion
+
         private PlanetProjectionDefinition _planetProjectionDefinition;
         private List<ArcArrowDefinition> _arcArrowDefinitions;
         
@@ -67,6 +82,10 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             
             var mat = CreateMaterial("VelocityArrows_Material", MaterialUtils.GetUnlitMaterial());
             mat.color = color;
+            
+            // Enable transparency if alpha < 1
+            if (color.a < 1.0f) MaterialUtils.EnableTransparency(mat);
+            
             meshRenderer.sharedMaterial = mat;
             meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             meshRenderer.receiveShadows = false;
@@ -76,7 +95,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         private void BuildMesh_3DArcArrow(MeshIndices indices, ArcArrowDefinition definition) {
             CalculateArcPath(definition, out Double3 anchor, out Double3 endPoint, out Double3 pole, out float sphereAngle, definition.Length);
             
-            float arrowHeadLength = definition.LineWidth * 3f;
+            float arrowHeadLength = definition.LineWidth * K_ARC_ARROW_HEAD_LENGTH_FACTOR;
             float arrowHeadArcDistance = arrowHeadLength / definition.Radius;
             float shortenedArcDistance = (float)(Math.Max(0, Math.Abs(definition.Length) - arrowHeadArcDistance) * Math.Sign(definition.Length));
             
@@ -100,7 +119,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         private void BuildMesh_2DArcArrow(MeshIndices indices, ArcArrowDefinition definition) {
             CalculateArcPath(definition, out Double3 anchor, out Double3 endPoint, out Double3 pole, out float sphereAngle, definition.Length);
             
-            float arrowHeadLength = definition.LineWidth * 3f;
+            float arrowHeadLength = definition.LineWidth * K_ARC_ARROW_HEAD_LENGTH_FACTOR;
             float arrowHeadArcDistance = arrowHeadLength / definition.Radius;
             double shortenedArcDistance = Math.Max(0, Math.Abs(definition.Length) - arrowHeadArcDistance) * Math.Sign(definition.Length);
             
@@ -129,7 +148,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             Vector2 direction2D = (p2 - p1).normalized;
             Vector2 perp2D = new Vector2(-direction2D.y, direction2D.x);
             
-            float arrowHeadWidth = definition.LineWidth * 2f;
+            float arrowHeadWidth = definition.LineWidth * K_2D_ARROW_HEAD_WIDTH_FACTOR;
             
             Vector3 tipPoint = new Vector3(fullEnd2D.x, fullEnd2D.y, 0);
             Vector3 baseCenter = tipPoint - new Vector3(direction2D.x, direction2D.y, 0) * arrowHeadLength;
@@ -140,23 +159,36 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         }
         
         private void CalculateArcPath(ArcArrowDefinition definition, out Double3 anchor, out Double3 endPoint, out Double3 pole, out float sphereRotationAngle, double arcDistance) {
-            anchor = definition.Anchor.normalized;
             pole = definition.Axis.normalized; // This is now expected to be the Euler Pole
+            Double3 center = definition.Anchor.normalized;
             
             // Distance from pole to anchor (rho)
-            double sinRho = Double3.Cross(pole, anchor).magnitude;
+            double sinRho = Double3.Cross(pole, center).magnitude;
             
             if (sinRho < 0.001) {
                 // Point is at the pole, no motion possible
-                endPoint = anchor;
+                anchor = center;
+                endPoint = center;
                 sphereRotationAngle = 0;
                 return;
             }
             
+            // Determine start point (anchor) based on alignment
+            if (definition.Alignment == Align.Center) {
+                // If centered, we start "half-length" backwards
+                // Note: definition.Length is the TOTAL length of the arrow
+                float totalAngle = (float)(definition.Length / sinRho);
+                anchor = Rotation.RotateAroundAxis(center, pole, -totalAngle * 0.5f);
+            } else {
+                // Default: Start at anchor
+                anchor = center;
+            }
+            
             // Sphere rotation angle = arc distance / sin(rho)
+            // Note: arcDistance might be shorter than definition.Length (e.g. for shaft only)
             sphereRotationAngle = (float)(arcDistance / sinRho);
             
-            // End point is exact kinematic rotation
+            // End point is starting point rotated by accurate angle
             endPoint = Rotation.RotateAroundAxis(anchor, pole, sphereRotationAngle);
         }
         
@@ -165,8 +197,8 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             Vector3 widthDir = Vector3.Cross(endPoint.ToVector3(), tangentDirection).normalized;
             
             // Arrow head parameters
-            float arrowHeadLength = definition.LineWidth * 5f;
-            float arrowHeadWidth = definition.LineWidth * 3.5f;
+            float arrowHeadLength = definition.LineWidth * K_3D_ARROW_HEAD_LENGTH_FACTOR;
+            float arrowHeadWidth = definition.LineWidth * K_3D_ARROW_HEAD_WIDTH_FACTOR;
             
             Vector3 tipPoint = endPoint.ToVector3() * definition.Radius;
             Vector3 baseCenter = tipPoint - tangentDirection * arrowHeadLength;

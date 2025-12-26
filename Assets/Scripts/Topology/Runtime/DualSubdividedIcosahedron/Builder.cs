@@ -54,6 +54,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
                 dual.Neighbourhood[vertexIndex] = new int[cell.Neighbourhood.Count];
             }
 
+            // Build neighbourhood lookup table
             for (int i = 0; i < dual.Cells.Length; i++) {
                 var neighbourhood = dual.Cells[i].Neighbourhood;
                 
@@ -62,6 +63,27 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
                     var cell = dual.GetCellByVertex(vertex);
                     var vertexIndex = cell.Index;
                     dual.Neighbourhood[i][j] = vertexIndex;
+                }
+            }
+            
+            // Build reciprocal neighbourhood lookup table (i.e. neighbour "ni" of "cell" has "cell" in the "reciprocalIndex" position of its neighbourhood list)
+            for (int cell = 0; cell < dual.Cells.Length; cell++) {
+                var neighbours = dual.Neighbourhood[cell];
+                dual.ReciprocalNeighbourhood[cell] = new int[neighbours.Length];
+                
+                for (int ni = 0; ni < neighbours.Length; ni++) {
+                    int neighbour = neighbours[ni];
+
+                    int reciprocalIndex = -1;
+                    int[] nNeighbours = dual.Neighbourhood[neighbour];
+                    for (int j = 0; j < nNeighbours.Length; j++) {
+                        if (nNeighbours[j] != cell) continue;
+                        reciprocalIndex = j;
+                        break;
+                    }
+
+                    // neighbour "ni" of "cell" has "cell" in the "reciprocalIndex" position of its neighbourhood list
+                    dual.ReciprocalNeighbourhood[cell][ni] = reciprocalIndex;
                 }
             }
             

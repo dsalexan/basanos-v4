@@ -14,8 +14,24 @@ namespace Basanos.Runtime.Features.Data {
     /// Represents a geological feature on the planet surface.
     /// Features exist within a specific time range and have a spherical polygon geometry.
     /// </summary>
+    /// <summary>
+    /// Serializable entry for a kinematic driver with its type.
+    /// Required because Unity cannot serialize dictionaries directly.
+    /// </summary>
     [Serializable]
-    public class Feature {
+    public class SerializableDriverEntry {
+        public KinematicDriverType DriverType;
+        [SerializeReference] public BaseKinematicDriver Driver;
+        
+        public SerializableDriverEntry() { }
+        public SerializableDriverEntry(KinematicDriverType type, BaseKinematicDriver driver) {
+            DriverType = type;
+            Driver = driver;
+        }
+    }
+    
+    [Serializable]
+    public class Feature : ISerializationCallbackReceiver {
         #region Fields
         
         /// <summary>
@@ -44,7 +60,17 @@ namespace Basanos.Runtime.Features.Data {
         #endregion
         
         #region Forces
-
+        
+        /// <summary>
+        /// Serializable list of driver entries for Unity serialization.
+        /// </summary>
+        [SerializeField]
+        private List<SerializableDriverEntry> _serializedDrivers = new();
+        
+        /// <summary>
+        /// Runtime dictionary of forces by type. Reconstructed from _serializedDrivers.
+        /// </summary>
+        [NonSerialized]
         public Dictionary<KinematicDriverType, List<BaseKinematicDriver>> Forces = new();
 
         public int ForceCount() {
@@ -182,6 +208,47 @@ namespace Basanos.Runtime.Features.Data {
             TemporalRange = temporalRange;
             //
             Forces = forces ?? new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
+        }
+
+        #endregion
+
+        #region Serialization
+
+        /// <summary>
+        /// Called before Unity serializes this object.
+        /// Converts the Forces dictionary to the serializable list format.
+        /// </summary>
+        public void OnBeforeSerialize() {
+            _serializedDrivers.Clear();
+            if (Forces == null) return;
+            
+            foreach (var kvp in Forces) {
+                if (kvp.Value == null) continue;
+                foreach (var driver in kvp.Value) {
+                    if (driver != null) {
+                        _serializedDrivers.Add(new SerializableDriverEntry(kvp.Key, driver));
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Called after Unity deserializes this object.
+        /// Reconstructs the Forces dictionary from the serializable list.
+        /// </summary>
+        public void OnAfterDeserialize() {
+            Forces = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
+            if (_serializedDrivers == null) return;
+            
+            foreach (var entry in _serializedDrivers) {
+                if (entry?.Driver == null) continue;
+                
+                if (!Forces.TryGetValue(entry.DriverType, out var list)) {
+                    list = new List<BaseKinematicDriver>();
+                    Forces[entry.DriverType] = list;
+                }
+                list.Add(entry.Driver);
+            }
         }
 
         #endregion

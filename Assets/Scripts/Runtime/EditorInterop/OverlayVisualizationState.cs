@@ -8,47 +8,75 @@ namespace Basanos.Runtime.Planet
     /// </summary>
     public static class OverlayVisualizationState
     {
+        private const string PREFS_PREFIX = "Basanos.Overlay.";
+
         #region Toggles
-        /// <summary>
-        /// Gets or sets whether the equator overlay is enabled in the scene view.
-        /// </summary>
-        public static bool EquatorEnabled { get; set; } = true;
+        private static bool _equatorEnabled = false;
+        public static bool EquatorEnabled { 
+            get => _equatorEnabled; 
+            set { _equatorEnabled = value; Save(); } 
+        }
 
-        /// <summary>
-        /// Gets or sets whether the antimeridian overlay is enabled in the scene view.
-        /// </summary>
-        public static bool AntimeridianEnabled { get; set; } = true;
+        private static bool _antimeridianEnabled = true;
+        public static bool AntimeridianEnabled { 
+            get => _antimeridianEnabled; 
+            set { _antimeridianEnabled = value; Save(); } 
+        }
 
-        /// <summary>
-        /// Gets or sets whether the 45° meridians overlay is enabled in the scene view.
-        /// Shows both -45° and +45° longitude lines.
-        /// </summary>
-        public static bool Meridians45Enabled { get; set; } = false;
+        private static bool _meridians45Enabled = false;
+        public static bool Meridians45Enabled { 
+            get => _meridians45Enabled; 
+            set { _meridians45Enabled = value; Save(); } 
+        }
 
-        /// <summary>
-        /// Gets or sets whether the 90° meridians overlay is enabled in the scene view.
-        /// Shows both -90° and +90° longitude lines.
-        /// </summary>
-        public static bool Meridians90Enabled { get; set; } = false;
+        private static bool _meridians90Enabled = false;
+        public static bool Meridians90Enabled { 
+            get => _meridians90Enabled; 
+            set { _meridians90Enabled = value; Save(); } 
+        }
 
-        /// <summary>
-        /// Gets or sets whether the 135° meridians overlay is enabled in the scene view.
-        /// Shows both -135° and +135° longitude lines.
-        /// </summary>
-        public static bool Meridians135Enabled { get; set; } = false;
+        private static bool _meridians135Enabled = false;
+        public static bool Meridians135Enabled { 
+            get => _meridians135Enabled; 
+            set { _meridians135Enabled = value; Save(); } 
+        }
         #endregion
 
         #region Projection
-        /// <summary>
-        /// Gets or sets the projection type for overlay visualization.
-        /// </summary>
-        public static SphereProjectionType ProjectionType { get; set; } = SphereProjectionType.Orthographic3D;
+        private static SphereProjectionType _projectionType = SphereProjectionType.Orthographic3D;
+        public static SphereProjectionType ProjectionType { 
+            get => _projectionType; 
+            set { _projectionType = value; Save(); } 
+        }
         #endregion
 
-        /// <summary>
-        /// Gets whether any overlay is currently enabled.
-        /// </summary>
         public static bool IsAnyOverlayEnabled => EquatorEnabled || AntimeridianEnabled || Meridians45Enabled || Meridians90Enabled || Meridians135Enabled;
+
+        static OverlayVisualizationState() {
+            Load();
+        }
+
+        private static void Save() {
+#if UNITY_EDITOR
+            UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Equator", _equatorEnabled);
+            UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Antimeridian", _antimeridianEnabled);
+            UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Meridians45", _meridians45Enabled);
+            UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Meridians90", _meridians90Enabled);
+            UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Meridians135", _meridians135Enabled);
+            UnityEditor.EditorPrefs.SetInt(PREFS_PREFIX + "Projection", (int)_projectionType);
+#endif
+        }
+
+        private static void Load() {
+#if UNITY_EDITOR
+            _equatorEnabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Equator", false);
+            _antimeridianEnabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Antimeridian", true);
+            _meridians45Enabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Meridians45", false);
+            _meridians90Enabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Meridians90", false);
+            _meridians135Enabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Meridians135", false);
+            _projectionType = (SphereProjectionType)UnityEditor.EditorPrefs.GetInt(PREFS_PREFIX + "Projection", (int)SphereProjectionType.Orthographic3D);
+#endif
+        }
     }
 }
 
