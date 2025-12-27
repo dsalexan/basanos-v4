@@ -59,6 +59,15 @@ namespace Basanos.Editor {
                 Debug.Log($"Equator Overlay: {(equatorEnabled ? "Enabled" : "Disabled")}");
             }
 
+            // Prime Meridian Toggle
+            EditorGUI.BeginChangeCheck();
+            bool primeMeridianEnabled = EditorGUILayout.Toggle("Prime Meridian", OverlayVisualizationState.PrimeMeridianEnabled);
+            if (EditorGUI.EndChangeCheck()) {
+                OverlayVisualizationState.PrimeMeridianEnabled = primeMeridianEnabled;
+                SceneView.RepaintAll();
+                Debug.Log($"Prime Meridian Overlay: {(primeMeridianEnabled ? "Enabled" : "Disabled")}");
+            }
+
             // Antimeridian Toggle
             EditorGUI.BeginChangeCheck();
             bool antimeridianEnabled = EditorGUILayout.Toggle("Antimeridian", OverlayVisualizationState.AntimeridianEnabled);
@@ -110,6 +119,7 @@ namespace Basanos.Editor {
             // Quick Actions
             if (GUILayout.Button("Enable All Overlays")) {
                 OverlayVisualizationState.EquatorEnabled = true;
+                OverlayVisualizationState.PrimeMeridianEnabled = true;
                 OverlayVisualizationState.AntimeridianEnabled = true;
                 OverlayVisualizationState.Meridians45Enabled = true;
                 OverlayVisualizationState.Meridians90Enabled = true;
@@ -120,6 +130,7 @@ namespace Basanos.Editor {
 
             if (GUILayout.Button("Disable All Overlays")) {
                 OverlayVisualizationState.EquatorEnabled = false;
+                OverlayVisualizationState.PrimeMeridianEnabled = false;
                 OverlayVisualizationState.AntimeridianEnabled = false;
                 OverlayVisualizationState.Meridians45Enabled = false;
                 OverlayVisualizationState.Meridians90Enabled = false;

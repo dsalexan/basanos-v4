@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Unity;
 using UnityEditor;
 using UnityEngine;
 
@@ -42,7 +44,8 @@ namespace Basanos.Runtime.Planet {
         
         // Custom edge colors for EdgeColorMode.Custom
         // Key: (cellIndex, neighbourIndex, innerEdgeIndex) where innerEdgeIndex is 0, 1, or 2
-        private Dictionary<(int cellIndex, int neighbourIndex, int innerEdgeIndex), Color> _customEdgeColors;
+        // private Dictionary<(int cellIndex, int neighbourIndex, int innerEdgeIndex), Color> _customEdgeColors;
+        private Dictionary<(int, int, int), EdgeColorSpec> EdgeColorSpecs = new();
         
         private Feature Feature;
         private MeshFilter _meshFilter;
@@ -54,6 +57,9 @@ namespace Basanos.Runtime.Planet {
         private Dictionary<int, int> _cellToVertexStart;      // Maps cell index to outer vertex start
         private Dictionary<int, int> _cellToInnerVertexStart; // Maps cell index to inner vertex start
         private bool _isShowingStress;
+        
+        // Cluster visualization colors (used when ColorMode == Clustering)
+        private Dictionary<int, Color> _clusterColors;
 
         #endregion
 
@@ -230,23 +236,14 @@ namespace Basanos.Runtime.Planet {
         /// <param name="innerEdgeIndex">The inner edge index (0, 1, or 2 - from outer to inner).</param>
         /// <param name="color">The color to apply to this inner edge.</param>
         public void SetCustomEdgeColor(int cellIndex, int neighbourIndex, int innerEdgeIndex, Color color) {
-            _customEdgeColors ??= new Dictionary<(int, int, int), Color>();
-            _customEdgeColors[(cellIndex, neighbourIndex, innerEdgeIndex)] = color;
+            EdgeColorSpecs.Add((cellIndex, neighbourIndex, innerEdgeIndex), EdgeColorSpec.FromColor(color));
         }
         
         /// <summary>
         /// Clears all custom edge colors.
         /// </summary>
         public void ClearCustomEdgeColors() {
-            _customEdgeColors?.Clear();
-        }
-        
-        /// <summary>
-        /// Gets the custom edge colors dictionary.
-        /// Returns null if no custom colors have been set.
-        /// </summary>
-        public Dictionary<(int cellIndex, int neighbourIndex, int innerEdgeIndex), Color> GetCustomEdgeColors() {
-            return _customEdgeColors;
+            EdgeColorSpecs.Clear();
         }
 
         #endregion
@@ -444,9 +441,9 @@ namespace Basanos.Runtime.Planet {
         /// <summary>
         /// Applies custom edge colors to the mesh.
         /// </summary>
-        /// <param name="customColors">Dictionary mapping (cellIndex, neighbourIndex, innerEdgeIndex) to colors.</param>
-        public void ApplyCustomEdgeColors(Dictionary<(int, int, int), Color> customColors) {
-            _customEdgeColors = customColors == null ? new Dictionary<(int, int, int), Color>() : new Dictionary<(int, int, int), Color>(customColors);
+        /// <param name="edgeColorSpecs">Dictionary mapping (cellIndex, neighbourIndex, innerEdgeIndex) to colors.</param>
+        public void ApplyCustomEdgeColors(Dictionary<(int, int, int), EdgeColorSpec> edgeColorSpecs) {
+            EdgeColorSpecs = edgeColorSpecs == null ? new Dictionary<(int, int, int), EdgeColorSpec>() : new Dictionary<(int, int, int), EdgeColorSpec>(edgeColorSpecs);
             _edgeColorMode = PlanetMeshSettings.EdgeColorMode.TectonicFailure;
             
             var planetSettings = PlanetSettings.GetInstance();
@@ -509,6 +506,90 @@ namespace Basanos.Runtime.Planet {
             
             mesh.colors = colors;
         }
+        
+        /// <summary>
+        /// Applies cluster visualization by setting cell colors and switching to Clustering color mode.
+        /// Only updates vertex colors without regenerating mesh geometry.
+        /// </summary>
+        /// <param name="cellColors">Dictionary mapping cell indices to cluster colors.</param>
+        public void ApplyClusterVisualization(Dictionary<int, Color> cellColors) {
+            _clusterColors = cellColors != null ? new Dictionary<int, Color>(cellColors) : new Dictionary<int, Color>();
+            _colorMode = PlanetMeshSettings.CellColorMode.Clustering;
+            _usePlanetSettings = false; // Use local color mode for clustering
+            
+            // Just update colors, don't regenerate geometry
+            UpdateMeshColors();
+        }
+        
+        /// <summary>
+        /// Clears cluster visualization and restores default color mode.
+        /// Only updates vertex colors without regenerating mesh geometry.
+        /// </summary>
+        public void ClearClusterVisualization() {
+            _clusterColors = null;
+            _usePlanetSettings = true; // Restore planet settings
+            
+            // Just update colors, don't regenerate geometry
+            UpdateMeshColors();
+        }
+        
+        /// <summary>
+        /// Updates vertex colors on the existing mesh without regenerating geometry.
+        /// Uses current color mode settings for both cell and edge colors.
+        /// </summary>
+        void UpdateMeshColors() {
+            if (_meshFilter == null || _meshFilter.sharedMesh == null) return;
+            if (_cellCollection == null) return;
+            
+            var mesh = _meshFilter.sharedMesh;
+            var colors = mesh.colors;
+            if (colors == null || colors.Length != mesh.vertexCount) {
+                colors = new Color[mesh.vertexCount];
+            }
+            
+            var dual = _cellCollection.Dual;
+            int resolution = dual.Resolution;
+            const int InnerEdgeCount = 5;
+            
+            foreach (var cellIndex in _cellCollection.Set) {
+                var cell = dual.GetCell(cellIndex);
+                if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
+                
+                int boundaryCount = cell.Boundary.Count;
+                Color cellColor = GetCellColor(cellIndex, resolution, dual);
+                
+                // Update edge triangle colors
+                if (_cellToVertexStart != null && _cellToVertexStart.TryGetValue(cellIndex, out int edgeStart)) {
+                    int vertexIndex = edgeStart;
+                    
+                    for (int i = 0; i < boundaryCount; i++) {
+                        int nextI = (i + 1) % boundaryCount;
+                        int neighbourIndex = nextI;
+                        
+                        for (int innerEdgeIndex = 0; innerEdgeIndex < InnerEdgeCount; innerEdgeIndex++) {
+                            Color edgeColor = GetEdgeColor(cellIndex, neighbourIndex, innerEdgeIndex, InnerEdgeCount, cellColor);
+                            
+                            // 2 triangles × 3 vertices = 6 vertices per inner edge band
+                            for (int v = 0; v < 6 && vertexIndex < colors.Length; v++, vertexIndex++) {
+                                colors[vertexIndex] = edgeColor;
+                            }
+                        }
+                    }
+                }
+                
+                // Update inner triangle colors
+                if (_cellToInnerVertexStart != null && _cellToInnerVertexStart.TryGetValue(cellIndex, out int innerStart)) {
+                    int innerTriangleCount = boundaryCount - 2;
+                    int innerVertexCount = innerTriangleCount * 3;
+                    
+                    for (int i = 0; i < innerVertexCount && (innerStart + i) < colors.Length; i++) {
+                        colors[innerStart + i] = cellColor;
+                    }
+                }
+            }
+            
+            mesh.colors = colors;
+        }
 
         #endregion
 
@@ -533,10 +614,7 @@ namespace Basanos.Runtime.Planet {
             }
 
             var dual = _cellCollection.Dual;
-            var vertices = new List<Vector3>();
-            var normals = new List<Vector3>();
-            var colors = new List<Color>();
-            var triangles = new List<int>();
+            var spec = new MeshSpec();
             
             // Track cell to vertex mapping for stress visualization
             _cellToVertexStart = new Dictionary<int, int>();
@@ -548,60 +626,41 @@ namespace Basanos.Runtime.Planet {
 
                 var centre = cell.Centre;
                 int boundaryCount = cell.Boundary.Count;
+                Color cellColor = GetCellColor(cellIndex, resolution, dual); // Get the cell color based on current color mode
                 
-                // Get the cell color based on current color mode
-                Color cellColor = GetCellColor(cellIndex, resolution, dual);
-                Color cellColorWithAlpha = new Color(cellColor.r, cellColor.g, cellColor.b, 1f);
-                
-                // Pre-compute boundary positions for 4 rings: outer, ring1, ring2, inner
-                // This divides _edgeInsetDistance into 3 equal parts for 3 inner edges
-                const int InnerEdgeCount = 3;
-                var outerPositions = new List<Vector3>(boundaryCount);
-                var ring1Positions = new List<Vector3>(boundaryCount);
-                var ring2Positions = new List<Vector3>(boundaryCount);
-                var innerPositions = new List<Vector3>(boundaryCount);
-                
+                // Pre-compute boundary positions for E rings
+                // This divides _edgeInsetDistance into E equal parts for E inner edges
+                const int InnerEdgeCount = 5; // E
+                var rings = new List<Vector3>[InnerEdgeCount + 1];
+                for (int r = 0; r <= InnerEdgeCount; r++) rings[r] = new List<Vector3>(boundaryCount);
+
                 for (int i = 0; i < boundaryCount; i++) {
                     var boundaryPoint = cell.Boundary[i];
-                    
-                    // Outer position (on the boundary)
-                    outerPositions.Add((boundaryPoint * sphereRadius).ToVector3());
-                    
+
                     // Calculate arc distance for t interpolation
                     double arcDistance = Math.Acos(Math.Clamp(Double3.Dot(boundaryPoint, centre), -1.0, 1.0));
-                    double tFull = Math.Clamp(_edgeInsetDistance / arcDistance, 0, 1);
+                    double tFullInset = Math.Clamp(_edgeInsetDistance / arcDistance, 0, 1);
                     
-                    // Ring 1: 1/3 of the way to inner
-                    double t1 = tFull / 3.0;
-                    var ring1Point = Double3.SlerpUnclamped(boundaryPoint, centre, t1);
-                    ring1Positions.Add((ring1Point * sphereRadius).ToVector3());
-                    
-                    // Ring 2: 2/3 of the way to inner
-                    double t2 = (tFull * 2.0) / 3.0;
-                    var ring2Point = Double3.SlerpUnclamped(boundaryPoint, centre, t2);
-                    ring2Positions.Add((ring2Point * sphereRadius).ToVector3());
-                    
-                    // Inner position (fully inset)
-                    var insetPoint = Double3.SlerpUnclamped(boundaryPoint, centre, tFull);
-                    innerPositions.Add((insetPoint * sphereRadius).ToVector3());
+                    for (int r = 0; r <= InnerEdgeCount; r++) {
+                        Double3 ringPoint = boundaryPoint; // (r == 0) -> ringPoint = boundaryPoint; // Outer (on the boundary)
+
+                        // Ring X: X/E of the way to inner
+                        if (r > 0) ringPoint = Double3.SlerpUnclamped(boundaryPoint, centre, tFullInset * (r / (double)InnerEdgeCount));
+                        
+                        rings[r].Add((ringPoint * sphereRadius).ToVector3());
+                    }
                 }
                 
                 // Record starting vertex index for edge triangles
-                _cellToVertexStart[cellIndex] = vertices.Count;
+                _cellToVertexStart[cellIndex] = spec.Vertices.Count;
                 
                 // Build 3 inner edge quads per cell edge - each triangle gets its own vertices
-                // Edge i corresponds to neighbour at index i in the cell's neighbourhood
+                // Edge i (from Boundary[i] to Boundary[i+1]) corresponds to neighbour at index i+1
                 for (int i = 0; i < boundaryCount; i++) {
                     int nextI = (i + 1) % boundaryCount;
-                    int neighbourIndex = i; // Edge i shares with neighbour at Neighbourhood[cellIndex][i]
+                    int neighbourIndex = nextI; // Edge i shares with neighbour at Neighbourhood[cellIndex][i+1]
                     
-                    // Get ring positions for this edge
-                    var ringPositions = new List<Vector3>[] {
-                        new List<Vector3> { outerPositions[i], outerPositions[nextI] },     // Ring 0: outer
-                        new List<Vector3> { ring1Positions[i], ring1Positions[nextI] },     // Ring 1
-                        new List<Vector3> { ring2Positions[i], ring2Positions[nextI] },     // Ring 2
-                        new List<Vector3> { innerPositions[i], innerPositions[nextI] }      // Ring 3: inner
-                    };
+                    var ringPositions = rings.Select(ring => new List<Vector3> { ring[i], ring[nextI] }).ToList();
                     
                     // Generate 3 quads (6 triangles) for this edge - one for each inner edge index
                     for (int innerEdgeIndex = 0; innerEdgeIndex < InnerEdgeCount; innerEdgeIndex++) {
@@ -611,79 +670,36 @@ namespace Basanos.Runtime.Planet {
                         var innerRingB = ringPositions[innerEdgeIndex + 1][1];
                         
                         // Get edge color based on current edge color mode and inner edge index
-                        Color edgeColor = GetEdgeColor(cellIndex, neighbourIndex, innerEdgeIndex, cellColor);
+                        Color edgeColor = GetEdgeColor(cellIndex, neighbourIndex, innerEdgeIndex, InnerEdgeCount, cellColor);
+                        // edgeColor = cellColor;
                         
-                        // Triangle 1: outerA, innerA, outerB
-                        int triStart = vertices.Count;
-                        vertices.Add(outerRingA);
-                        vertices.Add(innerRingA);
-                        vertices.Add(outerRingB);
-                        normals.Add(outerRingA.normalized);
-                        normals.Add(innerRingA.normalized);
-                        normals.Add(outerRingB.normalized);
-                        colors.Add(edgeColor);
-                        colors.Add(edgeColor);
-                        colors.Add(edgeColor);
-                        triangles.Add(triStart);
-                        triangles.Add(triStart + 1);
-                        triangles.Add(triStart + 2);
-                        
-                        // Triangle 2: outerB, innerA, innerB
-                        triStart = vertices.Count;
-                        vertices.Add(outerRingB);
-                        vertices.Add(innerRingA);
-                        vertices.Add(innerRingB);
-                        normals.Add(outerRingB.normalized);
-                        normals.Add(innerRingA.normalized);
-                        normals.Add(innerRingB.normalized);
-                        colors.Add(edgeColor);
-                        colors.Add(edgeColor);
-                        colors.Add(edgeColor);
-                        triangles.Add(triStart);
-                        triangles.Add(triStart + 1);
-                        triangles.Add(triStart + 2);
+                        spec.AddTriangle(outerRingA, innerRingA, outerRingB, edgeColor);
+                        spec.AddTriangle(outerRingB, innerRingA, innerRingB, edgeColor);
                     }
                 }
                 
                 // Record starting vertex index for inner triangles (for stress visualization)
-                _cellToInnerVertexStart[cellIndex] = vertices.Count;
+                _cellToInnerVertexStart[cellIndex] = spec.Vertices.Count;
                 
                 // Build inner hexagon triangles (fan triangulation) - each triangle gets its own vertices
                 for (int i = 1; i < boundaryCount - 1; i++) {
-                    var v0 = innerPositions[0];
-                    var v1 = innerPositions[i + 1];
-                    var v2 = innerPositions[i];
-                    
-                    int triStart = vertices.Count;
-                    vertices.Add(v0);
-                    vertices.Add(v1);
-                    vertices.Add(v2);
-                    normals.Add(v0.normalized);
-                    normals.Add(v1.normalized);
-                    normals.Add(v2.normalized);
-                    colors.Add(cellColorWithAlpha);
-                    colors.Add(cellColorWithAlpha);
-                    colors.Add(cellColorWithAlpha);
-                    triangles.Add(triStart);
-                    triangles.Add(triStart + 1);
-                    triangles.Add(triStart + 2);
+                    var v0 = rings[InnerEdgeCount][0];
+                    var v1 = rings[InnerEdgeCount][i + 1];
+                    var v2 = rings[InnerEdgeCount][i];
+
+                    spec.AddTriangle(v0, v1, v2, cellColor);
                 }
             }
             
             // Build external border around the entire feature
-            BuildExternalBorder(sphereRadius, vertices, normals, colors, triangles);
+            BuildExternalBorder(sphereRadius, spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
 
-            if (triangles.Count == 0) {
+            if (spec.Triangles.Count == 0) {
                 Debug.LogWarning($"Feature {Feature.ID} generated an empty mesh.");
                 return;
             }
 
-            var mesh = new Mesh();
-            mesh.name = $"FeatureMesh_{Feature.ID}";
-            mesh.SetVertices(vertices);
-            mesh.SetTriangles(triangles, 0);
-            mesh.SetNormals(normals);
-            mesh.SetColors(colors);
+            var mesh = spec.ToMesh($"FeatureMesh_{Feature.ID}");
             mesh.RecalculateBounds();
 
             _meshFilter.sharedMesh = mesh;
@@ -771,6 +787,15 @@ namespace Basanos.Runtime.Planet {
                 ? PlanetSettings.GetInstance().GetColorMode() 
                 : _colorMode;
             
+            // Handle Clustering mode specially - use stored cluster colors
+            if (colorMode == PlanetMeshSettings.CellColorMode.Clustering) {
+                if (_clusterColors != null && _clusterColors.TryGetValue(cellIndex, out var clusterColor)) {
+                    return clusterColor;
+                }
+                // Fallback to default grey if no cluster color assigned
+                return Color.grey;
+            }
+            
             return CellColor.Compute(dual, cellIndex, new CellColor.ComputeOptions {
                 ColorMode = colorMode,
                 Resolution = resolution
@@ -795,60 +820,76 @@ namespace Basanos.Runtime.Planet {
         /// <param name="innerEdgeIndex">The inner edge index (0, 1, or 2 - from outer to inner).</param>
         /// <param name="cellColor">The color of the cell face.</param>
         /// <returns>The computed color for the inner edge with appropriate alpha.</returns>
-        Color GetEdgeColor(int cellIndex, int neighbourIndex, int innerEdgeIndex, Color cellColor) {
+        Color GetEdgeColor(int cellIndex, int neighbourIndex, int innerEdgeIndex, int InnerEdgeCount, Color cellColor) {
+            EdgeColorSpec spec;
             switch (_edgeColorMode) {
                 case PlanetMeshSettings.EdgeColorMode.FlatColor:
-                    return new Color(0, 0, 0, 0); // Alpha=0: shader uses _EdgeColor
+                    spec = EdgeColorSpec.FromComponents(0, 0, 0, 0); // Alpha=0: shader uses _EdgeColor
+                    break;
                     
                 case PlanetMeshSettings.EdgeColorMode.SameAsCell:
-                    return new Color(cellColor.r, cellColor.g, cellColor.b, 1f);
+                    spec = EdgeColorSpec.DefaultToCellColorSpec;
+                    break;
                     
                 case PlanetMeshSettings.EdgeColorMode.DarkerShade:
-                    return new Color(cellColor.r * 0.6f, cellColor.g * 0.6f, cellColor.b * 0.6f, 1f);
+                    spec = EdgeColorSpec.FromComponents(cellColor.r * 0.6f, cellColor.g * 0.6f, cellColor.b * 0.6f, 1f);
+                    break;
                     
                 case PlanetMeshSettings.EdgeColorMode.NeighbourIndex:
-                    return GetNeighbourIndexColor(neighbourIndex, innerEdgeIndex);
+                    spec = EdgeColorSpec.FromColor(GetNeighbourIndexColor( InnerEdgeCount, neighbourIndex, innerEdgeIndex));
+                    break;
                     
                 case PlanetMeshSettings.EdgeColorMode.Custom:
-                    if (_customEdgeColors != null && 
-                        _customEdgeColors.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out var customColor)) {
-                        return new Color(customColor.r, customColor.g, customColor.b, 1f);
+                    if (!EdgeColorSpecs.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out spec)) {
+                        spec = EdgeColorSpec.DefaultToCellColorSpec; // Fallback to material edge color
                     }
-                    return new Color(0, 0, 0, 0); // Fallback to material edge color
+                    break;
                     
                 case PlanetMeshSettings.EdgeColorMode.TectonicFailure:
                     // TectonicFailure mode uses custom edge colors populated by ApplyTectonicFailureVisualization
-                    if (_customEdgeColors != null && 
-                        _customEdgeColors.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out var tectonicColor)) {
-                        return new Color(tectonicColor.r, tectonicColor.g, tectonicColor.b, 1f);
+                    if (!EdgeColorSpecs.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out spec)) {
+                        spec = EdgeColorSpec.DefaultToCellColorSpec; // Fallback to material edge color
                     }
-                    return new Color(0.4f, 0.4f, 0.4f, 1f); // Grey fallback for edges without tectonic data
+                    
+                    break;
                     
                 default:
-                    return new Color(0, 0, 0, 0);
+                    spec = EdgeColorSpec.DefaultToCellColorSpec;
+                    break;
             }
+
+            Color color = spec.Type switch {
+                EdgeColorType.DefaultToCellColor => cellColor,
+                _ => spec.Color
+            };
+
+            return color;
         }
         
         /// <summary>
         /// Gets a rainbow color based on neighbour index, with shade variation by inner edge index.
-        /// innerEdgeIndex 0 = lighter (outer), 1 = regular, 2 = darker (closest to cell center).
+        /// Outer edges (index 0) are darker, inner edges (higher indices) are lighter.
         /// </summary>
-        Color GetNeighbourIndexColor(int neighbourIndex, int innerEdgeIndex) {
-            var c = NeighbourColors[neighbourIndex % NeighbourColors.Length];
+        /// <param name="innerEdgeCount">Total number of inner edge bands.</param>
+        /// <param name="neighbourIndex">The neighbour index for base color selection.</param>
+        /// <param name="innerEdgeIndex">The inner edge band index (0 = outermost, innerEdgeCount-1 = innermost).</param>
+        Color GetNeighbourIndexColor(int innerEdgeCount, int neighbourIndex, int innerEdgeIndex) {
+            var baseColor = NeighbourColors[neighbourIndex % NeighbourColors.Length];
             
-            switch (innerEdgeIndex) {
-                case 0: // Lighter - lerp towards white
-                    return new Color(
-                        Mathf.Lerp(c.r, 1f, 0.4f),
-                        Mathf.Lerp(c.g, 1f, 0.4f),
-                        Mathf.Lerp(c.b, 1f, 0.4f),
-                        1f);
-                case 1: // Regular - base color
-                    return new Color(c.r, c.g, c.b, 1f);
-                case 2: // Darker - multiply down
-                default:
-                    return new Color(c.r * 0.5f, c.g * 0.5f, c.b * 0.5f, 1f);
-            }
+            // Normalize innerEdgeIndex to [0, 1] range where 0 = outer (darker), 1 = inner (lighter)
+            float t = innerEdgeCount > 1 ? innerEdgeIndex / (float)(innerEdgeCount - 1) : 0.5f;
+            
+            // Interpolate from darker (50% brightness) at t=0 to lighter (lerp 40% towards white) at t=1
+            // At t=0.5 we get approximately the base color
+            float darkFactor = Mathf.Lerp(0.5f, 1f, t);      // 0.5 -> 1.0
+            float lightFactor = Mathf.Lerp(0f, 0.4f, t);     // 0.0 -> 0.4
+            
+            // Apply dark factor first, then lerp towards white
+            float r = Mathf.Lerp(baseColor.r * darkFactor, 1f, lightFactor);
+            float g = Mathf.Lerp(baseColor.g * darkFactor, 1f, lightFactor);
+            float b = Mathf.Lerp(baseColor.b * darkFactor, 1f, lightFactor);
+            
+            return new Color(r, g, b, 1f);
         }
 
         /// <summary>

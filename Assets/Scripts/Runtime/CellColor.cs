@@ -326,18 +326,15 @@ namespace Basanos.Runtime.Planet {
         #region Private Methods
         static Color ComputeCellIndex(int cellIndex, Func<int, bool> isSelected) {
             // If cell is part of the selected region, use blue gradient
-            if (isSelected != null && isSelected(cellIndex)) {
-                return GenerateBlueGradient(cellIndex);
-            }
-            // Otherwise use rainbow distribution
-            return GenerateFromIndex(cellIndex);
+            if (isSelected != null && isSelected(cellIndex)) return GenerateBlueGradient(cellIndex);
+            
+            return GenerateFromIndex(cellIndex); // Otherwise use rainbow distribution
         }
 
         static Color ComputeFeatures(int cellIndex, int resolution) {
             var featureColorMap = GetFeatureColorMap(resolution);
-            if (featureColorMap.TryGetValue(cellIndex, out Color featureColor)) {
-                return featureColor;
-            }
+            if (featureColorMap.TryGetValue(cellIndex, out Color featureColor)) return featureColor;
+            
             // Cell is not part of any feature, use light grey
             return NoFeatureColor;
         }

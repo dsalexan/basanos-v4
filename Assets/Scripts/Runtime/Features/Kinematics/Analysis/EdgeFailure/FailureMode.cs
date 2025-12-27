@@ -24,19 +24,19 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
     /// </summary>
     public static class FailureModeColors {
         /// <summary>Rift (extension) - red.</summary>
-        public static readonly Color Rift = new Color(0.898f, 0.224f, 0.208f, 1f);
+        public static readonly Color Rift = new Color(1f, 0.02f, 0.02f, 1f);
         
         /// <summary>Thrust (compression) - blue.</summary>
-        public static readonly Color Thrust = new Color(0.118f, 0.533f, 0.898f, 1f);
+        public static readonly Color Thrust = new Color(0.02f, 0.25f, 1f, 1f);
         
         /// <summary>Transform (shear) - green.</summary>
-        public static readonly Color Transform = new Color(0.263f, 0.627f, 0.278f, 1f);
+        public static readonly Color Transform = new Color(0.02f, 1f, 0.1f, 1f);
         
-        /// <summary>Transtension (oblique divergent) - orange.</summary>
-        public static readonly Color Transtension = new Color(0.984f, 0.549f, 0f, 1f);
-        
-        /// <summary>Transpression (oblique convergent) - purple.</summary>
-        public static readonly Color Transpression = new Color(0.557f, 0.141f, 0.667f, 1f);
+        /// <summary>Transtension (oblique divergent) - red with hint of orange.</summary>
+        public static readonly Color Transtension = new Color(1f, 0.12f, 0.02f, 1f);
+
+        /// <summary>Transpression (oblique convergent) - blue with hint of purple.</summary>
+        public static readonly Color Transpression = new Color(0.12f, 0.25f, 1f, 1f);
         
         /// <summary>None (no failure) - grey.</summary>
         public static readonly Color None = new Color(0.620f, 0.620f, 0.620f, 1f);

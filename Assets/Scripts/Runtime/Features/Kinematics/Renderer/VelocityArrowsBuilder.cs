@@ -95,24 +95,41 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         private void BuildMesh_3DArcArrow(MeshIndices indices, ArcArrowDefinition definition) {
             CalculateArcPath(definition, out Double3 anchor, out Double3 endPoint, out Double3 pole, out float sphereAngle, definition.Length);
             
+            // Calculate arrow head parameters
             float arrowHeadLength = definition.LineWidth * K_ARC_ARROW_HEAD_LENGTH_FACTOR;
-            float arrowHeadArcDistance = arrowHeadLength / definition.Radius;
-            float shortenedArcDistance = (float)(Math.Max(0, Math.Abs(definition.Length) - arrowHeadArcDistance) * Math.Sign(definition.Length));
             
-            CalculateArcPath(definition, out _, out _, out _, out float shortenedSphereAngle, shortenedArcDistance);
-
-            // 1. Build shortened arc (following trajectory)
-            MeshBuildingUtils.BuildArc(
-                indices,
-                anchor.ToVector3(),
-                pole.ToVector3(),
-                shortenedSphereAngle,
-                definition.Radius,
-                definition.LineWidth,
-                definition.Segments);
+            // Calculate the arrow head base position by pulling back from the tip along the tangent
+            Vector3 tipPoint = endPoint.ToVector3() * definition.Radius;
+            Vector3 tangentDirection = Double3.Cross(pole, endPoint).normalized.ToVector3();
+            Vector3 baseCenter = tipPoint - tangentDirection * arrowHeadLength;
+            
+            // Project base center back to sphere to get the arc endpoint for the shaft
+            Double3 shaftEndPoint = new Double3(baseCenter.normalized);
+            
+            // Calculate the arc distance from anchor to shaft end point
+            // Use angle between anchor and shaftEndPoint around the pole
+            double dotAnchorEnd = Double3.Dot(anchor.normalized, shaftEndPoint.normalized);
+            dotAnchorEnd = Math.Clamp(dotAnchorEnd, -1.0, 1.0);
+            double angleToShaftEnd = Math.Acos(dotAnchorEnd);
+            
+            // Account for direction (use cross product to determine sign)
+            Double3 crossCheck = Double3.Cross(anchor, shaftEndPoint);
+            if (Double3.Dot(crossCheck, pole) < 0)
+                angleToShaftEnd = -angleToShaftEnd;
+            
+            // 1. Build shaft arc from anchor to arrow head base
+            if (Math.Abs(angleToShaftEnd) > 1e-6) {
+                MeshBuildingUtils.BuildArc(
+                    indices,
+                    anchor.ToVector3(),
+                    pole.ToVector3(),
+                    (float)angleToShaftEnd,
+                    definition.Radius,
+                    definition.LineWidth,
+                    definition.Segments);
+            }
             
             // 2. Build arrow head at the full end point
-            Vector3 tangentDirection = Double3.Cross(pole, endPoint).normalized.ToVector3();
             BuildArrowHead(indices, definition, endPoint, tangentDirection, pole, projectToSphere: true);
         }
 
@@ -120,27 +137,9 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             CalculateArcPath(definition, out Double3 anchor, out Double3 endPoint, out Double3 pole, out float sphereAngle, definition.Length);
             
             float arrowHeadLength = definition.LineWidth * K_ARC_ARROW_HEAD_LENGTH_FACTOR;
-            float arrowHeadArcDistance = arrowHeadLength / definition.Radius;
-            double shortenedArcDistance = Math.Max(0, Math.Abs(definition.Length) - arrowHeadArcDistance) * Math.Sign(definition.Length);
+            float arrowHeadWidth = definition.LineWidth * K_2D_ARROW_HEAD_WIDTH_FACTOR;
             
-            CalculateArcPath(definition, out _, out _, out _, out float shortenedSphereAngle, shortenedArcDistance);
-
-            // For 2D, we build the arc by sampling points along the trajectory
-            int segments = definition.Segments;
-            for (int i = 0; i < segments; i++) {
-                float t0 = (float)i / segments;
-                float t1 = (float)(i + 1) / segments;
-                
-                Double3 _p0 = Rotation.RotateAroundAxis(anchor, pole, shortenedSphereAngle * t0);
-                Double3 _p1 = Rotation.RotateAroundAxis(anchor, pole, shortenedSphereAngle * t1);
-                
-                Vector2 v0 = Mollweide.Project(_p0) * definition.Radius;
-                Vector2 v1 = Mollweide.Project(_p1) * definition.Radius;
-                
-                MeshBuildingUtils.BuildGreatArc(indices, v0, v1, 1f, definition.LineWidth, 1);
-            }
-
-            // 2. Build arrowhead
+            // Calculate arrow head in 2D
             Vector2 fullEnd2D = Mollweide.Project(endPoint) * definition.Radius;
             Double3 justBefore = Rotation.RotateAroundAxis(anchor, pole, sphereAngle - 0.01 * Math.Sign(sphereAngle));
             Vector2 p1 = Mollweide.Project(justBefore) * definition.Radius;
@@ -148,10 +147,34 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             Vector2 direction2D = (p2 - p1).normalized;
             Vector2 perp2D = new Vector2(-direction2D.y, direction2D.x);
             
-            float arrowHeadWidth = definition.LineWidth * K_2D_ARROW_HEAD_WIDTH_FACTOR;
-            
             Vector3 tipPoint = new Vector3(fullEnd2D.x, fullEnd2D.y, 0);
             Vector3 baseCenter = tipPoint - new Vector3(direction2D.x, direction2D.y, 0) * arrowHeadLength;
+            
+            // Calculate shortened arc that ends at arrow head base
+            // Find the 3D point that projects to the base center in 2D
+            // Approximate by calculating the arc length reduction
+            float baseCenterDistance = Vector2.Distance(new Vector2(baseCenter.x, baseCenter.y), fullEnd2D);
+            float arcReduction = baseCenterDistance / definition.Radius;
+            float shortenedSphereAngle = sphereAngle - arcReduction * Math.Sign(sphereAngle);
+            
+            // For 2D, we build the arc by sampling points along the trajectory
+            int segments = definition.Segments;
+            if (Math.Abs(shortenedSphereAngle) > 1e-6) {
+                for (int i = 0; i < segments; i++) {
+                    float t0 = (float)i / segments;
+                    float t1 = (float)(i + 1) / segments;
+                    
+                    Double3 _p0 = Rotation.RotateAroundAxis(anchor, pole, shortenedSphereAngle * t0);
+                    Double3 _p1 = Rotation.RotateAroundAxis(anchor, pole, shortenedSphereAngle * t1);
+                    
+                    Vector2 v0 = Mollweide.Project(_p0) * definition.Radius;
+                    Vector2 v1 = Mollweide.Project(_p1) * definition.Radius;
+                    
+                    MeshBuildingUtils.BuildGreatArc(indices, v0, v1, 1f, definition.LineWidth, 1);
+                }
+            }
+
+            // Build arrowhead
             Vector3 baseLeft = baseCenter + new Vector3(perp2D.x, perp2D.y, 0) * arrowHeadWidth * 0.5f;
             Vector3 baseRight = baseCenter - new Vector3(perp2D.x, perp2D.y, 0) * arrowHeadWidth * 0.5f;
             

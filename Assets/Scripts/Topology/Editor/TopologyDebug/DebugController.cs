@@ -75,16 +75,17 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         /// <summary>
         /// Draws all requested overlays.
         /// </summary>
-        static void DrawAll(SceneView sceneView, TopologyDebugSettings settings, Vertex vertex) {
+        static void DrawAll(SceneView sceneView, TopologyDebugSettings settings, Vertex _vertex) {
             var radius = settings.Radius;
             var planetSettings = PlanetSettings.GetInstance();
             var gridMode = settings.GridMode;
             var centralMeridianOffset = planetSettings.GetCentralMeridianOffset();
             
-            var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(vertex.Resolution);
+            var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(_vertex.Resolution);
             var primal = dual.Primal;
             
-            var vertexIndex = dual.GetCellByVertex(vertex).Index;
+            var vertexIndex = dual.GetCellByVertex(_vertex).Index;
+            var vertex = dual.Cells[vertexIndex].Vertex;
 
             if (gridMode == PlanetMeshSettings.GridMode.Mollweide) {
                 var position = dual.Cells[vertexIndex].Centre;
@@ -136,8 +137,9 @@ namespace Basanos.Topology.Editor.TopologyDebug {
                 }
             }
 
-            if (settings.DrawNeighbourhood)
+            if (settings.DrawNeighbourhood) {
                 HandlesHelper.DrawVertexNeighbourhood(radius, vertex);
+            }
 
             if (settings.DrawRegionBoundary || settings.DrawGrowthNeighbours || settings._drawRegionCellsContour) {
                 int? seed = settings.Seed == -1 ? null : settings.Seed;

@@ -62,7 +62,9 @@ namespace Basanos.Runtime.Planet {
             /// <summary>Color based on mobility parameter.</summary>
             Mobility,
             /// <summary>Color based on density proxy value.</summary>
-            DensityProxy
+            DensityProxy,
+            /// <summary>Color based on cell clustering from edge failure analysis.</summary>
+            Clustering
         }
         
         /// <summary>

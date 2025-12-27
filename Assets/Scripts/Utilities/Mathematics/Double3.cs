@@ -50,6 +50,14 @@ namespace Basanos.Utilities.Mathematics {
             this.y = y;
             this.z = z;
         }
+        
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Double3(Vector3 vector3) {
+            this.x = vector3.x;
+            this.y = vector3.y;
+            this.z = vector3.z;
+        }
 
         #endregion
 

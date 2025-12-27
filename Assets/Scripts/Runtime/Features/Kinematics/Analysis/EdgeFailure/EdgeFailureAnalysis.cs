@@ -7,17 +7,18 @@ using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Mathematics.DataStructures;
 
 namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
     /// <summary>
-    /// Analysis for edge failure detection.
+    /// Analysis for half-edge failure detection.
+    /// Each directed half-edge (cell -> neighbor) is analyzed independently using the from-cell's material properties.
     /// </summary>
     public class EdgeFailureAnalysis : IAnalysis {        
         /// <summary>
-        /// Analyzes edge failure for the given cells and materials.
+        /// Analyzes half-edge failure for the given feature.
         /// </summary>
-        /// <param name="cells">The cell collection to analyze.</param>
-        /// <param name="materials">Dictionary of material data by material ID.</param>
+        /// <param name="feature">The feature to analyze.</param>
         /// <param name="settings">Analysis settings.</param>
         /// <returns>Analysis results.</returns>
         public IAnalysisResult Analyze(Feature feature, IAnalysisSettings settings) {
@@ -28,8 +29,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
         /// <summary>
         /// Internal analysis method with strongly-typed settings.
         /// </summary>
-        /// <param name="cells">The cell collection to analyze.</param>
-        /// <param name="materials">Dictionary of material data by material ID.</param>
+        /// <param name="feature">The feature to analyze.</param>
         /// <param name="settings">Edge failure analysis settings.</param>
         /// <returns>Edge failure analysis results.</returns>
         public EdgeFailureAnalysisResult AnalyzeInternal(Feature feature, EdgeFailureAnalysisSettings settings) {
@@ -42,14 +42,13 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
             Dual dual = cells.Dual;
             
             var result = new EdgeFailureAnalysisResult() {
-                Edges = new(),
-                EdgeAnalysisRecords = new(),
-                HalfEdges = new(),
-                FailedEdges = new()
+                HalfEdgeRecords = new(),
+                HalfEdgeIndexByKey = new(),
+                FailedHalfEdges = new()
             };
             
             // Step A: Fit rigid motion (i.e. get best vector describing feature velocity from individual cell velocities)
-            //         (This is just calculating a best-fit angular velocity FOR THE ENTIRE FEATURE AS A RIGIT BODY)
+            //         (This is just calculating a best-fit angular velocity FOR THE ENTIRE FEATURE AS A RIGID BODY)
             var fitResult = RigidMotionFitter.FitRigidMotion(dual, cells.Set, velocities);
             if (!fitResult.Success) {
                 result.Success = false;
@@ -59,14 +58,21 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
 
             result.RigidFit = fitResult;
             
-            // Step B: Edge-first analysis using canonical iteration
-            ComputeEdgeAnalysis(ref result, dual, cells.Set, materials, settings.ObliqueThreshold);
+            // Step B: Half-edge analysis - iterate all directed half-edges
+            ComputeHalfEdgeAnalysis(ref result, dual, cells.Set, materials, settings.ObliqueThreshold);
+
+            // Step C: Cluster cells into groups based on residual velocity similarity
+            ClusterCells(ref result, dual, cells.Set, settings.ClusteringThreshold);
             
             result.Success = true;
             return result;
         }
         
-        private void ComputeEdgeAnalysis(ref EdgeFailureAnalysisResult result, Dual topology, HashSet<int> cells, Dictionary<int, MaterialData> materials, double obliqueThreshold) {
+        /// <summary>
+        /// Iterates all directed half-edges within the feature and computes analysis for each.
+        /// Each half-edge (FromCell -> ToCell) is analyzed independently using FromCell's material properties.
+        /// </summary>
+        private void ComputeHalfEdgeAnalysis(ref EdgeFailureAnalysisResult result, Dual topology, HashSet<int> cells, Dictionary<int, MaterialData> materials, double obliqueThreshold) {
             Dictionary<int, Double3> residuals = result.RigidFit.CellResiduals;
             
             // Iterate over each cell in feature
@@ -75,99 +81,182 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
                 for (int ni = 0; ni < neighbours.Length; ni++) {
                     int neighbour = neighbours[ni];
                     
-                    if (!cells.Contains(neighbour)) continue; // Skip external edges (neighbour not in feature)
-                    if (!Edge.TryMake(topology, cell, ni, out var edge)) continue; // Create canonical edge key
-                    if (edge.ACell != cell) continue;  // Only process from canonical A-side to avoid duplicates
+                    // Skip external half-edges (neighbour not in feature)
+                    if (!cells.Contains(neighbour)) continue;
                     
-                    // Compute edge analysis record
-                    var record = AnalyzeEdge(topology, materials, residuals, edge, obliqueThreshold);
+                    // Get reciprocal neighbour index for the twin half-edge
+                    int reciprocalNI = topology.ReciprocalNeighbourhood[cell][ni];
                     
-                    // Store in result (canonical key)
-                    var edgeIndex = result.Edges.Count;
-                    result.Edges.Add(edge);
-                    result.EdgeAnalysisRecords.Add(record);
-                    result.HalfEdges.Add((edge.ACell, edge.ANeighbourIndex), edgeIndex);
-                    result.HalfEdges.Add((edge.BCell, edge.BNeighbourIndex), edgeIndex);
+                    // Compute half-edge analysis record using from-cell (cell) properties only
+                    var from = new HalfEdge(cell, ni);
+                    var to = new HalfEdge(neighbour, reciprocalNI);
+                    var record = AnalyzeHalfEdge(topology, materials, residuals, from, to, obliqueThreshold);
                     
-                    if (record.WouldFailNow) result.FailedEdges.Add(edgeIndex);
+                    // Store in result
+                    int halfEdgeIndex = result.HalfEdgeRecords.Count;
+                    result.HalfEdgeRecords.Add(record);
+                    result.HalfEdgeIndexByKey[(cell, ni)] = halfEdgeIndex;
+                    
+                    if (record.WouldFailNow) result.FailedHalfEdges.Add(halfEdgeIndex);
                 }
             }
         }
 
-        private EdgeAnalysisRecord AnalyzeEdge(Dual topology, Dictionary<int, MaterialData> materials, Dictionary<int, Double3> residuals, Edge edge, double obliqueThreshold) {
-            var record = new EdgeAnalysisRecord { Edge = edge };
+        /// <summary>
+        /// Analyzes a single directed half-edge using the from-cell's material properties.
+        /// </summary>
+        /// <param name="topology">The dual topology.</param>
+        /// <param name="materials">Material data by cell index.</param>
+        /// <param name="residuals">Residual velocities by cell index.</param>
+        /// <param name="fromCell">The source cell of this half-edge.</param>
+        /// <param name="fromNeighbourIndex">Index into Neighbourhood[fromCell] pointing to toCell.</param>
+        /// <param name="toCell">The destination cell of this half-edge.</param>
+        /// <param name="toNeighbourIndex">Index into Neighbourhood[toCell] pointing back to fromCell.</param>
+        /// <param name="obliqueThreshold">Threshold for oblique mode detection.</param>
+        /// <returns>The analysis record for this half-edge.</returns>
+        private HalfEdgeAnalysisRecord AnalyzeHalfEdge(Dual topology, Dictionary<int, MaterialData> materials, Dictionary<int, Double3> residuals, HalfEdge from, HalfEdge to, double obliqueThreshold) {
+            var record = new HalfEdgeAnalysisRecord {
+                From = from,
+                To = to,
+            };
             
-            var posA = topology.Cells[edge.ACell].Centre;
-            var posB = topology.Cells[edge.BCell].Centre;
+            var posFrom = topology.Cells[from.Cell].Centre;
+            var posTo = topology.Cells[to.Cell].Centre;
             
-            // Compute geometry and kinematics required information
-            record.ComputeEdgeGeometry(posA, posB);
+            // Compute geometry: normal points from FromCell toward ToCell
+            record.ComputeEdgeGeometry(posFrom, posTo);
+            
+            // Compute kinematics from residual velocities
             record.ComputeEdgeKinematics(residuals);
             
-            // Applies failure criteria to compute failure ratios and determine mode.
-            var dataA = materials[edge.ACell];
-            var dataB = materials[edge.BCell];
+            // Get material properties from FROM-CELL ONLY (asymmetric, directional)
+            var data = materials[from.Cell];
             
-            // Compute effective edge properties using harmonic mean (weaker-wins)
-            double mean_μ = 0.5 * (dataA.FrictionCoefficient + dataB.FrictionCoefficient);
+            double μ = data.FrictionCoefficient;
+            double T0 = data.OpeningTensileStrength;
+            double c = data.Cohesion;
+            double C0 = data.CompressYieldThreshold;
+            double nk = data.NormalStiffness;
+            double tk = data.TangentialStiffness;
             
-            double H_T0 = Statistics.HarmonicMean(dataA.OpeningTensileStrength, dataB.OpeningTensileStrength); // higher = harder to rift/extend
-            double H_c = Statistics.HarmonicMean(dataA.Cohesion, dataB.Cohesion); // Higher = harder to shear without normal stress
-            double H_C0 = Statistics.HarmonicMean(dataA.CompressYieldThreshold, dataB.CompressYieldThreshold); // Higher = harder to thrust/pile up
-            
-            // (A) Sediment Weakening Modifier
+            // (A) Sediment Weakening Modifier - applies to from-cell only
             // Rationale: Unlithified sediment lacks the internal "glue" (cohesion) and pulling-strength (tensile)
             // of solid rock. However, it is not applied to friction (μ) because grain-to-grain contact 
             // under pressure still resists motion, nor to compression yield (C0) as bulk compressive 
             // support is typically dominated by the thick, crystalline lithosphere below.
-            double maxSediment = Math.Max(dataA.SedimentThickness, dataB.SedimentThickness);
-            if (maxSediment > 0) {
-                double sedimentWeakeningModifier = 1.0 - 0.3 * Math.Min(maxSediment, 1.0);
-                H_T0 *= sedimentWeakeningModifier;
-                H_c *= sedimentWeakeningModifier;
+            double sediment = data.SedimentThickness;
+            if (sediment > 0) {
+                double sedimentWeakeningModifier = 1.0 - 0.3 * Math.Min(sediment, 1.0);
+                T0 *= sedimentWeakeningModifier;
+                c *= sedimentWeakeningModifier;
             }
             
             // (ensure minimum values)
             // Rationale: No material has literally zero strength; enforcing a floor prevents 
             // division-by-zero (NaN) when computing failure ratios and avoids visualization 
             // "spikes" from infinitesimal denominations.
-            H_T0 = Math.Max(H_T0, 0.01);
-            H_c = Math.Max(H_c, 0.01);
-            H_C0 = Math.Max(H_C0, 0.01);
+            T0 = Math.Max(T0, 0.01);
+            c = Math.Max(c, 0.01);
+            C0 = Math.Max(C0, 0.01);
             
             // (B) Convert strain rates to traction proxies (kinematics -> dynamic stress stand-ins)
-            // Instead of a global stiffness, we now use per-cell stiffness values averaged for the edge.
-            double mean_nk = 0.5 * (dataA.NormalStiffness + dataB.NormalStiffness);
-            double mean_tk = 0.5 * (dataA.TangentialStiffness + dataB.TangentialStiffness);
+            // Using from-cell stiffness only (directional)
             
-            // sigmaOpen: Tensile stress proxy. Only active if strain is positive (diverging).
-            double σTensile = mean_nk * Math.Max(0, record.StrainRateNormal);
+            // σTensile: Tensile stress proxy. Only active if strain is positive (diverging).
+            double σTensile = nk * Math.Max(0, record.StrainRateNormal);
             
-            // sigmaClose: Compressive stress proxy. Only active if strain is negative (converging).
-            double σCompressive = mean_nk * Math.Max(0, -record.StrainRateNormal);
+            // σCompressive: Compressive stress proxy. Only active if strain is negative (converging).
+            double σCompressive = nk * Math.Max(0, -record.StrainRateNormal);
             
-            // tau: Shear stress proxy. Magnitude of sliding motion irrespective of direction.
-            double τ = mean_tk * Math.Abs(record.StrainRateTangent);
+            // τ: Shear stress proxy. Magnitude of sliding motion irrespective of direction.
+            double τ = tk * Math.Abs(record.StrainRateTangent);
             
-            // sigmaConf: Confinement stress. Used in the Mohr-Coulomb shear strength calc.
+            // σConfinement: Confinement stress. Used in the Mohr-Coulomb shear strength calc.
             // Under compression (convergence), friction increases shear resistance.
             double σConfinement = σCompressive; 
             
             // (C) Compute failure ratios
-            record.RiftRatio = σTensile / H_T0;
-            record.ThrustRatio = σCompressive / H_C0;
+            record.RiftRatio = σTensile / T0;
+            record.ThrustRatio = σCompressive / C0;
             
-            double shearStrength = H_c + mean_μ * σConfinement;
+            double shearStrength = c + μ * σConfinement;
             shearStrength = Math.Max(shearStrength, 0.01);
             record.TransformRatio = τ / shearStrength;
             
             // Max ratio and dominant mode
             record.MaximumRatio = Math.Max(Math.Max(record.RiftRatio, record.ThrustRatio), record.TransformRatio);
-            record.DominantMode = EdgeAnalysisRecord.DetermineDominantMode(record.RiftRatio, record.ThrustRatio, record.TransformRatio, obliqueThreshold);
+            record.DominantMode = HalfEdgeAnalysisRecord.DetermineDominantMode(record.RiftRatio, record.ThrustRatio, record.TransformRatio, obliqueThreshold);
             
             record.WouldFailNow = record.MaximumRatio >= 1.0;
 
             return record;
+        }
+
+        private void ClusterCells(ref EdgeFailureAnalysisResult edgeFailureAnalysisResult, Dual topology, HashSet<int> cells, double clusterThreshold) {
+            var residuals = edgeFailureAnalysisResult.RigidFit.CellResiduals;
+            edgeFailureAnalysisResult.Clustering = new CellClusteringResult();
+            
+            // Use MeanSpeed as the base: if residuals are small compared to overall motion, cells move together
+            double absoluteThreshold = clusterThreshold * Math.Max(edgeFailureAnalysisResult.RigidFit.MeanSpeed, Double3.kEpsilon);
+            
+            // Initialize Union-Find structure
+            var uf = new UnionFind<int>();
+            foreach (int cell in cells) uf.MakeSet(cell); 
+            
+            // Process each cell and its neighbors
+            foreach (int cell in cells) {
+                if (!residuals.TryGetValue(cell, out Double3 vCell)) continue;
+                
+                var neighbours = topology.Neighbourhood[cell];
+                for (int ni = 0; ni < neighbours.Length; ni++) {
+                    int neighbour = neighbours[ni];
+                    
+                    if (!cells.Contains(neighbour)) continue; // Only process internal edges (neighbour in feature)
+                    if (cell >= neighbour) continue; // Only process each edge once (cell < neighbour)
+                    if (!residuals.TryGetValue(neighbour, out Double3 vNeighbour)) continue;
+                    
+                    // Check velocity similarity
+                    double diff = (vCell - vNeighbour).magnitude;
+                    if (diff < absoluteThreshold) uf.Union(cell, neighbour);
+                }
+            }
+            
+            // Build clusters from Union-Find result
+            var clustersByRoot = new Dictionary<int, CellEdgeCluster>();
+            foreach (int cell in cells) {
+                int root = uf.Find(cell);
+                
+                if (!clustersByRoot.TryGetValue(root, out CellEdgeCluster cluster)) {
+                    cluster = new CellEdgeCluster { ClusterId = clustersByRoot.Count };
+                    clustersByRoot[root] = cluster;
+                }
+                
+                cluster.Cells.Add(cell);
+            }
+            
+            // Compute cluster statistics and build result
+            foreach (var kvp in clustersByRoot) {
+                var cluster = kvp.Value;
+                cluster.ComputeStatistics(residuals);
+                
+                int clusterIndex = edgeFailureAnalysisResult.Clustering.Clusters.Count;
+                edgeFailureAnalysisResult.Clustering.Clusters.Add(cluster);
+                
+                foreach (int cell in cluster.Cells) edgeFailureAnalysisResult.Clustering.CellToClusterIndex[cell] = clusterIndex;
+            }
+            
+            // Sort clusters by size (largest first)
+            edgeFailureAnalysisResult.Clustering.Clusters.Sort((a, b) => b.CellCount.CompareTo(a.CellCount));
+            
+            // Rebuild lookup after sorting
+            edgeFailureAnalysisResult.Clustering.CellToClusterIndex.Clear();
+            for (int i = 0; i < edgeFailureAnalysisResult.Clustering.Clusters.Count; i++) {
+                edgeFailureAnalysisResult.Clustering.Clusters[i].ClusterId = i;
+                
+                foreach (int cell in edgeFailureAnalysisResult.Clustering.Clusters[i].Cells) edgeFailureAnalysisResult.Clustering.CellToClusterIndex[cell] = i;
+            }
+            
+            edgeFailureAnalysisResult.Clustering.Success = true;
         }
     }
 }

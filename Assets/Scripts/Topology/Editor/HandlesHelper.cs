@@ -141,6 +141,7 @@ namespace Basanos.Topology.Editor {
             for (int index = 0; index < offsets.Count; index++) {
                 var offset = offsets[index];
                 var neighbour = vertex.Offset(offset);
+                
                 DrawVertexLabel(radius, neighbour, new VertexOptions {
                     Text = $"\n({offset.x}, {offset.y})",
                     Style = new() {

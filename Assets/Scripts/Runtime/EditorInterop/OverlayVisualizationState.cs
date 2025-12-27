@@ -40,6 +40,12 @@ namespace Basanos.Runtime.Planet
             get => _meridians135Enabled; 
             set { _meridians135Enabled = value; Save(); } 
         }
+
+        private static bool _primeMeridianEnabled = false;
+        public static bool PrimeMeridianEnabled { 
+            get => _primeMeridianEnabled; 
+            set { _primeMeridianEnabled = value; Save(); } 
+        }
         #endregion
 
         #region Projection
@@ -50,7 +56,7 @@ namespace Basanos.Runtime.Planet
         }
         #endregion
 
-        public static bool IsAnyOverlayEnabled => EquatorEnabled || AntimeridianEnabled || Meridians45Enabled || Meridians90Enabled || Meridians135Enabled;
+        public static bool IsAnyOverlayEnabled => EquatorEnabled || AntimeridianEnabled || Meridians45Enabled || Meridians90Enabled || Meridians135Enabled || PrimeMeridianEnabled;
 
         static OverlayVisualizationState() {
             Load();
@@ -63,6 +69,7 @@ namespace Basanos.Runtime.Planet
             UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Meridians45", _meridians45Enabled);
             UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Meridians90", _meridians90Enabled);
             UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "Meridians135", _meridians135Enabled);
+            UnityEditor.EditorPrefs.SetBool(PREFS_PREFIX + "PrimeMeridian", _primeMeridianEnabled);
             UnityEditor.EditorPrefs.SetInt(PREFS_PREFIX + "Projection", (int)_projectionType);
 #endif
         }
@@ -74,6 +81,7 @@ namespace Basanos.Runtime.Planet
             _meridians45Enabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Meridians45", false);
             _meridians90Enabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Meridians90", false);
             _meridians135Enabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "Meridians135", false);
+            _primeMeridianEnabled = UnityEditor.EditorPrefs.GetBool(PREFS_PREFIX + "PrimeMeridian", false);
             _projectionType = (SphereProjectionType)UnityEditor.EditorPrefs.GetInt(PREFS_PREFIX + "Projection", (int)SphereProjectionType.Orthographic3D);
 #endif
         }

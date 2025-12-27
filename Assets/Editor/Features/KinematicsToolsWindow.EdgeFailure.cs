@@ -11,15 +11,13 @@ using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Spherical;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.UIElements;
-using EdgeAnalysisRecord = Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure.EdgeAnalysisRecord;
 using FailureMode = Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure.FailureMode;
 using FailureModeColors = Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure.FailureModeColors;
 
 namespace Basanos.Editor.Features {
     /// <summary>
-    /// Partial class containing edge-first tectonic failure analysis UI for KinematicsToolsWindow.
-    /// Uses EdgeFailureAnalysis for simplified edge failure detection.
+    /// Partial class containing half-edge tectonic failure analysis UI for KinematicsToolsWindow.
+    /// Uses EdgeFailureAnalysis for directed half-edge failure detection.
     /// </summary>
     public partial class KinematicsToolsWindow {
         #region Edge Failure Fields
@@ -29,18 +27,61 @@ namespace Basanos.Editor.Features {
         private bool _hasEdgeFailureResult = false;
         private double _edgeFailureTimeScale = 1.0;
         private double _edgeFailureObliqueThreshold = 0.3;
+        private double _edgeFailureClusteringThreshold = 0.3;
         
-        // Visualization state
+        // Visualization state (persisted via EditorPrefs)
         private bool _isVisualizingEdgeFailure = false;
-        private bool _showResidualVelocities = false;
-        private bool _showRigidVelocities = false;
-        private bool _showEdgeNormalVelocities = false;
-        private bool _showEdgeTangentVelocities = false;
-        private bool _fixedVelocityArrowsLength = false;
+        
+        private bool _showResidualVelocities {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowResidualVelocities", true);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowResidualVelocities", value);
+        }
+        
+        private bool _showRigidVelocities {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowRigidVelocities", true);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowRigidVelocities", value);
+        }
+        
+        private bool _showEdgeNormalVelocities {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowEdgeNormalVelocities", false);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowEdgeNormalVelocities", value);
+        }
+        
+        private bool _showEdgeTangentVelocities {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowEdgeTangentVelocities", false);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowEdgeTangentVelocities", value);
+        }
+        
+        private bool _fixedVelocityArrowsLength {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.FixedVelocityArrowsLength", false);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.FixedVelocityArrowsLength", value);
+        }
+        
+        private bool _showClusterVisualization {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowClusterVisualization", false);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowClusterVisualization", value);
+        }
         
         // Foldout states
         private bool _edgeFailureRigidFitFoldout = true;
         private bool _edgeFailureStatsFoldout = true;
+        private bool _edgeFailureClusteringFoldout = true;
+        
+        // Cluster color palette - distinct saturated colors for visualization
+        private static readonly Color[] ClusterColors = {
+            new Color(1.00f, 0.20f, 0.20f), // Red
+            new Color(0.20f, 0.60f, 1.00f), // Blue
+            new Color(0.20f, 0.90f, 0.20f), // Green
+            new Color(1.00f, 0.70f, 0.00f), // Orange
+            new Color(0.80f, 0.20f, 1.00f), // Purple
+            new Color(1.00f, 0.95f, 0.10f), // Yellow
+            new Color(0.00f, 0.95f, 0.95f), // Cyan
+            new Color(1.00f, 0.40f, 0.70f), // Pink
+            new Color(0.70f, 0.45f, 0.20f), // Brown
+            new Color(0.40f, 0.85f, 0.45f), // Lime
+            new Color(0.60f, 0.50f, 1.00f), // Periwinkle
+            new Color(1.00f, 0.50f, 0.35f), // Coral
+        };
         
         #endregion
         
@@ -53,10 +94,10 @@ namespace Basanos.Editor.Features {
             if (_selectedFeature == null)
                 return;
             
-            EditorGUILayout.LabelField("Edge Failure Analysis", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Half-Edge Failure Analysis", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "This analysis fits a rigid rotation to the feature, then detects edge failures " +
-                "based on residual (deformation) velocities and material properties.", 
+                "This analysis fits a rigid rotation to the feature, then detects half-edge failures " +
+                "based on residual (deformation) velocities and from-cell material properties.", 
                 MessageType.Info);
             EditorGUILayout.Space(5);
             
@@ -69,6 +110,8 @@ namespace Basanos.Editor.Features {
                 DrawEdgeFailureRigidFitResults();
                 EditorGUILayout.Space(10);
                 DrawEdgeFailureStatistics();
+                EditorGUILayout.Space(10);
+                DrawEdgeFailureClusteringResults();
                 EditorGUILayout.Space(10);
                 DrawEdgeFailureVisualizationControls();
             }
@@ -96,13 +139,17 @@ namespace Basanos.Editor.Features {
             
             _edgeFailureObliqueThreshold = EditorGUILayout.Slider("Oblique Threshold", (float)_edgeFailureObliqueThreshold, 0f, 1f);
             EditorGUILayout.HelpBox("Threshold for classifying failure as oblique (transtension/transpression).", MessageType.None);
+            
+            EditorGUILayout.Space(3);
+            _edgeFailureClusteringThreshold = EditorGUILayout.Slider("Clustering Threshold", (float)_edgeFailureClusteringThreshold, 0f, 1f);
+            EditorGUILayout.HelpBox("Adjacent cells with residual velocity difference below (threshold × mean) are merged into the same cluster.", MessageType.None);
             EditorGUILayout.EndVertical();
             
             EditorGUILayout.Space(5);
             
             EditorGUI.BeginDisabledGroup(!hasForces);
             
-            if (GUILayout.Button("Run Edge Failure Analysis", GUILayout.Height(30)))
+            if (GUILayout.Button("Run Half-Edge Failure Analysis", GUILayout.Height(30)))
                 RunEdgeFailureAnalysis();
             
             EditorGUI.EndDisabledGroup();
@@ -184,32 +231,32 @@ namespace Basanos.Editor.Features {
         }
         
         /// <summary>
-        /// Draws edge failure statistics.
+        /// Draws half-edge failure statistics.
         /// </summary>
         void DrawEdgeFailureStatistics() {
             if (_edgeFailureResult == null || !_edgeFailureResult.Success)
                 return;
             
-            _edgeFailureStatsFoldout = EditorGUILayout.Foldout(_edgeFailureStatsFoldout, "Edge Failure Summary", true);
+            _edgeFailureStatsFoldout = EditorGUILayout.Foldout(_edgeFailureStatsFoldout, "Half-Edge Failure Summary", true);
             if (_edgeFailureStatsFoldout) {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 
-                int totalEdges = _edgeFailureResult.Edges?.Count ?? 0;
-                int failedCount = _edgeFailureResult.FailedEdges?.Count ?? 0;
+                int totalHalfEdges = _edgeFailureResult.HalfEdgeRecords?.Count ?? 0;
+                int failedCount = _edgeFailureResult.FailedHalfEdges?.Count ?? 0;
                 
-                EditorGUILayout.LabelField($"Total Internal Edges: {totalEdges}");
+                EditorGUILayout.LabelField($"Total Internal Half-Edges: {totalHalfEdges}");
                 
                 GUI.color = failedCount > 0 ? Color.red : Color.white;
-                EditorGUILayout.LabelField($"Failed Edges (ratio ≥ 1): {failedCount}");
+                EditorGUILayout.LabelField($"Failed Half-Edges (ratio ≥ 1): {failedCount}");
                 GUI.color = Color.white;
                 
-                // Compute statistics from edge records
-                if (_edgeFailureResult.EdgeAnalysisRecords != null && _edgeFailureResult.EdgeAnalysisRecords.Count > 0) {
+                // Compute statistics from half-edge records
+                if (_edgeFailureResult.HalfEdgeRecords != null && _edgeFailureResult.HalfEdgeRecords.Count > 0) {
                     double maxRatio = 0;
                     double sumRatio = 0;
                     var modeCounts = new Dictionary<FailureMode, int>();
                     
-                    foreach (var record in _edgeFailureResult.EdgeAnalysisRecords) {
+                    foreach (var record in _edgeFailureResult.HalfEdgeRecords) {
                         if (record.MaximumRatio > maxRatio)
                             maxRatio = record.MaximumRatio;
                         sumRatio += record.MaximumRatio;
@@ -219,7 +266,7 @@ namespace Basanos.Editor.Features {
                         modeCounts[record.DominantMode]++;
                     }
                     
-                    double meanRatio = sumRatio / _edgeFailureResult.EdgeAnalysisRecords.Count;
+                    double meanRatio = sumRatio / _edgeFailureResult.HalfEdgeRecords.Count;
                     
                     EditorGUILayout.Space(3);
                     EditorGUILayout.LabelField($"Max Failure Ratio: {maxRatio:F3}");
@@ -240,12 +287,67 @@ namespace Basanos.Editor.Features {
                 
                 EditorGUILayout.Space(3);
                 
-                if (failedCount > 0) {
-                    EditorGUILayout.HelpBox(
-                        $"WARNING: {failedCount} edges have failed!", 
-                        MessageType.Warning);
-                } else {
-                    EditorGUILayout.HelpBox("Feature is stable - no edges have failed.", MessageType.Info);
+                if (failedCount > 0)
+                    EditorGUILayout.HelpBox($"WARNING: {failedCount} half-edges have failed!", MessageType.Warning);
+                else
+                    EditorGUILayout.HelpBox("Feature is stable - no half-edges have failed.", MessageType.Info);
+                
+                EditorGUILayout.EndVertical();
+            }
+        }
+        
+        /// <summary>
+        /// Draws clustering results and statistics.
+        /// </summary>
+        void DrawEdgeFailureClusteringResults() {
+            if (_edgeFailureResult?.Clustering == null || !_edgeFailureResult.Clustering.Success)
+                return;
+            
+            var clustering = _edgeFailureResult.Clustering;
+            
+            _edgeFailureClusteringFoldout = EditorGUILayout.Foldout(_edgeFailureClusteringFoldout, "Cell Clustering", true);
+            if (_edgeFailureClusteringFoldout) {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                
+                EditorGUILayout.LabelField($"Total Clusters: {clustering.ClusterCount}");
+                EditorGUILayout.Space(5);
+                
+                // Show cluster details (sorted by size, largest first)
+                int maxClustersToShow = Mathf.Min(clustering.ClusterCount, 8);
+                for (int i = 0; i < maxClustersToShow; i++) {
+                    var cluster = clustering.Clusters[i];
+                    Color clusterColor = ClusterColors[i % ClusterColors.Length];
+                    
+                    EditorGUILayout.BeginHorizontal();
+                    
+                    // Color swatch
+                    var swatchRect = GUILayoutUtility.GetRect(16, 16, GUILayout.Width(16));
+                    EditorGUI.DrawRect(swatchRect, clusterColor);
+                    
+                    // Cluster info
+                    double meanMag = cluster.MeanResidualVelocity.magnitude;
+                    string label = i == 0 
+                        ? $"Cluster {i} (largest): {cluster.CellCount} cells, mean residual: {meanMag:E2}"
+                        : $"Cluster {i}: {cluster.CellCount} cells, mean residual: {meanMag:E2}";
+                    EditorGUILayout.LabelField(label);
+                    
+                    EditorGUILayout.EndHorizontal();
+                }
+                
+                if (clustering.ClusterCount > maxClustersToShow) {
+                    EditorGUILayout.LabelField($"  ... and {clustering.ClusterCount - maxClustersToShow} more clusters", EditorStyles.miniLabel);
+                }
+                
+                EditorGUILayout.Space(3);
+                
+                // Cluster visualization toggle
+                EditorGUI.BeginChangeCheck();
+                _showClusterVisualization = EditorGUILayout.Toggle("Show Cluster Visualization", _showClusterVisualization);
+                if (EditorGUI.EndChangeCheck()) {
+                    if (_showClusterVisualization)
+                        ApplyClusterVisualization();
+                    else
+                        ClearClusterVisualization();
                 }
                 
                 EditorGUILayout.EndVertical();
@@ -284,9 +386,8 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(3);
             _fixedVelocityArrowsLength = EditorGUILayout.Toggle("Fix Length to Cell Diameter", _fixedVelocityArrowsLength);
             
-            if (EditorGUI.EndChangeCheck()) {
+            if (EditorGUI.EndChangeCheck())
                 UpdateVelocityArrows();
-            }
             
             EditorGUILayout.EndVertical();
         }
@@ -296,7 +397,7 @@ namespace Basanos.Editor.Features {
         #region Edge Failure Logic
         
         /// <summary>
-        /// Runs the edge failure analysis on the selected feature.
+        /// Runs the half-edge failure analysis on the selected feature.
         /// </summary>
         void RunEdgeFailureAnalysis() {
             if (_selectedFeature == null)
@@ -304,7 +405,8 @@ namespace Basanos.Editor.Features {
             
             var settings = new EdgeFailureAnalysisSettings {
                 TimeScale = _edgeFailureTimeScale,
-                ObliqueThreshold = _edgeFailureObliqueThreshold
+                ObliqueThreshold = _edgeFailureObliqueThreshold,
+                ClusteringThreshold = _edgeFailureClusteringThreshold
             };
             
             // Clear old visualizations before running new analysis
@@ -315,22 +417,22 @@ namespace Basanos.Editor.Features {
             _hasEdgeFailureResult = true;
             
             if (_edgeFailureResult.Success) {
-                int failedCount = _edgeFailureResult.FailedEdges?.Count ?? 0;
-                int totalEdges = _edgeFailureResult.Edges?.Count ?? 0;
+                int failedCount = _edgeFailureResult.FailedHalfEdges?.Count ?? 0;
+                int totalHalfEdges = _edgeFailureResult.HalfEdgeRecords?.Count ?? 0;
                 double rigidFitScore = _edgeFailureResult.RigidFit.RigidFitScore;
                     
-                Debug.Log($"Edge failure analysis completed:\n" +
+                Debug.Log($"Half-edge failure analysis completed:\n" +
                          $"  Rigid fit score: {rigidFitScore:P1}\n" +
-                         $"  Internal Edges: {totalEdges}, Failed: {failedCount}");
+                         $"  Internal Half-Edges: {totalHalfEdges}, Failed: {failedCount}");
                 
                 ShowEdgeFailureVisualization();
-                _showResidualVelocities = true;
-                _showRigidVelocities = true;
-                _showEdgeNormalVelocities = false;
-                _showEdgeTangentVelocities = false;
                 UpdateVelocityArrows();
+                
+                // Update cluster visualization if enabled
+                if (_showClusterVisualization && _edgeFailureResult.Clustering != null)
+                    ApplyClusterVisualization();
             } else {
-                Debug.LogError($"Edge failure analysis failed: {_edgeFailureResult.ErrorMessage}");
+                Debug.LogError($"Half-edge failure analysis failed: {_edgeFailureResult.ErrorMessage}");
             }
             
             Repaint();
@@ -341,7 +443,7 @@ namespace Basanos.Editor.Features {
         #region Edge Failure Visualization
         
         /// <summary>
-        /// Shows the edge failure visualization.
+        /// Shows the half-edge failure visualization.
         /// </summary>
         void ShowEdgeFailureVisualization() {
             if (!_hasEdgeFailureResult || _edgeFailureResult == null || !_edgeFailureResult.Success)
@@ -353,39 +455,37 @@ namespace Basanos.Editor.Features {
             _isVisualizingEdgeFailure = true;
             
             // Build the custom color map: (cellIndex, neighbourIndex, bandIndex) -> Color
-            // EdgeFailure shows the dominant mode color in all 3 bands.
-            var customColors = new Dictionary<(int, int, int), Color>();
+            // Each half-edge is colored independently based on its analysis.
+            var edgeColors = new Dictionary<(int, int, int), EdgeColorSpec>();
             var meshCells = featureObject.GetCellCollection(PlanetSettings.GetInstance().GetResolution()).Set;
             
             double vizMaxRatio = 2.0;
 
-            foreach (var record in _edgeFailureResult.EdgeAnalysisRecords) {
+            foreach (var record in _edgeFailureResult.HalfEdgeRecords) {
                 // Get color from dominant mode
                 Color baseColor = FailureModeColors.GetColor(record.DominantMode);
                 
                 // Intensity based on maxRatio
                 float intensity = (float)Mathf.Clamp01((float)(record.MaximumRatio / vizMaxRatio));
+                // intensity = 1.0f;
                 
-                // Blend from dark grey to full color based on intensity
-                Color edgeColor = Color.Lerp(Color.grey * 0.5f, baseColor, 0.2f + 0.8f * intensity);
-                edgeColor = baseColor;
+                // Reduce saturation for low intensity: blend towards grayscale version of the color
+                float luminance = 0.299f * baseColor.r + 0.587f * baseColor.g + 0.114f * baseColor.b;
+                Color desaturated = new Color(luminance, luminance, luminance, 1f);
+                Color edgeColor = Color.Lerp(desaturated, baseColor, 0.2f + 0.8f * intensity);
                 
-                // Fail-now highlighting
-                if (record.WouldFailNow)
-                    edgeColor = Color.Lerp(edgeColor, Color.white, 0.3f);
+                // // Fail-now highlighting
+                // if (record.WouldFailNow) edgeColor = Color.Lerp(edgeColor, Color.white, 0.3f);
                 
-                // Apply to all 3 bands for both half-edges
-                if (meshCells.Contains(record.Edge.ACell)) {
-                    for (int b = 0; b < 3; b++)
-                        customColors[(record.Edge.ACell, record.Edge.ANeighbourIndex, b)] = edgeColor;
-                }
-                if (meshCells.Contains(record.Edge.BCell)) {
-                    for (int b = 0; b < 3; b++)
-                        customColors[(record.Edge.BCell, record.Edge.BNeighbourIndex, b)] = edgeColor;
+                // Apply custom color only to the first/outermost band (band 0)
+                // Bands 1-2 will fall back to cell-derived color in GetEdgeColor
+                if (meshCells.Contains(record.From.Cell)) {
+                    edgeColors[(record.From.Cell, record.From.NeighbourIndex, 0)] = EdgeColorSpec.FromColor(edgeColor);
+                    edgeColors[(record.From.Cell, record.From.NeighbourIndex, 1)] = EdgeColorSpec.FromColor(edgeColor);
                 }
             }
             
-            featureObject.ApplyCustomEdgeColors(customColors);
+            featureObject.ApplyCustomEdgeColors(edgeColors);
             SceneView.RepaintAll();
         }
         
@@ -394,9 +494,8 @@ namespace Basanos.Editor.Features {
         /// </summary>
         void HideEdgeFailureVisualization() {
             var featureObject = GetSelectedFeatureObject();
-            if (featureObject != null) {
+            if (featureObject != null)
                 featureObject.ClearVisualization();
-            }
             
             _isVisualizingEdgeFailure = false;
             ClearVelocityArrows(); // Also hide arrows
@@ -442,7 +541,7 @@ namespace Basanos.Editor.Features {
         }
         
         /// <summary>
-        /// Complatelly hides/clears velocity arrows.
+        /// Completely hides/clears velocity arrows.
         /// </summary>
         void ClearVelocityArrows() {
             var kinematicsViz = KinematicsVisualization.Instance;
@@ -451,6 +550,43 @@ namespace Basanos.Editor.Features {
             var builder = kinematicsViz.GetEdgeFailureBuilder();
             builder.Clear();
             
+            SceneView.RepaintAll();
+        }
+        
+        /// <summary>
+        /// Applies cluster visualization by coloring cells based on their cluster assignment.
+        /// </summary>
+        void ApplyClusterVisualization() {
+            if (!_hasEdgeFailureResult || _edgeFailureResult?.Clustering == null)
+                return;
+            
+            var featureObject = GetSelectedFeatureObject();
+            if (featureObject == null) return;
+            
+            var clustering = _edgeFailureResult.Clustering;
+            var cellColors = new Dictionary<int, Color>();
+            
+            // Assign colors to cells based on their cluster
+            foreach (var kvp in clustering.CellToClusterIndex) {
+                int cellIndex = kvp.Key;
+                int clusterIndex = kvp.Value;
+                Color clusterColor = ClusterColors[clusterIndex % ClusterColors.Length];
+                cellColors[cellIndex] = clusterColor;
+            }
+            
+            // Use the new method that sets color mode to Clustering
+            featureObject.ApplyClusterVisualization(cellColors);
+            SceneView.RepaintAll();
+        }
+        
+        /// <summary>
+        /// Clears cluster visualization and restores default cell colors.
+        /// </summary>
+        void ClearClusterVisualization() {
+            var featureObject = GetSelectedFeatureObject();
+            if (featureObject == null) return;
+            
+            featureObject.ClearClusterVisualization();
             SceneView.RepaintAll();
         }
         

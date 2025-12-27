@@ -45,9 +45,8 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             
             // Handle visibility - active if any is shown
             bool shouldBeVisible = showResiduals || showRigid || showEdgeNormal || showEdgeTangent;
-            if (gameObject.activeSelf != shouldBeVisible) {
+            if (gameObject.activeSelf != shouldBeVisible)
                 gameObject.SetActive(shouldBeVisible);
-            }
             
             if (!shouldBeVisible) {
                 Clear();
@@ -105,11 +104,11 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             if (showResiduals) {
                 var residualDefinitions = new List<ArcArrowDefinition>();
                 foreach (var kvp in result.RigidFit.CellResiduals) {
-                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, fixedLength, 0.0f, out var def))
+                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, fixedLength, 0.5f, out var def))
                         residualDefinitions.Add(def);
                 }
                 Color redHalf = Color.red;
-                redHalf.a = 0.5f;
+                redHalf.a = 0.75f;
                 _residualArrowsBuilder.Build(planetProjection, residualDefinitions, redHalf);
                 _residualArrowsBuilder.gameObject.SetActive(true);
             } else {
@@ -120,11 +119,11 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             if (showRigid) {
                 var rigidDefinitions = new List<ArcArrowDefinition>();
                 foreach (var kvp in result.RigidFit.CellRigidVelocities) {
-                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, fixedLength, 0.0f, out var def))
+                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, fixedLength, 0.5f, out var def))
                         rigidDefinitions.Add(def);
                 }
                 Color blackHalf = Color.black;
-                blackHalf.a = 0.5f;
+                blackHalf.a = 0.75f;
                 _rigidArrowsBuilder.Build(planetProjection, rigidDefinitions, blackHalf);
                 _rigidArrowsBuilder.gameObject.SetActive(true);
             } else {
@@ -167,8 +166,8 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         }
         
         /// <summary>
-        /// Renders edge-based velocity arrows (normal and tangent) from edge analysis.
-        /// Edges with near-zero velocity show circles instead of arrows.
+        /// Renders half-edge-based velocity arrows (normal and tangent) from analysis.
+        /// Half-edges with near-zero velocity show circles instead of arrows.
         /// </summary>
         void RenderEdgeVelocityArrows(
             EdgeFailureAnalysisResult result,
@@ -229,29 +228,25 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             };
             
             Color blueHalf = Color.blue;
-            blueHalf.a = 0.5f;
+            blueHalf.a = 0.75f;
             
             // Calculate circle marker radius (similar to arrow head width)
-            // Arrow line width is 0.002f * sphereRadius, arrow head width factor is ~2.625f (3.5 * 0.75)
-            // So arrow head diameter is about 0.005 * sphereRadius
             float circleMarkerRadius = 0.002f * sphereRadius;
             
-            // 1. Build Edge Normal visualizations
+            // Get topology for computing tangent direction
             var topology = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            
+            // 1. Build Edge Normal visualizations
             if (showEdgeNormal) {
                 var normalArrowDefinitions = new List<ArcArrowDefinition>();
                 var normalCircleCenters = new List<Double3>();
                 
-                foreach (var record in result.EdgeAnalysisRecords) {
+                foreach (var record in result.HalfEdgeRecords) {
                     Double3 velocity = record.Normal * record.ΔResidualVelocityNormal;
-                    // var axis = topology.Cells[record.Edge.BCell].Centre - topology.Cells[record.Edge.ACell].Centre;
-                    // velocity = axis.normalized * record.ΔResidualVelocityNormal;
-                    if (TryBuildEdgeArrowDefinition(record.Midpoint, velocity, sphereRadius, timeScale, resolution, fixedLength, 0f, out var def)) {
+                    if (TryBuildEdgeArrowDefinition(record.Midpoint, velocity, sphereRadius, timeScale, resolution, fixedLength, 0.5f, out var def))
                         normalArrowDefinitions.Add(def);
-                    } else {
-                        // Zero velocity - show a circle instead
+                    else
                         normalCircleCenters.Add(record.Midpoint);
-                    }
                 }
                 
                 _edgeNormalArrowsBuilder.Build(planetProjection, normalArrowDefinitions, blueHalf);
@@ -273,19 +268,16 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 var tangentArrowDefinitions = new List<ArcArrowDefinition>();
                 var tangentCircleCenters = new List<Double3>();
                 
-                foreach (var record in result.EdgeAnalysisRecords) {
-                    Double3 velocity = record.Tangent * record.ΔResidualVelocityTangent;
-                    
-                    var axis = topology.Cells[record.Edge.BCell].Centre - topology.Cells[record.Edge.ACell].Centre;
+                foreach (var record in result.HalfEdgeRecords) {
+                    // Compute tangent from cell positions
+                    var axis = topology.Cells[record.To.Cell].Centre - topology.Cells[record.From.Cell].Centre;
                     var tangent = Double3.Cross(record.Midpoint, axis.normalized);
-                    velocity = tangent.normalized * record.ΔResidualVelocityTangent;
+                    Double3 velocity = tangent.normalized * record.ΔResidualVelocityTangent;
                     
-                    if (TryBuildEdgeArrowDefinition(record.Midpoint, velocity, sphereRadius, timeScale, resolution, fixedLength, 0f, out var def)) {
+                    if (TryBuildEdgeArrowDefinition(record.Midpoint, velocity, sphereRadius, timeScale, resolution, fixedLength, 0.5f, out var def))
                         tangentArrowDefinitions.Add(def);
-                    } else {
-                        // Zero velocity - show a circle instead
+                    else
                         tangentCircleCenters.Add(record.Midpoint);
-                    }
                 }
                 
                 _edgeTangentArrowsBuilder.Build(planetProjection, tangentArrowDefinitions, blueHalf);
@@ -326,15 +318,24 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             
             if (Math.Abs(arcLength) < 1e-6) return false;
             
+            // Offset anchor slightly towards the velocity direction (10% of arrow length)
+            // Rotate anchor around pole using Rodrigues' rotation formula: 
+            // v' = v*cos(θ) + (k×v)*sin(θ) + k*(k·v)*(1-cos(θ))
+            double offsetAngle = arcLength * 0.1;
+            double cosA = Math.Cos(offsetAngle);
+            double sinA = Math.Sin(offsetAngle);
+            Double3 kCrossV = Double3.Cross(pole, anchor);
+            double kDotV = Double3.Dot(pole, anchor);
+            Double3 offsetAnchor = (anchor * cosA + kCrossV * sinA + pole * kDotV * (1 - cosA)).normalized;
+            
             int numSegments = Math.Max(8, (int)(Math.Abs(arcLength) * 10));
             def = new ArcArrowDefinition {
                 Radius = sphereRadius + altitudeOffset,
                 Axis = pole,
-                Anchor = anchor,
+                Anchor = offsetAnchor,
                 Length = arcLength,
                 LineWidth = 0.002f * sphereRadius,
-                Segments = numSegments,
-                Alignment = Align.Center
+                Segments = numSegments
             };
             return true;
         }

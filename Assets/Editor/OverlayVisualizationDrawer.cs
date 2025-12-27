@@ -67,6 +67,12 @@ namespace Basanos.Editor {
                         Handles.DrawWireDisc(Vector3.zero, Vector3.up, radius);
                     }
                 
+                    if (OverlayVisualizationState.PrimeMeridianEnabled) {
+                        Handles.color = Color.blue;
+                        // Prime meridian at 0° longitude (opposite of antimeridian)
+                        Handles.DrawWireArc(Vector3.zero, Vector3.right, Vector3.up, -180, radius);
+                    }
+
                     if (OverlayVisualizationState.AntimeridianEnabled) {
                         Handles.color = Color.red;
                         Handles.DrawWireArc(Vector3.zero, Vector3.left, Vector3.up, -180, radius);
@@ -205,6 +211,10 @@ namespace Basanos.Editor {
                         new Vector3(-mollweideWidth, 0, 0),
                         new Vector3(mollweideWidth, 0, 0)
                     }, cameraOffset));
+
+                // Antimeridian (±180°)
+                // Prime Meridian (0°)
+                UpdateMeridianLine("PrimeMeridian", OverlayVisualizationState.PrimeMeridianEnabled, Color.blue, lineWidth, 0f, radius, centralMeridianOffset, cameraOffset);
 
                 // Antimeridian (±180°)
                 UpdateMeridianLine("Antimeridian_Left", OverlayVisualizationState.AntimeridianEnabled, Color.red, lineWidth, -180f, radius, centralMeridianOffset, cameraOffset);

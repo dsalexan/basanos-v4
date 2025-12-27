@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: PlanetSettings
   m_EditorClassIdentifier: 
   Radius: 100
-  Resolution: 4
+  Resolution: 6
   GridMode: 1
   CentralMeridianOffset: 0
   PlanetMaterial: {fileID: 2100000, guid: f8da5be1f93d1d04a91e376e67974658, type: 2}
