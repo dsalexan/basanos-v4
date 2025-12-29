@@ -62,6 +62,102 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
             return velocities;
         }
         
+        /// <summary>
+        /// Computes the velocity at a single point on the sphere from a feature's drivers.
+        /// This is a lightweight method for boundary classification and similar use cases.
+        /// </summary>
+        /// <param name="position">Position on the sphere (will be normalized).</param>
+        /// <param name="feature">The feature whose drivers should be considered.</param>
+        /// <returns>Velocity vector tangent to the sphere at the given position.</returns>
+        public Double3 ComputeVelocityAtPoint(Double3 position, Feature feature) {
+            position = position.normalized;
+            Double3 velocity = Double3.zero;
+            
+            if (feature == null) return velocity;
+            
+            // Accumulate from all driver children
+            foreach (var driverFeature in feature.GetDriverChildren()) {
+                if (!driverFeature.HasDriverData) continue;
+                velocity += ComputeDriverVelocityAtPoint(position, driverFeature);
+            }
+            
+            // Project to tangent plane
+            velocity -= position * Double3.Dot(velocity, position);
+            return velocity;
+        }
+        
+        /// <summary>
+        /// Computes the effective angular velocity vector (omega) for a plate-like feature.
+        /// Sums contributions from all RotationalAxisDriver children.
+        /// For non-rotational drivers, approximates the effect at the feature's center.
+        /// </summary>
+        /// <param name="feature">The feature to compute omega for.</param>
+        /// <returns>Angular velocity vector (rad/time unit).</returns>
+        public Double3 ComputeAngularVelocity(Feature feature) {
+            if (feature == null) return Double3.zero;
+            
+            Double3 omega = Double3.zero;
+            
+            foreach (var driverFeature in feature.GetDriverChildren()) {
+                if (!driverFeature.HasDriverData) continue;
+                
+                if (driverFeature.DriverData is RotationalAxisDriverData rotational) {
+                    // Direct conversion from cm/y to angular velocity
+                    // omega = v / r, where r = Earth radius in cm (6371 * 100 = 637100 cm)
+                    double angularSpeed = rotational.Velocity / 637100.0;
+                    omega += rotational.Axis * angularSpeed;
+                }
+                // For Point and Trench drivers, they're position-dependent
+                // and don't contribute to a single whole-plate omega
+            }
+            
+            return omega;
+        }
+        
+        /// <summary>
+        /// Computes velocity contribution from a single driver at a point.
+        /// </summary>
+        private Double3 ComputeDriverVelocityAtPoint(Double3 position, Feature driverFeature) {
+            var driverData = driverFeature.DriverData;
+            
+            switch (driverFeature.Type) {
+                case FeatureType.RotationalAxisDriver: {
+                    var driver = (RotationalAxisDriverData)driverData;
+                    if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return Double3.zero;
+                    
+                    // omega = v / r (convert cm/y to angular velocity)
+                    double angularVelocity = driver.Velocity / 637100.0;
+                    return Double3.Cross(driver.Axis * angularVelocity, position);
+                }
+                
+                case FeatureType.PointVelocityDriver: {
+                    var driver = (PointDriverData)driverData;
+                    if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return Double3.zero;
+                    
+                    Double3 axis = driver.GetRotationAxis(position);
+                    double angularVelocity = driver.Velocity / 637100.0;
+                    return Double3.Cross(axis * angularVelocity, position);
+                }
+                
+                case FeatureType.TrenchVelocityDriver: {
+                    var driver = (TrenchDriverData)driverData;
+                    if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return Double3.zero;
+                    
+                    Double3 tractionDir = driver.GetTractionDirection(position);
+                    if (tractionDir.sqrMagnitude < Double3.kEpsilon) return Double3.zero;
+                    
+                    double dist = driver.GetDistanceToTrench(position);
+                    double weight = 1.0 / (1.0 + dist * dist * 10.0);
+                    
+                    // Scale from cm/y to consistent units
+                    return tractionDir * driver.Velocity * weight / 637100.0;
+                }
+                
+                default:
+                    return Double3.zero;
+            }
+        }
+        
         #endregion
         
         #region Propagation Logic

@@ -59,12 +59,27 @@ namespace Basanos.Runtime.Planet {
             FrictionCoeff,
             /// <summary>Color based on compressive yield threshold.</summary>
             CompressYield,
-            /// <summary>Color based on mobility parameter.</summary>
-            Mobility,
+            /// <summary>Color based on temperature (°C). Blue=cold, Red=hot.</summary>
+            Temperature,
+            /// <summary>Color based on hydration (ppm H2O). Tan=dry, Blue=wet.</summary>
+            Hydration,
             /// <summary>Color based on density proxy value.</summary>
             DensityProxy,
             /// <summary>Color based on cell clustering from edge failure analysis.</summary>
-            Clustering
+            Clustering,
+            /// <summary>Color based on tectonic plate index.</summary>
+            Plate,
+            /// <summary>Color based on crust type (Continental/Oceanic/Craton).</summary>
+            CrustType,
+            NormalStiffness,
+            TangentialStiffness,
+            LithosphereThickness,
+            /// <summary>Color based on rigid upper mantle thickness.</summary>
+            RigidUpperMantleThickness,
+            /// <summary>Color based on geothermal gradient (°C/km). Blue=cold/low, Red=hot/high.</summary>
+            GeothermalGradient,
+            /// <summary>Color based on pore pressure ratio λ. Green=dry, Purple=overpressured.</summary>
+            PorePressureRatio
         }
         
         /// <summary>

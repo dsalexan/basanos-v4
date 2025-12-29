@@ -47,6 +47,11 @@ namespace Basanos.Runtime.Features.Data {
 
         public TemporalRange TemporalRange;
         
+        /// <summary>
+        /// Seed cell index used for initial plate growth (only for Plate features).
+        /// </summary>
+        public int SeedCell = -1;
+        
         #endregion
         
         #region Hierarchy

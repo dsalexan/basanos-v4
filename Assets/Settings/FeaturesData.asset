@@ -12,16 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: baba182e40392d1489bce8ffe6abf859, type: 3}
   m_Name: FeaturesData
   m_EditorClassIdentifier: 
-  _features:
-  - ID: f14daa31-db09-485e-b4a3-43c8e5c7a875
-    ParentID: 
-    VisualColor: {r: 0.8, g: 0.6, b: 0.4, a: 1}
-    Type: 0
-    _serializedChildren: []
-    DriverData:
-      rid: -2
+  _features: []
   references:
     version: 2
-    RefIds:
-    - rid: -2
-      type: {class: , ns: , asm: }
+    RefIds: []

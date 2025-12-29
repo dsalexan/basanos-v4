@@ -16,6 +16,7 @@ namespace Basanos.Editor.Features {
     /// - FeatureToolsWindow.GeometryFeatures.cs - Feature inspector and editing
     /// - FeatureToolsWindow.FeatureList.cs - Feature list, hierarchy, creation
     /// - FeatureToolsWindow.Helpers.cs - Shared helper methods
+    /// - FeatureToolsWindow.Tectonics.cs - Tectonics generation tools
     /// </summary>
     public partial class FeatureToolsWindow : EditorWindow {
         #region Core State
@@ -60,6 +61,7 @@ namespace Basanos.Editor.Features {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
             DrawHeader();
+
             DrawSelectionInfoSection();
             DrawTimelineSection();
             DrawSelectedFeatureSection();

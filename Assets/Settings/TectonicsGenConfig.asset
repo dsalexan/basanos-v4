@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee70cfb019cdbe845b4bf6ae55e35237, type: 3}
+  m_Name: TectonicsGenConfig
+  m_EditorClassIdentifier: 
+  Seed: 1526487946
+  Resolution: 6
+  CratonCount: 7
+  CratonSizeMin: 20
+  CratonSizeMax: 80
+  CratonShapeRandomness: 0.4
+  TargetLandFraction: 0.29
+  ContinentHaloMin: 5
+  ContinentHaloMax: 20
+  ContinentShapeRandomness: 0.5
+  PlateCount: 12
+  CratonCrossingCost: 50
+  ContinentalInteriorCost: 5
+  AngularSpeedMin: 0.01
+  AngularSpeedMax: 0.1
+  ConvergenceThreshold: 0.01
+  DivergenceThreshold: 0.01
+  CratonThickness: 45
+  ContinentalThickness: 35
+  OceanicThickness: 7
+  CratonLithosphereThickness: 200
+  ContinentalLithosphereThickness: 100
+  OceanicLithosphereThickness: 80

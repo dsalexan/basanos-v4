@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Tectonics;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
@@ -18,47 +19,83 @@ namespace Basanos.Runtime.Planet {
 
         #region Constants
         
-        /// <summary>Minimum thickness value for color mapping.</summary>
-        const double ThicknessMin = 0.5;
-        
-        /// <summary>Maximum thickness value for color mapping.</summary>
-        const double ThicknessMax = 2.0;
-        
-        /// <summary>Minimum tensile strength for color mapping.</summary>
-        const float TensileStrengthMin = 0.3f;
-        
-        /// <summary>Maximum tensile strength for color mapping.</summary>
-        const float TensileStrengthMax = MaterialData.DefaultCratonTensileStrength;
-        
-        /// <summary>Minimum cohesion for color mapping.</summary>
-        const float CohesionMin = 0.2f;
-        
-        /// <summary>Maximum cohesion for color mapping.</summary>
-        const float CohesionMax = MaterialData.DefaultCratonCohesion;
-        
-        /// <summary>Minimum friction coefficient for color mapping.</summary>
-        const float FrictionMin = 0.3f;
-        
-        /// <summary>Maximum friction coefficient for color mapping.</summary>
-        const float FrictionMax = 0.9f;
-        
-        /// <summary>Minimum compressive yield for color mapping.</summary>
-        const float CompressYieldMin = 1.0f;
-        
-        /// <summary>Maximum compressive yield for color mapping.</summary>
-        const float CompressYieldMax = 4.0f;
-        
-        /// <summary>Minimum mobility for color mapping.</summary>
-        const float MobilityMin = MaterialData.DefaultCratonMobility;
-        
-        /// <summary>Maximum mobility for color mapping.</summary>
-        const float MobilityMax = MaterialData.DefaultOrogenMobility;
+        // ─────────────────────────────────────────────────────────────────────────────────
+        // Visualization-specific ranges (normalized/proxy values without direct sources)
+        // ─────────────────────────────────────────────────────────────────────────────────
         
         /// <summary>Minimum density proxy for color mapping.</summary>
         const float DensityMin = 0.5f;
         
         /// <summary>Maximum density proxy for color mapping.</summary>
         const float DensityMax = 1.2f;
+        
+        /// <summary>Minimum compressive yield for color mapping (MPa). Low end from YSE for hot/wet orogens.</summary>
+        const float CompressYieldMin = 50f;
+        
+        /// <summary>Maximum compressive yield for color mapping (MPa). High end from YSE for cold/dry cratons.</summary>
+        const float CompressYieldMax = 1200f;
+        
+        /// <summary>Minimum geothermal gradient for color mapping (°C/km). Cold craton.</summary>
+        static readonly float GeothermalGradientMin = TectonicReference.GeothermalGradientCraton.Min;
+        
+        /// <summary>Maximum geothermal gradient for color mapping (°C/km). Hot orogen.</summary>
+        static readonly float GeothermalGradientMax = TectonicReference.GeothermalGradientOrogen.Max;
+        
+        /// <summary>Minimum pore pressure ratio for color mapping. Dry.</summary>
+        const float PorePressureMin = 0f;
+        
+        /// <summary>Maximum pore pressure ratio for color mapping. Near-lithostatic.</summary>
+        static readonly float PorePressureMax = TectonicReference.PorePressureRatioLithostatic;
+        
+        // ─────────────────────────────────────────────────────────────────────────────────
+        // Ranges derived from TectonicReference (synchronized with scientific data)
+        // ─────────────────────────────────────────────────────────────────────────────────
+        
+        /// <summary>Minimum thickness value for color mapping (km). Thinnest oceanic crust.</summary>
+        static readonly double ThicknessMin = TectonicReference.OceanicCrustRange.Min;
+        
+        /// <summary>Maximum thickness value for color mapping (km). Himalayan collision zone.</summary>
+        static readonly double ThicknessMax = TectonicReference.HimalayanCrustThickness.Max * 1.5;
+        
+        /// <summary>Minimum friction coefficient for color mapping. Ductile/weakened zones.</summary>
+        static readonly float FrictionMin = TectonicReference.EffectiveFrictionDuctile.Mid;
+        
+        /// <summary>Maximum friction coefficient for color mapping. Byerlee's law + margin for visualization.</summary>
+        static readonly float FrictionMax = TectonicReference.ByerleeFrictionCoefficient.Value + 0.3f;
+        
+        // ─────────────────────────────────────────────────────────────────────────────────
+        // Ranges derived from TectonicReference (synchronized with scientific data)
+        // ─────────────────────────────────────────────────────────────────────────────────
+        
+        /// <summary>Minimum tensile strength for color mapping (MPa). Near-zero for fractured rock.</summary>
+        static readonly float TensileStrengthMin = TectonicReference.TensileStrengthFractured.Value + 1f;
+        
+        /// <summary>Maximum tensile strength for color mapping (MPa). Intact lab-scale rock.</summary>
+        static readonly float TensileStrengthMax = TectonicReference.TensileStrengthLabIntact.Value;
+        
+        /// <summary>Minimum cohesion for color mapping (MPa). Simulation range minimum.</summary>
+        static readonly float CohesionMin = TectonicReference.CohesionSimulation.Min;
+        
+        /// <summary>Maximum cohesion for color mapping (MPa). Stagnant-lid threshold.</summary>
+        static readonly float CohesionMax = TectonicReference.CohesionStagnantLidThreshold.Value;
+        
+        /// <summary>Minimum temperature for color mapping (°C). Cold cratonic Moho.</summary>
+        static readonly float TemperatureMin = TectonicReference.CratonMohoTemperature.Min;
+        
+        /// <summary>Maximum temperature for color mapping (°C). Hot rift Moho.</summary>
+        static readonly float TemperatureMax = TectonicReference.RiftMohoTemperature.Max;
+        
+        /// <summary>Minimum hydration for color mapping (ppm H2O). Dry lithosphere.</summary>
+        static readonly float HydrationMin = TectonicReference.DryLithosphereHydration.Min;
+        
+        /// <summary>Maximum hydration for color mapping (ppm H2O). Upper mantle capacity.</summary>
+        static readonly float HydrationMax = TectonicReference.HydrationCapacity.Value;
+        
+        /// <summary>Minimum stiffness for color mapping (Pa/m). Lower bound of typical range.</summary>
+        static readonly float StiffnessMin = TectonicReference.StiffnessOrderOfMagnitude.Min;
+        
+        /// <summary>Maximum stiffness for color mapping (Pa/m). Upper bound of typical range.</summary>
+        static readonly float StiffnessMax = TectonicReference.StiffnessOrderOfMagnitude.Max;
 
         /// <summary>Light grey color for cells not part of any feature.</summary>
         static readonly Color NoFeatureColor = new Color(0.85f, 0.85f, 0.85f);
@@ -264,13 +301,23 @@ namespace Basanos.Runtime.Planet {
         }
         
         /// <summary>
-        /// Generate color based on mobility.
-        /// Blue (sluggish/craton) -> Orange (responsive/orogen).
+        /// Generate color based on temperature (°C).
+        /// Blue (cold/craton) -> Red (hot/rift).
         /// </summary>
-        public static Color GenerateFromMobility(float mobility) {
-            float t = (mobility - MobilityMin) / (MobilityMax - MobilityMin);
+        public static Color GenerateFromTemperature(float temperature) {
+            float t = (temperature - TemperatureMin) / (TemperatureMax - TemperatureMin);
             t = Mathf.Clamp01(t);
-            return Color.Lerp(new Color(0.2f, 0.3f, 0.7f), new Color(1.0f, 0.6f, 0.1f), t);
+            return Color.Lerp(new Color(0.2f, 0.3f, 0.8f), new Color(0.9f, 0.2f, 0.1f), t);
+        }
+        
+        /// <summary>
+        /// Generate color based on hydration (ppm H2O).
+        /// Tan (dry) -> Blue (wet).
+        /// </summary>
+        public static Color GenerateFromHydration(float hydration) {
+            float t = (hydration - HydrationMin) / (HydrationMax - HydrationMin);
+            t = Mathf.Clamp01(t);
+            return Color.Lerp(new Color(0.85f, 0.75f, 0.55f), new Color(0.2f, 0.4f, 0.9f), t);
         }
         
         /// <summary>
@@ -309,8 +356,54 @@ namespace Basanos.Runtime.Planet {
                 case PlanetMeshSettings.CellColorMode.CompressYield:
                     return ComputeCompressYield(cellIndex, options.Resolution);
                 
-                case PlanetMeshSettings.CellColorMode.Mobility:
-                    return ComputeMobility(cellIndex, options.Resolution);
+                case PlanetMeshSettings.CellColorMode.Temperature:
+                    return ComputeTemperature(cellIndex, options.Resolution);
+                
+                case PlanetMeshSettings.CellColorMode.Hydration:
+                    return ComputeHydration(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.Stiffness:
+                case PlanetMeshSettings.CellColorMode.NormalStiffness:
+                    return ComputeNormalStiffness(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.TangentialStiffness:
+                    return ComputeTangentialStiffness(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.Thickness:
+                    return ComputeThickness(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.LithosphereThickness:
+                    return ComputeLithosphereThickness(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.RigidUpperMantleThickness:
+                    return ComputeRigidUpperMantleThickness(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.Basement:
+                    return ComputeBasement(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.ContinentalKind:
+                    return ComputeContinentalKind(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.OceanicAge:
+                    return ComputeOceanicAge(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.DensityProxy:
+                    return ComputeDensity(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.Clustering:
+                    return ComputeClustering(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.Plate:
+                    return ComputePlate(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.CrustType:
+                    return ComputeCrustType(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.GeothermalGradient:
+                    return ComputeGeothermalGradient(cellIndex, options.Resolution);
+
+                case PlanetMeshSettings.CellColorMode.PorePressureRatio:
+                    return ComputePorePressureRatio(cellIndex, options.Resolution);
 
                 default:
                     return GenerateFromIndex(cellIndex);
@@ -384,10 +477,198 @@ namespace Basanos.Runtime.Planet {
             }
         }
         
-        static Color ComputeMobility(int cellIndex, int resolution) {
+        static Color ComputeTemperature(int cellIndex, int resolution) {
             try {
                 var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
-                return GenerateFromMobility(data.Mobility);
+                return GenerateFromTemperature(data.Temperature);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeHydration(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromHydration(data.Hydration);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeThickness(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromThickness(data.CrustThickness);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeLithosphereThickness(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromThickness(data.LithosphereThickness);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeRigidUpperMantleThickness(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return GenerateFromThickness(data.RigidUpperMantleThickness);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeBasement(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                // Map CrustType to older CrustalBasementType for visualization
+                var basement = data.CrustType == CrustType.Oceanic ? CrustalBasementType.Oceanic : CrustalBasementType.Continental;
+                return GenerateFromBasement(basement);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeContinentalKind(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                var basement = data.CrustType == CrustType.Oceanic ? CrustalBasementType.Oceanic : CrustalBasementType.Continental;
+                var kind = data.CrustType == CrustType.Craton ? ContinentalKind.Craton : ContinentalKind.Generic; 
+                return GenerateFromContinentalKind(basement, kind);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeOceanicAge(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                // OceanAge is 0+ for oceanic, -1 for others. 
+                // Color scaling needs to handle the range. Using 0-1 range helper, but inputs are large.
+                // Assuming normalization happened elsewhere or we normalize here.
+                // MaterialData.OceanAge is distance units (0-200?).
+                // Let's normalize by rough max age (e.g. 100)
+                if (data.OceanAge < 0) return new Color(0.6f, 0.6f, 0.6f);
+                return GenerateFromOceanicAge(data.OceanAge / 100f);
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeDensity(int cellIndex, int resolution) {
+             // Not readily available in MaterialData, using placeholder
+             return new Color(0.5f, 0.5f, 0.5f);
+        }
+
+        static Color ComputeClustering(int cellIndex, int resolution) {
+             // Requires EdgeFailureAnalysisResult, which isn't in PlanetDataProvider global accessor easily
+             // Returning default
+             return new Color(0.5f, 0.5f, 0.5f);
+        }
+
+        #region Plate Color Cache
+        /// <summary>Cached map from cell index to plate ID color for the current resolution.</summary>
+        static Dictionary<int, Color> _plateColorCache;
+        static int _plateCacheResolution = -1;
+
+        public static Dictionary<int, Color> GetPlateColorMap(int resolution) {
+            if (_plateColorCache == null || _plateCacheResolution != resolution) {
+                RebuildPlateColorCache(resolution);
+            }
+            return _plateColorCache;
+        }
+
+        public static void InvalidatePlateColorCache() {
+            _plateColorCache = null;
+            _plateCacheResolution = -1;
+        }
+
+        static void RebuildPlateColorCache(int resolution) {
+            _plateColorCache = new Dictionary<int, Color>();
+            _plateCacheResolution = resolution;
+
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return;
+
+            foreach (var feature in featuresManager.Features) {
+                if (!Timeline.Instance.IsFeatureActive(feature)) continue;
+                if (feature.Type != FeatureType.Plate) continue;
+
+                var cellCollection = feature.BuildCellCollection(resolution);
+                if (cellCollection == null) continue;
+
+                foreach (int cellIndex in cellCollection.Set) {
+                    if (!_plateColorCache.ContainsKey(cellIndex)) {
+                        _plateColorCache[cellIndex] = feature.VisualColor;
+                    }
+                }
+            }
+        }
+        #endregion
+
+        static Color ComputePlate(int cellIndex, int resolution) {
+             var plateColorMap = GetPlateColorMap(resolution);
+             if (plateColorMap.TryGetValue(cellIndex, out Color color)) return color;
+             return new Color(0.4f, 0.4f, 0.4f);
+        }
+
+        static Color ComputeCrustType(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return data.CrustType switch {
+                    CrustType.Oceanic => OceanicColor,
+                    CrustType.Continental => GenericContinentalColor,
+                    CrustType.Craton => CratonColor,
+                    _ => new Color(0.5f, 0.5f, 0.5f)
+                };
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeNormalStiffness(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                // Stiffness in Pa/m, visualize log scale from 10^7 to 10^8
+                float t = (data.NormalStiffness - StiffnessMin) / (StiffnessMax - StiffnessMin);
+                return Color.Lerp(Color.blue, Color.red, Mathf.Clamp01(t));
+            } catch {
+               return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+
+        static Color ComputeTangentialStiffness(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                // Stiffness in Pa/m, visualize log scale from 10^7 to 10^8
+                float t = (data.TangentialStiffness - StiffnessMin) / (StiffnessMax - StiffnessMin);
+                return Color.Lerp(Color.blue, Color.red, Mathf.Clamp01(t));
+            } catch {
+               return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeGeothermalGradient(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                // Geothermal gradient: blue (cold/low) -> red (hot/high)
+                float t = (data.GeothermalGradient - GeothermalGradientMin) / (GeothermalGradientMax - GeothermalGradientMin);
+                return Color.Lerp(new Color(0.2f, 0.3f, 0.8f), new Color(0.9f, 0.2f, 0.1f), Mathf.Clamp01(t));
+            } catch {
+                return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputePorePressureRatio(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                // Pore pressure ratio: green (dry) -> purple (overpressured)
+                float t = (data.PorePressureRatio - PorePressureMin) / (PorePressureMax - PorePressureMin);
+                return Color.Lerp(new Color(0.3f, 0.7f, 0.3f), new Color(0.7f, 0.2f, 0.8f), Mathf.Clamp01(t));
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
             }

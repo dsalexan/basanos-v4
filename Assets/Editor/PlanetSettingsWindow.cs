@@ -5,7 +5,10 @@ using System.Collections.Generic;
 using Basanos.Runtime.Planet;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Timeline;
+using Basanos.Runtime.Features.Tectonics;
 using Basanos.Utilities.Mathematics;
+using Basanos.Topology.DualSubdividedIcosahedron;
+using Unity.Mathematics;
 
 namespace Basanos.Editor {
     /// <summary>
@@ -184,6 +187,9 @@ namespace Basanos.Editor {
             bool colorModeChanged = EditorGUI.EndChangeCheck();
             if (colorModeChanged) settingsChanged = true;
 
+            // Color Legend
+            DrawColorLegend((PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex);
+
             EditorGUILayout.Space(5);
 
             // Auto-Regenerate Mesh
@@ -339,12 +345,160 @@ namespace Basanos.Editor {
             EditorGUI.EndDisabledGroup();
             EditorGUILayout.EndHorizontal();
 
+            EditorGUILayout.BeginHorizontal();
+            EditorGUI.BeginDisabledGroup(_currentDataStore == null);
+            if (GUILayout.Button("Reset Data", GUILayout.Height(24))) {
+                ResetPlanetData();
+            }
+            if (GUILayout.Button("Randomize", GUILayout.Height(24))) {
+                RandomizePlanetData();
+            }
+            EditorGUI.EndDisabledGroup();
+            EditorGUILayout.EndHorizontal();
+
             if (GUILayout.Button("Validate CSV File...", GUILayout.Height(24))) {
                 ValidateCSVFile();
             }
 
             EditorGUILayout.Space(5);
             EditorGUI.indentLevel--;
+        }
+
+        /// <summary>
+        /// Draws a color legend for the current cell color mode.
+        /// </summary>
+        void DrawColorLegend(PlanetMeshSettings.CellColorMode colorMode) {
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            EditorGUILayout.LabelField("Color Legend", EditorStyles.miniLabel);
+
+            switch (colorMode) {
+                case PlanetMeshSettings.CellColorMode.CrustType:
+                    DrawLegendEntry(new Color(0.2f, 0.4f, 0.8f), "Oceanic");
+                    DrawLegendEntry(new Color(0.6f, 0.5f, 0.3f), "Continental");
+                    DrawLegendEntry(new Color(0.8f, 0.2f, 0.2f), "Craton");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.Basement:
+                    DrawLegendEntry(new Color(0.2f, 0.4f, 0.8f), "Oceanic");
+                    DrawLegendEntry(new Color(0.6f, 0.4f, 0.2f), "Continental");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.ContinentalKind:
+                    DrawLegendEntry(new Color(0.2f, 0.4f, 0.8f), "Oceanic");
+                    DrawLegendEntry(new Color(0.6f, 0.5f, 0.3f), "Generic");
+                    DrawLegendEntry(new Color(0.8f, 0.2f, 0.2f), "Craton");
+                    DrawLegendEntry(new Color(0.9f, 0.6f, 0.2f), "Orogen");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.Thickness:
+                case PlanetMeshSettings.CellColorMode.LithosphereThickness:
+                case PlanetMeshSettings.CellColorMode.RigidUpperMantleThickness:
+                    DrawGradientLegend(new Color(0.95f, 0.85f, 0.2f), new Color(0.6f, 0.2f, 0.8f), "Thin", "Thick");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.TensileStrength:
+                    DrawGradientLegend(new Color(0.3f, 0.8f, 0.3f), new Color(0.9f, 0.2f, 0.2f), "Weak", "Strong");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.Cohesion:
+                    DrawGradientLegend(new Color(0.2f, 0.8f, 0.8f), new Color(0.8f, 0.2f, 0.8f), "Weak", "Strong");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.OceanicAge:
+                    DrawGradientLegend(new Color(0.9f, 0.2f, 0.1f), new Color(0.1f, 0.3f, 0.8f), "Young (hot)", "Old (cold)");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.SedimentThickness:
+                    DrawGradientLegend(new Color(0.9f, 0.85f, 0.7f), new Color(0.4f, 0.3f, 0.15f), "None", "Thick");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.CompressYield:
+                    DrawGradientLegend(new Color(0.6f, 0.8f, 1.0f), new Color(0.1f, 0.2f, 0.6f), "Weak", "Strong");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.FrictionCoeff:
+                    DrawGradientLegend(new Color(0.95f, 0.9f, 0.3f), new Color(0.5f, 0.3f, 0.1f), "Low", "High");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.Stiffness:
+                case PlanetMeshSettings.CellColorMode.NormalStiffness:
+                case PlanetMeshSettings.CellColorMode.TangentialStiffness:
+                    DrawGradientLegend(Color.blue, Color.red, "Low", "High");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.Features:
+                    DrawLegendEntry(new Color(0.85f, 0.85f, 0.85f), "No Feature");
+                    EditorGUILayout.LabelField("  + Feature colors", EditorStyles.miniLabel);
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.CellIndex:
+                    EditorGUILayout.LabelField("  Rainbow by cell index", EditorStyles.miniLabel);
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.Plate:
+                    EditorGUILayout.LabelField("  Colors from plate features", EditorStyles.miniLabel);
+                    break;
+
+                default:
+                    EditorGUILayout.LabelField("  (mode-specific coloring)", EditorStyles.miniLabel);
+                    break;
+            }
+
+            EditorGUILayout.EndVertical();
+        }
+
+        /// <summary>
+        /// Draws a single color legend entry with a color swatch and label.
+        /// </summary>
+        void DrawLegendEntry(Color color, string label) {
+            EditorGUILayout.BeginHorizontal(GUILayout.Height(16));
+            GUILayout.Space(4);
+            
+            // Get rect that matches line height
+            Rect lineRect = GUILayoutUtility.GetRect(16, 14, GUILayout.Width(16), GUILayout.Height(14));
+            // Center the color swatch vertically
+            Rect colorRect = new Rect(lineRect.x, lineRect.y + 1, 14, 12);
+            
+            EditorGUI.DrawRect(colorRect, color);
+            // Border
+            EditorGUI.DrawRect(new Rect(colorRect.x, colorRect.y, colorRect.width, 1), Color.black);
+            EditorGUI.DrawRect(new Rect(colorRect.x, colorRect.yMax - 1, colorRect.width, 1), Color.black);
+            EditorGUI.DrawRect(new Rect(colorRect.x, colorRect.y, 1, colorRect.height), Color.black);
+            EditorGUI.DrawRect(new Rect(colorRect.xMax - 1, colorRect.y, 1, colorRect.height), Color.black);
+            
+            GUILayout.Space(6);
+            GUILayout.Label(label, EditorStyles.miniLabel);
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        /// <summary>
+        /// Draws a gradient legend with min/max labels.
+        /// </summary>
+        void DrawGradientLegend(Color minColor, Color maxColor, string minLabel, string maxLabel) {
+            EditorGUILayout.BeginHorizontal(GUILayout.Height(16));
+            GUILayout.Space(4);
+
+            // Get rect that matches line height
+            Rect lineRect = GUILayoutUtility.GetRect(80, 14, GUILayout.Width(80), GUILayout.Height(14));
+            Rect gradientRect = new Rect(lineRect.x, lineRect.y + 1, 80, 12);
+            
+            // Draw gradient bar
+            for (int i = 0; i < (int)gradientRect.width; i++) {
+                float t = i / gradientRect.width;
+                Color c = Color.Lerp(minColor, maxColor, t);
+                EditorGUI.DrawRect(new Rect(gradientRect.x + i, gradientRect.y, 1, gradientRect.height), c);
+            }
+            // Border
+            EditorGUI.DrawRect(new Rect(gradientRect.x, gradientRect.y, gradientRect.width, 1), Color.black);
+            EditorGUI.DrawRect(new Rect(gradientRect.x, gradientRect.yMax - 1, gradientRect.width, 1), Color.black);
+            EditorGUI.DrawRect(new Rect(gradientRect.x, gradientRect.y, 1, gradientRect.height), Color.black);
+            EditorGUI.DrawRect(new Rect(gradientRect.xMax - 1, gradientRect.y, 1, gradientRect.height), Color.black);
+
+            GUILayout.Space(6);
+            GUILayout.Label($"{minLabel} → {maxLabel}", EditorStyles.miniLabel);
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
         }
         #endregion
 
@@ -815,6 +969,58 @@ namespace Basanos.Editor {
             if (_currentDataStore != null) {
                 ReloadDataToProvider();
             }
+        }
+
+        /// <summary>
+        /// Resets all planet data to default oceanic values.
+        /// </summary>
+        void ResetPlanetData() {
+            if (_currentDataStore == null) return;
+
+            bool confirmed = EditorUtility.DisplayDialog(
+                "Reset Planet Data",
+                $"Are you sure you want to reset all {_currentDataStore.CellCount} cells to default oceanic values?\n\nThis cannot be undone.",
+                "Reset",
+                "Cancel");
+
+            if (!confirmed) return;
+
+            Undo.RecordObject(_currentDataStore, "Reset Planet Data");
+
+            int resolution = _currentDataStore.DataResolution;
+            var dual = Builder.GetOrBuild(resolution);
+            int cellCount = dual.Cells.Length;
+            var defaultData = MaterialData.CreateDefault(CrustType.Oceanic);
+
+            for (int i = 0; i < cellCount; i++)
+                _currentDataStore.SetData(i, defaultData);
+
+            EditorUtility.SetDirty(_currentDataStore);
+            AssetDatabase.SaveAssets();
+            ReloadDataToProvider();
+            RedrawMesh();
+            Debug.Log($"Reset {cellCount} cells to default oceanic values.");
+        }
+
+        /// <summary>
+        /// Generates a supercontinent world using scientific data from TectonicReference.
+        /// Clusters cratons near a random aggregation center with proper craton count and coverage.
+        /// </summary>
+        void RandomizePlanetData() {
+            if (_currentDataStore == null) return;
+
+            Undo.RecordObject(_currentDataStore, "Randomize Planet Data");
+
+            int resolution = _currentDataStore.DataResolution;
+            var dual = Builder.GetOrBuild(resolution);
+            int seed = UnityEngine.Random.Range(0, int.MaxValue);
+
+            SupercontinentGenerator.Generate(dual, _currentDataStore, _oceanicRatio, seed);
+
+            EditorUtility.SetDirty(_currentDataStore);
+            AssetDatabase.SaveAssets();
+            ReloadDataToProvider();
+            RedrawMesh();
         }
         #endregion
     }

@@ -259,10 +259,17 @@ namespace Basanos.Runtime.Planet {
         }
         
         /// <summary>
-        /// Gets the mobility for a cell.
+        /// Gets the temperature for a cell (°C).
         /// </summary>
-        public float GetMobility(int cellIndex) {
-            return GetCellData(cellIndex).Mobility;
+        public float GetTemperature(int cellIndex) {
+            return GetCellData(cellIndex).Temperature;
+        }
+        
+        /// <summary>
+        /// Gets the hydration for a cell (ppm H2O).
+        /// </summary>
+        public float GetHydration(int cellIndex) {
+            return GetCellData(cellIndex).Hydration;
         }
         
         /// <summary>
