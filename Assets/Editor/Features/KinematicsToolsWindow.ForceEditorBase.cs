@@ -480,8 +480,8 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.EndHorizontal();
             
             if (showFeatureCenter) {
-                bool hasPolygon = _selectedFeature?.SphericalPolygon != null && 
-                                  _selectedFeature.SphericalPolygon.Count >= 3;
+                bool hasPolygon = _selectedFeature?.SphericalPolygons != null && 
+                                  _selectedFeature.SphericalPolygons.Count > 0;
                 EditorGUI.BeginDisabledGroup(!hasPolygon);
                 if (GUILayout.Button("Feature Center (Local Rotation)", GUILayout.Height(25))) {
                     Double3? centroid = GetFeatureCentroid();
@@ -521,19 +521,21 @@ namespace Basanos.Editor.Features {
         /// </summary>
         /// <returns>Normalized centroid, or null if feature has no valid polygon.</returns>
         Double3? GetFeatureCentroid() {
-            if (_selectedFeature?.SphericalPolygon == null || _selectedFeature.SphericalPolygon.Count < 3) {
+            if (_selectedFeature?.SphericalPolygons == null || _selectedFeature.SphericalPolygons.Count == 0) {
                 return null;
             }
             
             Double3 sum = Double3.zero;
-            foreach (var vertex in _selectedFeature.SphericalPolygon) {
-                sum += vertex;
+            int count = 0;
+            foreach (var polygon in _selectedFeature.SphericalPolygons) {
+                foreach (var vertex in polygon) {
+                    sum += vertex;
+                    count++;
+                }
             }
             
-            Double3 centroid = sum / _selectedFeature.SphericalPolygon.Count;
-            
-            if (centroid.sqrMagnitude > Double3.kEpsilon) {
-                return centroid.normalized;
+            if (count > 0 && sum.sqrMagnitude > Double3.kEpsilon) {
+                return (sum / count).normalized;
             }
             return null;
         }

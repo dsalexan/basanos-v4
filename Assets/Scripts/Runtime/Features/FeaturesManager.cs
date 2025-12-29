@@ -292,8 +292,7 @@ namespace Basanos.Runtime.Planet {
                                     pointDriver.IsPreviewVisible),
                                 
                                 TrenchVelocityDriver trenchDriver => new TrenchVelocityDriver(
-                                    trenchDriver.StartPoint, 
-                                    trenchDriver.EndPoint, 
+                                    new System.Collections.Generic.List<Utilities.Mathematics.Double3>(trenchDriver.Points), 
                                     trenchDriver.Velocity, 
                                     trenchDriver.Color, 
                                     trenchDriver.IsPreviewVisible),
@@ -308,11 +307,15 @@ namespace Basanos.Runtime.Planet {
                 var featureCopy = new Feature(
                     feature.ID,
                     feature.Type,
-                    new List<Utilities.Mathematics.Double3>(feature.SphericalPolygon),
+                    feature.SphericalPolygons.Count > 0 ? new List<Utilities.Mathematics.Double3>(feature.SphericalPolygons[0]) : new List<Utilities.Mathematics.Double3>(),
                     temporalRangeCopy,
                     feature.VisualColor,
                     forcesCopy
                 );
+                // Copy additional polygons
+                for (int i = 1; i < feature.SphericalPolygons.Count; i++) {
+                    featureCopy.SphericalPolygons.Add(new List<Utilities.Mathematics.Double3>(feature.SphericalPolygons[i]));
+                }
 
                 copy.Add(featureCopy);
             }

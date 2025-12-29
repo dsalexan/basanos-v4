@@ -85,15 +85,19 @@ namespace Basanos.Runtime.Features.Kinematics {
         /// </summary>
         /// <returns>The normalized centroid of the polygon.</returns>
         Double3 GetFeatureCentroid() {
-            if (_feature == null || _feature.SphericalPolygon == null || _feature.SphericalPolygon.Count == 0) {
+            if (_feature == null || _feature.SphericalPolygons == null || _feature.SphericalPolygons.Count == 0) {
                 return Double3.up;
             }
             
             Double3 sum = Double3.zero;
-            foreach (var vertex in _feature.SphericalPolygon) {
-                sum += vertex;
+            int count = 0;
+            foreach (var polygon in _feature.SphericalPolygons) {
+                foreach (var vertex in polygon) {
+                    sum += vertex;
+                    count++;
+                }
             }
-            return (sum / _feature.SphericalPolygon.Count).normalized;
+            return count > 0 ? (sum / count).normalized : Double3.up;
         }
 
         /// <summary>

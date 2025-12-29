@@ -231,8 +231,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
 
             TrenchDefinition trenchDefinition = new TrenchDefinition() {
                 Radius = SphereRadius * 1.005f,
-                Start = trenchDriver.StartPoint,
-                End = trenchDriver.EndPoint,
+                Points = trenchDriver.Points,
                 LineWidth = 0.012f * SphereRadius,
                 MarkerRadius = 0.024f * SphereRadius,
                 Segments = Segments

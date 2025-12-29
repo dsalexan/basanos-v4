@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
@@ -9,7 +8,7 @@ using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics.Renderer {
     /// <summary>
-    /// Renders a trench visualization consisting of a great circle arc and two end markers.
+    /// Renders a trench visualization consisting of great circle arcs (polyline) and markers at vertices.
     /// All elements are combined into a single mesh for efficiency.
     /// </summary>
     public class TrenchBuilder : MeshBuilder {
@@ -37,6 +36,11 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 Normals = new List<Vector3>()
             };
 
+            if (_trench.Points == null || _trench.Points.Count == 0) {
+                mesh.Clear();
+                return;
+            }
+
             if (_projection.Projection == SphereProjectionType.Orthographic3D) {
                 BuildMesh_3D(indices);
             } else {
@@ -51,18 +55,21 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         }
 
         private void BuildMesh_3D(MeshIndices indices) {
-            // 1. Build the arc
-            MeshBuildingUtils.BuildGreatArc(
-                indices, 
-                _trench.Start.ToVector3(), 
-                _trench.End.ToVector3(), 
-                _trench.Radius, 
-                _trench.LineWidth, 
-                _trench.Segments);
+            // 1. Build arcs for each segment
+            for (int i = 0; i < _trench.Points.Count - 1; i++) {
+                MeshBuildingUtils.BuildGreatArc(
+                    indices, 
+                    _trench.Points[i].ToVector3(), 
+                    _trench.Points[i + 1].ToVector3(), 
+                    _trench.Radius, 
+                    _trench.LineWidth, 
+                    _trench.Segments);
+            }
 
-            // 2. Build markers at ends
-            BuildMarker3D(indices, _trench.Start, _trench.MarkerRadius, _trench.Radius);
-            BuildMarker3D(indices, _trench.End, _trench.MarkerRadius, _trench.Radius);
+            // 2. Build markers at all vertices
+            foreach (var point in _trench.Points) {
+                BuildMarker3D(indices, point, _trench.MarkerRadius, _trench.Radius);
+            }
         }
 
         private void BuildMarker3D(MeshIndices indices, Double3 center, float markerRadius, float sphereRadius) {
@@ -99,38 +106,43 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         }
 
         private void BuildMesh_2D(MeshIndices indices) {
-            // 1. Build projected arc
-            int arcSegments = _trench.Segments;
-            Vector3 startNorm = _trench.Start.ToVector3().normalized;
-            Vector3 endNorm = _trench.End.ToVector3().normalized;
-            Vector3 axis = Vector3.Cross(startNorm, endNorm);
-            
-            if (axis.sqrMagnitude < 0.001f) {
-                // Degenerate case: simple line
-                Vector2 v0 = Mollweide.Project(_trench.Start) * _trench.Radius;
-                Vector2 v1 = Mollweide.Project(_trench.End) * _trench.Radius;
-                MeshBuildingUtils.BuildGreatArc(indices, v0, v1, 1f, _trench.LineWidth, 1);
-            } else {
-                axis = axis.normalized;
-                float angle = Mathf.Acos(Mathf.Clamp(Vector3.Dot(startNorm, endNorm), -1f, 1f));
+            // Build arcs for each segment
+            for (int seg = 0; seg < _trench.Points.Count - 1; seg++) {
+                Double3 segStart = _trench.Points[seg];
+                Double3 segEnd = _trench.Points[seg + 1];
                 
-                for (int i = 0; i < arcSegments; i++) {
-                    float t0 = (float)i / arcSegments;
-                    float t1 = (float)(i + 1) / arcSegments;
-                    
-                    Double3 p0 = Rotation.RotateAroundAxis(_trench.Start, axis, angle * t0);
-                    Double3 p1 = Rotation.RotateAroundAxis(_trench.Start, axis, angle * t1);
-                    
-                    Vector2 v0 = Mollweide.Project(p0) * _trench.Radius;
-                    Vector2 v1 = Mollweide.Project(p1) * _trench.Radius;
-                    
+                Vector3 startNorm = segStart.ToVector3().normalized;
+                Vector3 endNorm = segEnd.ToVector3().normalized;
+                Vector3 axis = Vector3.Cross(startNorm, endNorm);
+                
+                if (axis.sqrMagnitude < 0.001f) {
+                    // Degenerate case: simple line
+                    Vector2 v0 = Mollweide.Project(segStart) * _trench.Radius;
+                    Vector2 v1 = Mollweide.Project(segEnd) * _trench.Radius;
                     MeshBuildingUtils.BuildGreatArc(indices, v0, v1, 1f, _trench.LineWidth, 1);
+                } else {
+                    axis = axis.normalized;
+                    float angle = Mathf.Acos(Mathf.Clamp(Vector3.Dot(startNorm, endNorm), -1f, 1f));
+                    
+                    for (int i = 0; i < _trench.Segments; i++) {
+                        float t0 = (float)i / _trench.Segments;
+                        float t1 = (float)(i + 1) / _trench.Segments;
+                        
+                        Double3 p0 = Rotation.RotateAroundAxis(segStart, axis, angle * t0);
+                        Double3 p1 = Rotation.RotateAroundAxis(segStart, axis, angle * t1);
+                        
+                        Vector2 v0 = Mollweide.Project(p0) * _trench.Radius;
+                        Vector2 v1 = Mollweide.Project(p1) * _trench.Radius;
+                        
+                        MeshBuildingUtils.BuildGreatArc(indices, v0, v1, 1f, _trench.LineWidth, 1);
+                    }
                 }
             }
 
-            // 2. Build markers at ends
-            BuildMarker2D(indices, _trench.Start, _trench.MarkerRadius, _trench.Radius);
-            BuildMarker2D(indices, _trench.End, _trench.MarkerRadius, _trench.Radius);
+            // Build markers at all vertices
+            foreach (var point in _trench.Points) {
+                BuildMarker2D(indices, point, _trench.MarkerRadius, _trench.Radius);
+            }
         }
 
         private void BuildMarker2D(MeshIndices indices, Double3 center, float markerRadius, float sphereRadius) {

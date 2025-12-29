@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
+using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 namespace Basanos.Topology.Editor.TopologyDebug {
@@ -46,7 +47,7 @@ namespace Basanos.Topology.Editor.TopologyDebug {
 
         #region Handlers
 
-        static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells) {
+        static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
             if (!spec.HasValue) return;
             UpdateDebugSettings(spec.Value);
         }

@@ -28,6 +28,7 @@ namespace Basanos.Editor.Features {
         private double _edgeFailureTimeScale = 1.0;
         private double _edgeFailureObliqueThreshold = 0.3;
         private double _edgeFailureClusteringThreshold = 0.3;
+        private double _edgeFailureMagnitudeRatioThreshold = 0.5;
         
         // Visualization state (persisted via EditorPrefs)
         private bool _isVisualizingEdgeFailure = false;
@@ -60,6 +61,11 @@ namespace Basanos.Editor.Features {
         private bool _showClusterVisualization {
             get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowClusterVisualization", false);
             set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowClusterVisualization", value);
+        }
+        
+        private float _vizFailureThreshold {
+            get => EditorPrefs.GetFloat("KinematicsTools.EdgeFailure.VizFailureThreshold", 0f);
+            set => EditorPrefs.SetFloat("KinematicsTools.EdgeFailure.VizFailureThreshold", value);
         }
         
         // Foldout states
@@ -143,6 +149,9 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(3);
             _edgeFailureClusteringThreshold = EditorGUILayout.Slider("Clustering Threshold", (float)_edgeFailureClusteringThreshold, 0f, 1f);
             EditorGUILayout.HelpBox("Adjacent cells with residual velocity difference below (threshold × mean) are merged into the same cluster.", MessageType.None);
+            
+            _edgeFailureMagnitudeRatioThreshold = EditorGUILayout.Slider("Magnitude Ratio Threshold", (float)_edgeFailureMagnitudeRatioThreshold, 0f, 2f);
+            EditorGUILayout.HelpBox("Max allowed difference in residual/rigid velocity ratio between neighbors. Lower = more sensitive to cells 'breaking away'.", MessageType.None);
             EditorGUILayout.EndVertical();
             
             EditorGUILayout.Space(5);
@@ -389,6 +398,15 @@ namespace Basanos.Editor.Features {
             if (EditorGUI.EndChangeCheck())
                 UpdateVelocityArrows();
             
+            EditorGUILayout.Space(5);
+            
+            // Visualization threshold slider
+            EditorGUI.BeginChangeCheck();
+            _vizFailureThreshold = EditorGUILayout.Slider("Failure Threshold", _vizFailureThreshold, 0f, 2f);
+            EditorGUILayout.HelpBox("Edges with ratio below this threshold use default colors.", MessageType.None);
+            if (EditorGUI.EndChangeCheck() && _isVisualizingEdgeFailure)
+                ShowEdgeFailureVisualization();
+            
             EditorGUILayout.EndVertical();
         }
         
@@ -406,7 +424,8 @@ namespace Basanos.Editor.Features {
             var settings = new EdgeFailureAnalysisSettings {
                 TimeScale = _edgeFailureTimeScale,
                 ObliqueThreshold = _edgeFailureObliqueThreshold,
-                ClusteringThreshold = _edgeFailureClusteringThreshold
+                ClusteringThreshold = _edgeFailureClusteringThreshold,
+                MagnitudeRatioThreshold = _edgeFailureMagnitudeRatioThreshold
             };
             
             // Clear old visualizations before running new analysis
@@ -457,11 +476,16 @@ namespace Basanos.Editor.Features {
             // Build the custom color map: (cellIndex, neighbourIndex, bandIndex) -> Color
             // Each half-edge is colored independently based on its analysis.
             var edgeColors = new Dictionary<(int, int, int), EdgeColorSpec>();
-            var meshCells = featureObject.GetCellCollection(PlanetSettings.GetInstance().GetResolution()).Set;
+            int resolution = PlanetSettings.GetInstance().GetResolution();
+            var meshCells = featureObject.GetCellCollection(resolution).Set;
             
             double vizMaxRatio = 2.0;
 
             foreach (var record in _edgeFailureResult.HalfEdgeRecords) {
+                // Skip edges below visualization threshold
+                if (record.MaximumRatio < _vizFailureThreshold)
+                    continue;
+                
                 // Get color from dominant mode
                 Color baseColor = FailureModeColors.GetColor(record.DominantMode);
                 
@@ -482,6 +506,10 @@ namespace Basanos.Editor.Features {
                 if (meshCells.Contains(record.From.Cell)) {
                     edgeColors[(record.From.Cell, record.From.NeighbourIndex, 0)] = EdgeColorSpec.FromColor(edgeColor);
                     edgeColors[(record.From.Cell, record.From.NeighbourIndex, 1)] = EdgeColorSpec.FromColor(edgeColor);
+                    edgeColors[(record.From.Cell, record.From.NeighbourIndex, 2)] = EdgeColorSpec.FromColor(edgeColor);
+                    if (resolution > 4) {
+                        edgeColors[(record.From.Cell, record.From.NeighbourIndex, 3)] = EdgeColorSpec.FromColor(edgeColor);
+                    }
                 }
             }
             

@@ -191,6 +191,55 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
             var contour = TraceContour(true);
             return contour.ConvertAll(entry => entry.Position);
         }
+        
+        /// <summary>
+        /// Splits the cell collection into separate connected components and returns polygons.
+        /// Returns a list of polygons, one per connected region.
+        /// </summary>
+        public List<List<Double3>> ToPolygons() {
+            var components = GetConnectedComponents();
+            var polygons = new List<List<Double3>>();
+            foreach (var component in components) {
+                var subCollection = new CellCollection(Dual, component);
+                subCollection.Boundary = subCollection.TraceBoundary();
+                var polygon = subCollection.ToPolygon();
+                if (polygon.Count >= 3) polygons.Add(polygon);
+            }
+            return polygons;
+        }
+        
+        /// <summary>
+        /// Finds all connected components in the cell set using BFS.
+        /// </summary>
+        public List<HashSet<int>> GetConnectedComponents() {
+            var components = new List<HashSet<int>>();
+            var visited = new HashSet<int>();
+            
+            foreach (var startCell in Set) {
+                if (visited.Contains(startCell)) continue;
+                
+                // BFS to find all connected cells
+                var component = new HashSet<int>();
+                var queue = new Queue<int>();
+                queue.Enqueue(startCell);
+                
+                while (queue.Count > 0) {
+                    var cell = queue.Dequeue();
+                    if (!component.Add(cell)) continue;
+                    visited.Add(cell);
+                    
+                    foreach (var neighbor in Dual.Neighbourhood[cell]) {
+                        if (Set.Contains(neighbor) && !visited.Contains(neighbor)) {
+                            queue.Enqueue(neighbor);
+                        }
+                    }
+                }
+                
+                components.Add(component);
+            }
+            
+            return components;
+        }
 
         #endregion
         
@@ -251,6 +300,9 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
             
             var frontier = new List<int>(Set);
             
+            // Track rejected candidates for reconsideration in subsequent waves
+            var rejectedCandidates = new HashSet<int>();
+            
             int cellCount = Math.Min(Dual.Cells.Length, (int)10e6);
             var noiseCache = new double[cellCount];
             var noiseCacheFlag = new bool[cellCount];
@@ -258,9 +310,19 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
             var perlinNoise = new PerlinNoise3D(seed);
             
             for (int wave = 1; wave <= radius; wave++) {
-                // 1. Build raw next frontier from current frontier
+                // 1. Build raw next frontier from current frontier + reconsider rejected candidates
                 var candidates = new List<int>();
                 var candidatesSet = new HashSet<int>();
+                
+                // Add previously rejected candidates for reconsideration
+                foreach (var cell in rejectedCandidates) {
+                    if (!result.Contains(cell)) {
+                        candidates.Add(cell);
+                        candidatesSet.Add(cell);
+                    }
+                }
+                rejectedCandidates.Clear();
+                
                 foreach (var cell in frontier) {
                     foreach(var neighbour in Dual.Neighbourhood[cell]) {
                         if (candidatesSet.Contains(neighbour) || result.Contains(neighbour)) continue;
@@ -271,297 +333,105 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
                 
                 if (candidates.Count == 0) break; // nothing more to grow
                 
-                // 2. Filter next wave
+                // 2. Initial filtering pass
                 var nextWave = new List<int>();
                 var nextWaveSet = new HashSet<int>();
+                var pendingCandidates = new HashSet<int>(); // candidates not yet decided
 
                 if (randomness is null or 0) {
+                    // No randomness - include all candidates
                     foreach(var cell in candidates) {
                         nextWave.Add(cell);
                         nextWaveSet.Add(cell);
                     }
                 } else if (type == FrontierType.Random) {
-                    // RANDOM GROWTH — random change to include each neighbouring cell in wave
+                    // RANDOM GROWTH — random chance to include each neighbouring cell in wave
                     foreach(var cell in candidates) {
+                        // Random inclusion check
                         if (randomNumberGenerator.NextDouble() < includeChance) {
                             nextWave.Add(cell);
                             nextWaveSet.Add(cell);
+                        } else {
+                            pendingCandidates.Add(cell);
                         }
                     }
                 } else {
-                    // 2. Apply fractal/random filter to the nextWave
+                    // NOISE-BASED GROWTH
                     Debug.Assert(randomness is not null or 0, "Randomness must be set for fractal growth.");
                     
-                    // 2.A. Calculate wave frequency
-                    //
-                    //  0..1 wave depth (0 near seed, 1 at outermost)
+                    // Calculate wave frequency
                     double t = radius > 0 ? (double)wave / radius : 0.0;
-
-                    // Base keep chance curve (before noise influence):
-                    // near center: 1.0; near edge: ~0.5
                     double baseThreshold = 1.0 - 0.5 * (t * t);
-
-                    // Frequency controls how wiggly the continents are.
-                    // You can expose these as parameters if you want.
-                    float baseFrequency = 1.5f;    // low-ish: big blobs
-                    float highFrequency = 5.0f;    // higher: more noisy coasts
+                    float baseFrequency = 1.5f;
+                    float highFrequency = 5.0f;
                     double frequency = DoubleUtils.Lerp(baseFrequency, highFrequency, randomness ?? 0);
                     
                     foreach (var cell in candidates) {
-                        // (pure BFS)
                         if (randomness <= 0) {
                             nextWave.Add(cell);
                             nextWaveSet.Add(cell);
                             continue;
                         }
 
-                        // --- 1) Hole-filling / smoothing: if almost surrounded, always keep ---
-                        var neighbourhood = Dual.Neighbourhood[cell];
-                        int solidNeighbors = 0;
-                        foreach (var n in neighbourhood) {
-                            if (result.Contains(n) || nextWaveSet.Contains(n)) solidNeighbors++;
-                        }
-
-                        // Tune this threshold:
-                        //  - 3 is lenient (fills small bays/holes easily)
-                        //  - 4 is stricter
-                        if (solidNeighbors >= 4) {
-                            nextWave.Add(cell);
-                            nextWaveSet.Add(cell);
-                            continue;
-                        }
-
-                        // --- 2) Fractal/noise-based coastal shaping ---
-                        
-                        // Coherent noise in [-1, 1]
+                        // Noise-based filtering
                         if (!noiseCacheFlag[cell]) {
                             noiseCache[cell] = Math.Clamp(perlinNoise.Sample(Dual.Cells[cell].Centre * frequency), -1d, 1d);
                             noiseCacheFlag[cell] = true;
                         }
                         double noise = noiseCache[cell];
-                        
-                        // Convert to "land affinity" in [0, 1] (0: sea, 1: land)
-                        //       We build a landAffinity value in [0,1] where high = easier to grow.
                         double landAffinity = 0.5 * (noise + 1.0);
-                        
-                        // Optionally sharpen landAffinity to create clearer land/sea bands:
                         double sharpness = DoubleUtils.Lerp(1.0, 2.5, randomness ?? 0);
                         landAffinity = Math.Pow(landAffinity, 1d / sharpness);
 
-                        double effectiveThreshold = baseThreshold;
-                        if (landAffinity <= effectiveThreshold) nextWave.Add(cell);
+                        if (landAffinity <= baseThreshold) {
+                            nextWave.Add(cell);
+                            nextWaveSet.Add(cell);
+                        } else {
+                            pendingCandidates.Add(cell);
+                        }
                     }
                 }
                 
-                // 3. Add wave to result, and set as new frontier
+                // 3. Within-wave cascade: repeatedly add pending candidates that are now surrounded
+                //    This catches candidates that became surrounded due to other candidates being added
+                if (pendingCandidates.Count > 0) {
+                    bool addedAny;
+                    do {
+                        addedAny = false;
+                        var toAdd = new List<int>();
+                        
+                        foreach (var cell in pendingCandidates) {
+                            var neighbourhood = Dual.Neighbourhood[cell];
+                            int solidNeighbors = 0;
+                            foreach (var n in neighbourhood) {
+                                if (result.Contains(n) || nextWaveSet.Contains(n)) solidNeighbors++;
+                            }
+                            
+                            // If surrounded by >= 4 solid neighbors, must include to prevent hole
+                            if (solidNeighbors >= 4) {
+                                toAdd.Add(cell);
+                            }
+                        }
+                        
+                        foreach (var cell in toAdd) {
+                            nextWave.Add(cell);
+                            nextWaveSet.Add(cell);
+                            pendingCandidates.Remove(cell);
+                            addedAny = true;
+                        }
+                    } while (addedAny && pendingCandidates.Count > 0);
+                    
+                    // Track remaining rejected candidates for next wave
+                    foreach (var cell in pendingCandidates) {
+                        rejectedCandidates.Add(cell);
+                    }
+                }
+                
+                // 4. Add wave to result, and set as new frontier
                 result.UnionWith(nextWave);
                 frontier = nextWave;
 
                 if (frontier.Count == 0) break; // growth "died out"
-            }
-            
-            return result;
-        }
-        
-        /// <summary>
-        /// Grow a set of cells outward by a given radius.
-        /// </summary>
-        public HashSet<int> _Grow(int radius, Random.Options? fractal = null) {
-            // 1. Start result set with current set
-            var result = new HashSet<int>(Set);
-            if (radius <= 0) return result;
-            
-            //
-            //
-            //
-            //
-            //
-            //
-
-            bool useFractal = fractal.HasValue && fractal.Value.Weight > 0;
-            if (!useFractal) {
-                float? includeChance = 0.5f;
-                float chance = Mathf.Clamp01(includeChance ?? 1f);
-                var frontier = new HashSet<int>(Set);
-                for (int d = 0; d < radius; d++) {
-                    var newFrontier = new HashSet<int>();
-                    foreach (var cellIndex in frontier) {
-                        var neighbors = Dual.Neighbourhood[cellIndex];
-                        foreach (var neighborIndex in neighbors) {
-                            if (result.Contains(neighborIndex)) continue;
-                            if (chance < 1f && UnityEngine.Random.value > chance) continue;
-                            result.Add(neighborIndex);
-                            newFrontier.Add(neighborIndex);
-                        }
-                    }
-                    frontier = newFrontier;
-                    if (frontier.Count == 0) break;
-                }
-                return result;
-            }
-
-            var options = fractal.Value;
-            var frontierFractal = new List<int>(Set);
-            result.UnionWith(Set);
-            
-            int cellCount = Math.Min(Dual.Cells.Length, (int)10e6);
-            var noiseCache = new double[cellCount];
-            var noiseCacheFlag = new bool[cellCount];
-
-            var perlinNoise = new PerlinNoise3D(options.Seed ?? (int)(UnityEngine.Random.value * int.MaxValue));
-
-            for (int wave = 1; wave <= radius; wave++) {
-                // 1. Build raw next frontier from current frontier
-                var candidates = new List<int>();
-                var candidatesSet = new HashSet<int>();
-                
-                foreach (var cell in frontierFractal) {
-                    var neighbourhood = Dual.Neighbourhood[cell];
-                    foreach (var neighbour in neighbourhood) {
-                        if (!candidatesSet.Contains(neighbour) && !result.Contains(neighbour)) {
-                            candidates.Add(neighbour);
-                            candidatesSet.Add(neighbour);
-                        }
-                    }
-                }
-
-                if (candidates.Count == 0) break; // nothing more to grow
-                
-                // 2. Apply fractal/random filter to the nextWave
-                
-                // 2.A. Calculate wave frequency
-                //
-                //  0..1 wave depth (0 near seed, 1 at outermost)
-                double t = radius > 0 ? (double)wave / radius : 0.0;
-
-                // Base keep chance curve (before noise influence):
-                // near center: 1.0; near edge: ~0.5
-                double baseThreshold = 1.0 - 0.5 * (t * t);
-
-                // Frequency controls how wiggly the continents are.
-                // You can expose these as parameters if you want.
-                float baseFrequency = 1.5f;    // low-ish: big blobs
-                float highFrequency = 5.0f;    // higher: more noisy coasts
-                double frequency = DoubleUtils.Lerp(baseFrequency, highFrequency, options.Weight);
-                
-                var nextWave = new List<int>();
-                var nextWaveSet = new HashSet<int>();
-                
-                foreach (var cell in candidates) {
-                    // (pure BFS)
-                    if (options.Weight <= 0) {
-                        nextWave.Add(cell);
-                        nextWaveSet.Add(cell);
-                        continue;
-                    }
-
-                    // --- 1) Hole-filling / smoothing: if almost surrounded, always keep ---
-                    var neighbourhood = Dual.Neighbourhood[cell];
-                    int solidNeighbors = 0;
-                    foreach (var n in neighbourhood) {
-                        if (result.Contains(n) || nextWaveSet.Contains(n)) solidNeighbors++;
-                    }
-
-                    // Tune this threshold:
-                    //  - 3 is lenient (fills small bays/holes easily)
-                    //  - 4 is stricter
-                    if (solidNeighbors >= 4) {
-                        nextWave.Add(cell);
-                        nextWaveSet.Add(cell);
-                        continue;
-                    }
-
-                    // --- 2) Fractal/noise-based coastal shaping ---
-                    
-                    // Coherent noise in [-1, 1]
-                    if (!noiseCacheFlag[cell]) {
-                        noiseCache[cell] = Math.Clamp(perlinNoise.Sample(Dual.Cells[cell].Centre * frequency), -1d, 1d);
-                        noiseCacheFlag[cell] = true;
-                    }
-                    double noise = noiseCache[cell];
-                    
-                    // Convert to "land affinity" in [0, 1] (0: sea, 1: land)
-                    //       We build a landAffinity value in [0,1] where high = easier to grow.
-                    double landAffinity = 0.5 * (noise + 1.0);
-                    
-                    // Optionally sharpen landAffinity to create clearer land/sea bands:
-                    double sharpness = DoubleUtils.Lerp(1.0, 2.5, options.Weight);
-                    landAffinity = Math.Pow(landAffinity, 1d / sharpness);
-
-                    double effectiveThreshold = baseThreshold;
-                    if (landAffinity <= effectiveThreshold) nextWave.Add(cell);
-                }
-                
-                // DO NOT REMOVE THIS COMMENTS EVER!!!!!!
-                // 3. Ensure minimum coverage of this wave
-                // var minimumCoverageWave = new List<int>();
-                // int minCount = (int)Math.Ceiling(minFraction * nextWave.Count);
-                // if (nextWave.Count >= minCount) minimumCoverageWave = nextWave;
-                // else {
-                //     int needed = minCount - nextWave.Count;
-                //     
-                //     for (int i = 0; i < nextWave.Count && needed > 0; i++)
-                //     {
-                //         int cell = nextWave[i];
-                //         if (!isInFiltered.Contains(cell))
-                //         {
-                //             result.Add(cell);
-                //             isInFiltered.Add(cell);
-                //             needed--;
-                //         }
-                //     }
-                // }
-                
-                // 4. Ensure connectivity to existing region
-                // var candidateSet = new HashSet<int>(candidates);
-                // var connected = new List<int>();
-                // var queue = new Queue<int>();
-                // var visitedLocal = new HashSet<int>();
-                //
-                // // Seed from candidates that touch currentRegion
-                // foreach (var c in candidates)
-                // {
-                //     if (visitedLocal.Contains(c))
-                //         continue;
-                //
-                //     bool touchesRegion = false;
-                //     foreach (var n in grid.GetNeighbors(c))
-                //     {
-                //         if (currentRegion.Contains(n))
-                //         {
-                //             touchesRegion = true;
-                //             break;
-                //         }
-                //     }
-                //
-                //     if (touchesRegion)
-                //     {
-                //         queue.Enqueue(c);
-                //         visitedLocal.Add(c);
-                //         connected.Add(c);
-                //     }
-                // }
-                //
-                // // Expand connectivity inside candidates
-                // while (queue.Count > 0)
-                // {
-                //     int x = queue.Dequeue();
-                //     foreach (var n in grid.GetNeighbors(x))
-                //     {
-                //         if (candidateSet.Contains(n) && !visitedLocal.Contains(n))
-                //         {
-                //             visitedLocal.Add(n);
-                //             connected.Add(n);
-                //             queue.Enqueue(n);
-                //         }
-                //     }
-                // }
-
-                // 5. Add this wave to result, and set as new frontier
-                result.UnionWith(nextWave);
-                frontierFractal = nextWave;
-
-                if (frontierFractal.Count == 0) break; // growth "died out"
             }
             
             return result;
@@ -580,33 +450,90 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
             
             var removeChance = Mathf.Clamp01((float)(randomness.HasValue ? 1f - Mathf.Clamp01((float)randomness.Value) : 1d)) * 0.5;
             
-            var frontier = new List<int>(TraceBoundary());
+            // Track cells we decided NOT to remove - they may need reconsidering
+            var retainedBoundaryCells = new HashSet<int>();
 
             for (int wave = 1; wave <= radius; wave++) {
-                var filteredFrontier = new List<int>();
-                var filteredFrontierSet = new HashSet<int>();
+                // Get current boundary (including previously retained cells that are now on boundary)
+                var currentBoundary = new HashSet<int>(TraceBoundary(Dual, result, false));
                 
-                // 1. Filter frontier (since frontier will be removed from result later)
+                // Re-add retained boundary cells that are still on the boundary
+                foreach (var cell in retainedBoundaryCells) {
+                    if (result.Contains(cell) && currentBoundary.Contains(cell)) {
+                        // Still on boundary - will be reconsidered
+                    }
+                }
+                retainedBoundaryCells.Clear();
+                
+                var frontier = currentBoundary.ToList();
+                if (frontier.Count == 0) break;
+                
+                // 1. Initial filtering pass - decide which cells to remove
+                var toRemove = new HashSet<int>();
+                var pendingCells = new HashSet<int>(); // cells not yet decided
+                
                 if (randomness is null or 0) {
-                    foreach(var cell in frontier) {
-                        filteredFrontier.Add(cell);
-                        filteredFrontierSet.Add(cell);
+                    // No randomness - remove all boundary cells
+                    foreach (var cell in frontier) {
+                        toRemove.Add(cell);
                     }
                 } else if (type == FrontierType.Random) {
-                    // RANDOM GROWTH — random change to remove frontier cell from result
+                    // RANDOM SHRINK — random chance to remove each boundary cell
                     foreach (var cell in frontier) {
                         if (randomNumberGenerator.NextDouble() < removeChance) {
-                            filteredFrontier.Add(cell);
-                            filteredFrontierSet.Add(cell);
+                            toRemove.Add(cell);
+                        } else {
+                            pendingCells.Add(cell);
                         }
                     }
-                } else throw new Exception("Unsupported growth type: " + type);
-
-                // 2. Remove frontier from result
-                result.ExceptWith(filteredFrontierSet);
-                frontier = TraceBoundary();
+                } else {
+                    throw new Exception("Unsupported shrink type: " + type);
+                }
                 
-                if (filteredFrontier.Count == 0) break;
+                // 2. Within-wave cascade: check if pending cells would become isolated
+                //    A cell that's not being removed but would only have <= 2 neighbors remaining
+                //    after the removal should also be removed to prevent protrusions
+                if (pendingCells.Count > 0) {
+                    bool addedAny;
+                    do {
+                        addedAny = false;
+                        var toAlsoRemove = new List<int>();
+                        
+                        foreach (var cell in pendingCells) {
+                            var neighbourhood = Dual.Neighbourhood[cell];
+                            int remainingNeighbors = 0;
+                            foreach (var n in neighbourhood) {
+                                // Will this neighbor remain after removal?
+                                if (result.Contains(n) && !toRemove.Contains(n)) {
+                                    remainingNeighbors++;
+                                }
+                            }
+                            
+                            // If cell would only have <= 2 neighbors remaining, remove it too
+                            // (would create a thin protrusion)
+                            if (remainingNeighbors <= 2) {
+                                toAlsoRemove.Add(cell);
+                            }
+                        }
+                        
+                        foreach (var cell in toAlsoRemove) {
+                            toRemove.Add(cell);
+                            pendingCells.Remove(cell);
+                            addedAny = true;
+                        }
+                    } while (addedAny && pendingCells.Count > 0);
+                    
+                    // Track retained boundary cells for next wave
+                    foreach (var cell in pendingCells) {
+                        retainedBoundaryCells.Add(cell);
+                    }
+                }
+                
+                // 3. Remove the cells from result
+                if (toRemove.Count == 0) break;
+                result.ExceptWith(toRemove);
+                
+                if (result.Count <= 1) break; // Don't shrink to nothing
             }
             
             return result;

@@ -5,6 +5,7 @@ using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -29,10 +30,23 @@ namespace Basanos.Editor.Features {
         // Cached selection info from interaction
         private CellRegionSpec? _currentSelection;
         private HashSet<int> _currentSelectionCells;
+        private int _currentSelectionAnchorCell;
+        private Double3 _currentSelectionAnchorPosition;
         
         // Growth parameters
         private float _growthRandomness = 0.0f;
-        private int _growthRadius = 5;
+        private int _boundaryRadius = 1;
+        private int _selectionRadius = 1;
+        
+        // Cached feature stats
+        private string _cachedFeatureId;
+        private int _cachedCellCount;
+        private double _cachedAreaKm2;
+        private int _cachedPolygonCount;
+        private bool _featureStatsDirty;
+        
+        // Auto-apply changes toggle
+        private bool _applyChangesAutomatically = false;
 
         [MenuItem("Tools/Features/Feature Tools")]
         public static void ShowWindow() {
@@ -57,9 +71,11 @@ namespace Basanos.Editor.Features {
         /// <summary>
         /// Handles selection changes from InteractionController.
         /// </summary>
-        void HandleSelectionChanged(CellRegionSpec? selection, HashSet<int> cells) {
+        void HandleSelectionChanged(CellRegionSpec? selection, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
             _currentSelection = selection;
             _currentSelectionCells = cells;
+            _currentSelectionAnchorCell = anchorCell;
+            _currentSelectionAnchorPosition = anchorPosition;
             Repaint();
         }
 
@@ -194,21 +210,63 @@ namespace Basanos.Editor.Features {
                 // Growth controls
                 _growthRandomness = EditorGUILayout.Slider(new GUIContent("Growth Randomness", "0 = perfect circle, 1 = random walk up to radius"), _growthRandomness, 0f, 1f);
                 
+                EditorGUILayout.Space(10);
+                
+                // Boundary Operations
+                EditorGUILayout.LabelField("Boundary Operations", EditorStyles.boldLabel);
+                _boundaryRadius = EditorGUILayout.IntSlider("Radius", _boundaryRadius, 1, 25);
                 EditorGUILayout.BeginHorizontal();
-                _growthRadius = EditorGUILayout.IntField("Growth Radius (cells)", _growthRadius);
-                if (GUILayout.Button("Grow Feature", GUILayout.Width(120))) GrowFeatureFromProbe();
+                if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) {
+                    if (FeatureOperations.ShrinkFeatureRing(_selectedFeature, _boundaryRadius, _growthRandomness, _planetSettings)) {
+                        _featureStatsDirty = true;
+                        ApplyChangesIfAuto();
+                        SceneView.RepaintAll();
+                    }
+                }
+                if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) {
+                    if (FeatureOperations.GrowFeatureRing(_selectedFeature, _boundaryRadius, _growthRandomness, _planetSettings)) {
+                        _featureStatsDirty = true;
+                        ApplyChangesIfAuto();
+                        SceneView.RepaintAll();
+                    }
+                }
                 EditorGUILayout.EndHorizontal();
                 
+                EditorGUILayout.Space(5);
+                
+                // Selection Operations
+                EditorGUILayout.LabelField("Selection Operations", EditorStyles.boldLabel);
+                bool hasSelection = _currentSelectionCells != null && _currentSelectionCells.Count > 0;
+                EditorGUI.BeginDisabledGroup(!hasSelection);
+                _selectionRadius = EditorGUILayout.IntSlider("Radius", _selectionRadius, 1, 25);
                 EditorGUILayout.BeginHorizontal();
-                // if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) ShrinkFeature(_selectedFeature);
-                // if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) GrowFeature(_selectedFeature);
-                if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) if (FeatureOperations.ShrinkFeatureRing(_selectedFeature, _growthRandomness, _planetSettings)) SceneView.RepaintAll();
-                if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) if (FeatureOperations.GrowFeatureRing(_selectedFeature, _growthRandomness, _planetSettings)) SceneView.RepaintAll();
+                if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) {
+                    if (FeatureOperations.ShrinkFromSelection(_selectedFeature, _currentSelectionCells, _selectionRadius, _growthRandomness, _planetSettings)) {
+                        _featureStatsDirty = true;
+                        ApplyChangesIfAuto();
+                        SceneView.RepaintAll();
+                    }
+                }
+                if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) {
+                    if (FeatureOperations.GrowFromSelection(_selectedFeature, _currentSelectionCells, _selectionRadius, _growthRandomness, _planetSettings)) {
+                        _featureStatsDirty = true;
+                        ApplyChangesIfAuto();
+                        SceneView.RepaintAll();
+                    }
+                }
                 EditorGUILayout.EndHorizontal();
+                EditorGUI.EndDisabledGroup();
+                if (!hasSelection) {
+                    EditorGUILayout.LabelField("(Select cells using Interaction tools)", EditorStyles.miniLabel);
+                }
                 
                 EditorGUILayout.Space(5);
                 EditorGUILayout.Space();
 
+                _applyChangesAutomatically = EditorGUILayout.Toggle(
+                    new GUIContent("Apply Changes Automatically", "When enabled, any change to the feature automatically applies changes."), 
+                    _applyChangesAutomatically);
+                
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Apply Changes")) {
                     Undo.RecordObject(featuresManager, "Apply Feature Changes");
@@ -255,16 +313,56 @@ namespace Basanos.Editor.Features {
             
             if (EditorGUI.EndChangeCheck()) {
                 EditorUtility.SetDirty(FeaturesManager.Instance);
+                ApplyChangesIfAuto();
             }
 
             EditorGUILayout.Space(5);
-            EditorGUILayout.LabelField($"Polygon Vertices: {feature.SphericalPolygon?.Count ?? 0}");
+            
+            // Feature Info section - show dirty indicator if stats are stale
+            string infoLabel = _featureStatsDirty ? "Feature Info (outdated)" : "Feature Info";
+            EditorGUILayout.LabelField(infoLabel, EditorStyles.boldLabel);
+            
+            // Refresh cache if needed (different feature or first time)
+            if (_cachedFeatureId != feature.ID) {
+                RefreshFeatureStats(feature);
+            }
+            
+            // Cells row with refresh button
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("Cells:", _cachedCellCount.ToString("N0"));
+            if (GUILayout.Button(_featureStatsDirty ? "↻*" : "↻", GUILayout.Width(30))) RefreshFeatureStats(feature);
+            EditorGUILayout.EndHorizontal();
+            
+            // Area row with refresh button
+            double earthPercent = _cachedAreaKm2 / 510.1e6 * 100;
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("Area:", $"{_cachedAreaKm2:N0} km² ({earthPercent:F2}% of Earth)");
+            if (GUILayout.Button(_featureStatsDirty ? "↻*" : "↻", GUILayout.Width(30))) RefreshFeatureStats(feature);
+            EditorGUILayout.EndHorizontal();
+            
+            // Polygons row with refresh button
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("Polygons:", _cachedPolygonCount.ToString());
+            if (GUILayout.Button(_featureStatsDirty ? "↻*" : "↻", GUILayout.Width(30))) RefreshFeatureStats(feature);
+            EditorGUILayout.EndHorizontal();
             
             bool isActive = feature.TemporalRange.IsActiveAtTime(_timelineValue);
             EditorGUILayout.LabelField("Status:", isActive ? "Active" : "Inactive");
             
             // Draw FeatureObject-specific settings if available
             DrawFeatureObjectSettings(feature);
+        }
+        
+        /// <summary>
+        /// Refreshes cached feature statistics.
+        /// </summary>
+        void RefreshFeatureStats(Feature feature) {
+            int resolution = _planetSettings?.GetResolution() ?? 4;
+            _cachedFeatureId = feature.ID;
+            _cachedCellCount = feature.GetCellCount(resolution);
+            _cachedAreaKm2 = feature.GetAreaKm2(resolution);
+            _cachedPolygonCount = feature.SphericalPolygons.Count;
+            _featureStatsDirty = false;
         }
         
         /// <summary>
@@ -286,7 +384,7 @@ namespace Basanos.Editor.Features {
             var usePlanetSettingsProp = serializedObject.FindProperty("_usePlanetSettings");
             var colorModeProp = serializedObject.FindProperty("_colorMode");
             var edgeColorModeProp = serializedObject.FindProperty("_edgeColorMode");
-            var edgeInsetDistanceProp = serializedObject.FindProperty("_edgeInsetDistance");
+            var edgeInsetDistanceProp = serializedObject.FindProperty("_edgeInsetPercentage");
             
             EditorGUI.BeginChangeCheck();
             
@@ -384,24 +482,34 @@ namespace Basanos.Editor.Features {
             }
         }
 
+
+
+        #region Apply Changes Helper
+        
         /// <summary>
-        /// Grows the selected feature from the current selection.
-        /// Uses hexagonal cell expansion with the selected cell collection.
+        /// Applies changes if auto-apply is enabled.
         /// </summary>
-        void GrowFeatureFromProbe() {
-            if (_selectedFeature == null) {
-                EditorUtility.DisplayDialog("No Feature", "No feature selected to grow.", "OK");
-                return;
+        void ApplyChangesIfAuto() {
+            if (!_applyChangesAutomatically || _selectedFeature == null) return;
+            
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return;
+            
+            Undo.RecordObject(featuresManager, "Auto Apply Feature Changes");
+            
+            var featureObject = GetFeatureObject(_selectedFeature.ID);
+            if (featureObject != null) {
+                Undo.RecordObject(featureObject, "Auto Apply Feature Changes");
+                EditorUtility.SetDirty(featureObject);
             }
-
-            if (_currentSelection == null || _currentSelectionCells == null || _currentSelectionCells.Count == 0) {
-                EditorUtility.DisplayDialog("No Selection", "No cell selection available. Use Interaction tools to select a cell first.", "OK");
-                return;
-            }
-
-            if (FeatureOperations.GrowFeatureFromProbe(_selectedFeature, _growthRadius, _growthRandomness, _planetSettings)) SceneView.RepaintAll();
+            
+            featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+            EditorUtility.SetDirty(featuresManager);
+            SceneView.RepaintAll();
         }
-
+        
+        #endregion
+        
         #region Interaction Helpers
         void AutoFindInteractionTargets() {
             _planetSettings ??= TryGetPlanetSettings();

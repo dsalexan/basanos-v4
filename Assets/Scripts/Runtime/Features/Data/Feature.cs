@@ -50,10 +50,11 @@ namespace Basanos.Runtime.Features.Data {
         public FeatureType Type;
 
         /// <summary>
-        /// Base polygon defining the feature's boundary.
+        /// All polygons defining the feature's boundary.
+        /// Supports multiple unconnected regions.
         /// Stored as normalized cartesian direction vectors.
         /// </summary>
-        public List<Double3> SphericalPolygon;
+        public List<List<Double3>> SphericalPolygons = new();
 
         public TemporalRange TemporalRange;
         
@@ -170,7 +171,7 @@ namespace Basanos.Runtime.Features.Data {
             Type = FeatureType.Craton;
             VisualColor = Color.gray;
             //
-            SphericalPolygon = new List<Double3>();
+            SphericalPolygons = new List<List<Double3>>();
             //
             TemporalRange = new ();
             //
@@ -185,7 +186,7 @@ namespace Basanos.Runtime.Features.Data {
             Type = type;
             VisualColor = color;
             //
-            SphericalPolygon = sphericalPolygon;
+            SphericalPolygons = new List<List<Double3>> { sphericalPolygon };
             //
             TemporalRange = new TemporalRange() {
                 StartTimestamp = temporalRange.StartTimestamp,
@@ -203,7 +204,7 @@ namespace Basanos.Runtime.Features.Data {
             Type = type;
             VisualColor = color;
             //
-            SphericalPolygon = sphericalPolygon;
+            SphericalPolygons = new List<List<Double3>> { sphericalPolygon };
             //
             TemporalRange = temporalRange;
             //
@@ -255,7 +256,29 @@ namespace Basanos.Runtime.Features.Data {
 
         #region Cells
 
-        public CellCollection BuildCellCollection(int resolution) => CellCollection.FromPolygon(resolution, SphericalPolygon);
+        public CellCollection BuildCellCollection(int resolution) {
+            if (SphericalPolygons.Count == 0) return new CellCollection(resolution);
+            
+            var combined = new CellCollection(resolution);
+            foreach (var polygon in SphericalPolygons) {
+                var partial = CellCollection.FromPolygon(resolution, polygon);
+                if (partial != null) combined.Set.UnionWith(partial.Set);
+            }
+            combined.Boundary = combined.TraceBoundary();
+            return combined;
+        }
+        
+        public int GetCellCount(int resolution) => BuildCellCollection(resolution).Set.Count;
+        
+        /// <summary>
+        /// Calculates approximate area in km² assuming Earth radius.
+        /// </summary>
+        public double GetAreaKm2(int resolution) {
+            const double EarthSurfaceAreaKm2 = 510.1e6;
+            int totalCells = (10 * (1 << (2 * resolution))) + 2; // Icosahedron cell count formula
+            double cellAreaKm2 = EarthSurfaceAreaKm2 / totalCells;
+            return GetCellCount(resolution) * cellAreaKm2;
+        }
 
         public Dictionary<int, MaterialData> BuildMaterialMap(CellCollection cellCollection) {
             var map = new Dictionary<int, MaterialData>();

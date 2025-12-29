@@ -35,7 +35,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
         public EdgeFailureAnalysisResult AnalyzeInternal(Feature feature, EdgeFailureAnalysisSettings settings) {
             var velocityResolver = new VelocityResolver();
             
-            CellCollection cells = CellCollection.FromPolygon(settings.Resolution, feature.SphericalPolygon);
+            CellCollection cells = feature.BuildCellCollection(settings.Resolution);
             Dictionary<int, MaterialData> materials = feature.BuildMaterialMap(cells);
             var velocities = velocityResolver.ComputeCellVelocities(cells, materials, feature.Forces, settings.TimeScale);
 
@@ -62,7 +62,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
             ComputeHalfEdgeAnalysis(ref result, dual, cells.Set, materials, settings.ObliqueThreshold);
 
             // Step C: Cluster cells into groups based on residual velocity similarity
-            ClusterCells(ref result, dual, cells.Set, settings.ClusteringThreshold);
+            ClusterCells(ref result, dual, cells.Set, settings.ClusteringThreshold, settings.MagnitudeRatioThreshold);
             
             result.Success = true;
             return result;
@@ -192,12 +192,28 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
             return record;
         }
 
-        private void ClusterCells(ref EdgeFailureAnalysisResult edgeFailureAnalysisResult, Dual topology, HashSet<int> cells, double clusterThreshold) {
+        private void ClusterCells(ref EdgeFailureAnalysisResult edgeFailureAnalysisResult, Dual topology, HashSet<int> cells, double clusterThreshold, double magnitudeRatioThreshold) {
             var residuals = edgeFailureAnalysisResult.RigidFit.CellResiduals;
+            var rigidVelocities = edgeFailureAnalysisResult.RigidFit.CellRigidVelocities;
             edgeFailureAnalysisResult.Clustering = new CellClusteringResult();
             
             // Use MeanSpeed as the base: if residuals are small compared to overall motion, cells move together
             double absoluteThreshold = clusterThreshold * Math.Max(edgeFailureAnalysisResult.RigidFit.MeanSpeed, Double3.kEpsilon);
+            
+            // Pre-compute residual-to-rigid ratio for each cell
+            // This ratio indicates how much a cell deviates from rigid motion:
+            // - Low ratio (near 0): Cell is moving rigidly with the feature
+            // - High ratio (near 1 or above): Cell is "snapping away" / significantly deforming
+            var residualRatios = new Dictionary<int, double>();
+            foreach (int cell in cells) {
+                if (!residuals.TryGetValue(cell, out Double3 vRes)) continue;
+                if (!rigidVelocities.TryGetValue(cell, out Double3 vRigid)) continue;
+                
+                double rigidMag = vRigid.magnitude;
+                double residualMag = vRes.magnitude;
+                double ratio = rigidMag > Double3.kEpsilon ? residualMag / rigidMag : 0;
+                residualRatios[cell] = ratio;
+            }
             
             // Initialize Union-Find structure
             var uf = new UnionFind<int>();
@@ -215,9 +231,19 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
                     if (cell >= neighbour) continue; // Only process each edge once (cell < neighbour)
                     if (!residuals.TryGetValue(neighbour, out Double3 vNeighbour)) continue;
                     
-                    // Check velocity similarity
+                    // Check 1: Velocity vector similarity (existing criterion)
                     double diff = (vCell - vNeighbour).magnitude;
-                    if (diff < absoluteThreshold) uf.Union(cell, neighbour);
+                    if (diff >= absoluteThreshold) continue;
+                    
+                    // Check 2: Magnitude ratio similarity (new criterion)
+                    // Only cluster if both cells have similar residual/rigid ratios
+                    double ratioCell = residualRatios.TryGetValue(cell, out var rC) ? rC : 0;
+                    double ratioNeighbour = residualRatios.TryGetValue(neighbour, out var rN) ? rN : 0;
+                    
+                    if (Math.Abs(ratioCell - ratioNeighbour) >= magnitudeRatioThreshold) continue;
+                    
+                    // Both checks passed - union the cells
+                    uf.Union(cell, neighbour);
                 }
             }
             

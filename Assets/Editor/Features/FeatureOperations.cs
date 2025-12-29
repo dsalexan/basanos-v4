@@ -8,6 +8,7 @@ using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -46,7 +47,7 @@ namespace Basanos.Editor.Features {
             // Create BarycentricPolygon from cell, then convert to BasePolygon
             var collection = new CellCollection(resolution, cell.Index);
             collection.Boundary = collection.TraceBoundary();
-            newFeature.SphericalPolygon = collection.ToPolygon();
+            newFeature.SphericalPolygons = new List<List<Double3>> { collection.ToPolygon() };
 
             featuresManager.AddFeature(newFeature);
 
@@ -82,32 +83,12 @@ namespace Basanos.Editor.Features {
             return planetSettings.GetResolution();
         }
 
-        /// <summary>
-        /// Grows a feature from its current polygon.
-        /// Uses hexagonal cell expansion with configurable radius and randomness.
-        /// </summary>
-        public static bool GrowFeatureFromProbe(Feature feature, int growthRadius, float growthRandomness, PlanetSettings planetSettings = null) {
-            if (feature == null) {
-                EditorUtility.DisplayDialog("Error", "No feature provided.", "OK");
-                return false;
-            }
 
-            try {
-                if (!TryBuildCollection(feature, planetSettings, "grow", out var collection)) return false;
-                collection.Set = collection.Grow(growthRadius, new (growthRandomness));
-                collection.Boundary = collection.TraceBoundary();
-                return ApplyPolygonUpdate(feature, collection, "grow");
-            } catch (System.Exception e) {
-                EditorUtility.DisplayDialog("Error", $"Failed to grow feature: {e.Message}", "OK");
-                Debug.LogError($"Error growing feature: {e}");
-                return false;
-            }
-        }
 
         /// <summary>
-        /// Expands a feature by one neighbour ring with optional randomness.
+        /// Expands a feature by neighbour rings with optional randomness.
         /// </summary>
-        public static bool GrowFeatureRing(Feature feature, float growthRandomness, PlanetSettings planetSettings = null) {
+        public static bool GrowFeatureRing(Feature feature, int radius, float growthRandomness, PlanetSettings planetSettings = null) {
             if (feature == null) {
                 EditorUtility.DisplayDialog("Error", "No feature provided.", "OK");
                 return false;
@@ -115,17 +96,16 @@ namespace Basanos.Editor.Features {
 
             if (!TryBuildCollection(feature, planetSettings, "grow", out var collection)) return false;
 
-            // collection.ApplyGrowRing(growthRandomness);
-            collection.Set = collection.Grow(1, new (CellCollection.FrontierType.Random, growthRandomness));
+            collection.Set = collection.Grow(radius, new (CellCollection.FrontierType.Random, growthRandomness));
             collection.Boundary = collection.TraceBoundary();
             
             return ApplyPolygonUpdate(feature, collection, "grow");
         }
 
         /// <summary>
-        /// Shrinks a feature by probabilistically removing its boundary ring.
+        /// Shrinks a feature by probabilistically removing its boundary ring(s).
         /// </summary>
-        public static bool ShrinkFeatureRing(Feature feature, float growthRandomness, PlanetSettings planetSettings = null) {
+        public static bool ShrinkFeatureRing(Feature feature, int radius, float growthRandomness, PlanetSettings planetSettings = null) {
             if (feature == null) {
                 EditorUtility.DisplayDialog("Error", "No feature provided.", "OK");
                 return false;
@@ -133,10 +113,70 @@ namespace Basanos.Editor.Features {
 
             if (!TryBuildCollection(feature, planetSettings, "shrink", out var collection)) return false;
 
-            collection.Set = collection.Shrink(1, new(CellCollection.FrontierType.Random, growthRandomness));
+            collection.Set = collection.Shrink(radius, new(CellCollection.FrontierType.Random, growthRandomness));
             collection.Boundary = collection.TraceBoundary();
             
             return ApplyPolygonUpdate(feature, collection, "shrink");
+        }
+        
+        /// <summary>
+        /// Grows feature by adding cells around the currently selected cells.
+        /// Unlike boundary growth, this adds cells regardless of feature boundary.
+        /// </summary>
+        public static bool GrowFromSelection(Feature feature, HashSet<int> selectedCells, int radius, float randomness, PlanetSettings planetSettings) {
+            if (feature == null || selectedCells == null || selectedCells.Count == 0) {
+                EditorUtility.DisplayDialog("Error", "No feature or selection provided.", "OK");
+                return false;
+            }
+            
+            int resolution = GetResolution(planetSettings);
+            var dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            
+            // Start from selected cells and grow outward
+            var selectionCollection = new CellCollection(dual, selectedCells);
+            var grownCells = selectionCollection.Grow(radius, new(CellCollection.FrontierType.Random, randomness));
+            
+            // Merge with existing feature cells
+            if (!TryBuildCollection(feature, planetSettings, "grow from selection", out var featureCollection)) {
+                // Feature has no cells yet, use grown selection directly
+                featureCollection = new CellCollection(resolution);
+            }
+            
+            featureCollection.Set.UnionWith(grownCells);
+            featureCollection.Boundary = featureCollection.TraceBoundary();
+            
+            return ApplyPolygonUpdate(feature, featureCollection, "grow from selection");
+        }
+        
+        /// <summary>
+        /// Shrinks feature by removing selected cells and their neighbors up to radius.
+        /// </summary>
+        public static bool ShrinkFromSelection(Feature feature, HashSet<int> selectedCells, int radius, float randomness, PlanetSettings planetSettings) {
+            if (feature == null || selectedCells == null || selectedCells.Count == 0) {
+                EditorUtility.DisplayDialog("Error", "No feature or selection provided.", "OK");
+                return false;
+            }
+            
+            int resolution = GetResolution(planetSettings);
+            var dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            
+            // Start from selected cells and grow outward to find cells to remove
+            var selectionCollection = new CellCollection(dual, selectedCells);
+            var cellsToRemove = selectionCollection.Grow(radius, new(CellCollection.FrontierType.Random, randomness));
+            
+            // Remove from feature cells
+            if (!TryBuildCollection(feature, planetSettings, "shrink from selection", out var featureCollection)) return false;
+            
+            featureCollection.Set.ExceptWith(cellsToRemove);
+            
+            if (featureCollection.Set.Count == 0) {
+                EditorUtility.DisplayDialog("Error", "Cannot shrink feature to zero cells.", "OK");
+                return false;
+            }
+            
+            featureCollection.Boundary = featureCollection.TraceBoundary();
+            
+            return ApplyPolygonUpdate(feature, featureCollection, "shrink from selection");
         }
 
 
@@ -159,7 +199,7 @@ namespace Basanos.Editor.Features {
         static bool TryBuildCollection(Feature feature, PlanetSettings planetSettings, string context, out CellCollection collection) {
             collection = null;
             int resolution = GetResolution(planetSettings);
-            collection = CellCollection.FromPolygon(resolution, feature.SphericalPolygon);
+            collection = feature.BuildCellCollection(resolution);
             if (collection == null || collection.Set == null || collection.Set.Count == 0) {
                 EditorUtility.DisplayDialog("Error", $"Feature has no valid cells to {context}.", "OK");
                 return false;
@@ -168,13 +208,13 @@ namespace Basanos.Editor.Features {
         }
 
         static bool ApplyPolygonUpdate(Feature feature, CellCollection collection, string context) {
-            var polygon = collection.ToPolygon();
-            if (polygon == null || polygon.Count < 3) {
+            var polygons = collection.ToPolygons();
+            if (polygons == null || polygons.Count == 0 || polygons.All(p => p.Count < 3)) {
                 EditorUtility.DisplayDialog("Error", $"{context} produced an invalid boundary (less than 3 vertices).", "OK");
                 return false;
             }
 
-            feature.SphericalPolygon = polygon;
+            feature.SphericalPolygons = polygons;
             var featuresManager = FeaturesManager.Instance;
             if (featuresManager != null) {
                 featuresManager.UpdateFeatureVisualization(feature.ID);

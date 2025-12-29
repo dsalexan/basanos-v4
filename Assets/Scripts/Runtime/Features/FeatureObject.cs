@@ -37,10 +37,10 @@ namespace Basanos.Runtime.Planet {
         [SerializeField]
         private PlanetMeshSettings.EdgeColorMode _edgeColorMode = PlanetMeshSettings.EdgeColorMode.FlatColor;
         
-        [Tooltip("Inset distance for cell edge borders (in radians on unit sphere).")]
+        [Tooltip("Inset distance for cell edge borders as percentage of cell radius (0-1).")]
         [SerializeField]
-        [Range(0.001f, 0.05f)]
-        private float _edgeInsetDistance = 0.01f;
+        [Range(0.01f, 0.5f)]
+        private float _edgeInsetPercentage = 0.2f;
         
         // Custom edge colors for EdgeColorMode.Custom
         // Key: (cellIndex, neighbourIndex, innerEdgeIndex) where innerEdgeIndex is 0, 1, or 2
@@ -211,8 +211,8 @@ namespace Basanos.Runtime.Planet {
         /// Gets the cell collection for this feature (lazily created).
         /// </summary>
         public CellCollection GetCellCollection(int resolution) {
-            if (_cellCollection == null && Feature?.SphericalPolygon != null) {
-                _cellCollection = CellCollection.FromPolygon(resolution, Feature.SphericalPolygon);
+            if (_cellCollection == null && Feature?.SphericalPolygons != null && Feature.SphericalPolygons.Count > 0) {
+                _cellCollection = Feature.BuildCellCollection(resolution);
             }
             return _cellCollection;
         }
@@ -601,13 +601,13 @@ namespace Basanos.Runtime.Planet {
         /// Tracks cell-to-vertex mapping for stress visualization.
         /// </summary>
         void GenerateMesh(int resolution, float sphereRadius) {
-            if (Feature?.SphericalPolygon == null || Feature.SphericalPolygon.Count < 3) {
-                Debug.LogWarning($"Feature {Feature?.ID} has invalid polygon (need at least 3 vertices).");
+            if (Feature?.SphericalPolygons == null || Feature.SphericalPolygons.Count == 0) {
+                Debug.LogWarning($"Feature {Feature?.ID} has invalid polygon (need at least one polygon).");
                 return;
             }
 
-            // Create BarycentricPolygon from base polygon
-            _cellCollection = CellCollection.FromPolygon(resolution, Feature.SphericalPolygon);
+            // Create CellCollection from all feature polygons
+            _cellCollection = Feature.BuildCellCollection(resolution);
             if (_cellCollection == null) {
                 Debug.LogError($"Failed to create cell collection from polygon for feature {Feature.ID}");
                 return;
@@ -637,9 +637,10 @@ namespace Basanos.Runtime.Planet {
                 for (int i = 0; i < boundaryCount; i++) {
                     var boundaryPoint = cell.Boundary[i];
 
-                    // Calculate arc distance for t interpolation
+                    // Calculate arc distance (cell radius) for t interpolation
                     double arcDistance = Math.Acos(Math.Clamp(Double3.Dot(boundaryPoint, centre), -1.0, 1.0));
-                    double tFullInset = Math.Clamp(_edgeInsetDistance / arcDistance, 0, 1);
+                    // double tFullInset = Math.Clamp(_edgeInsetDistance / arcDistance, 0, 1);
+                    double tFullInset = Math.Clamp(_edgeInsetPercentage, 0, 1);
                     
                     for (int r = 0; r <= InnerEdgeCount; r++) {
                         Double3 ringPoint = boundaryPoint; // (r == 0) -> ringPoint = boundaryPoint; // Outer (on the boundary)
@@ -733,12 +734,14 @@ namespace Basanos.Runtime.Planet {
                 
                 // Compute inset positions (slerp towards offset)
                 double arcDistanceA = Math.Acos(Math.Clamp(Double3.Dot(a.Centroid, a.Offset), -1.0, 1.0));
-                double ta = Math.Clamp(_edgeInsetDistance / arcDistanceA, 0, 1);
+                // double ta = Math.Clamp(_edgeInsetDistance / arcDistanceA, 0, 1);
+                double ta = Math.Clamp(_edgeInsetPercentage, 0, 1);
                 var insetA = Double3.SlerpUnclamped(a.Centroid, a.Offset, ta);
                 var innerA = (insetA * sphereRadius).ToVector3();
                 
                 double arcDistanceB = Math.Acos(Math.Clamp(Double3.Dot(b.Centroid, b.Offset), -1.0, 1.0));
-                double tb = Math.Clamp(_edgeInsetDistance / arcDistanceB, 0, 1);
+                // double tb = Math.Clamp(_edgeInsetDistance / arcDistanceB, 0, 1);
+                double tb = Math.Clamp(_edgeInsetPercentage, 0, 1);
                 var insetB = Double3.SlerpUnclamped(b.Centroid, b.Offset, tb);
                 var innerB = (insetB * sphereRadius).ToVector3();
                 

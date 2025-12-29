@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using Basanos.Runtime.Planet;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Timeline;
+using Basanos.Utilities.Mathematics;
 
 namespace Basanos.Editor {
     /// <summary>
@@ -901,7 +902,7 @@ namespace Basanos.Editor {
             }
         }
 
-        static void OnSelectionChanged(CellRegionSpec? spec, HashSet<int> cells) {
+        static void OnSelectionChanged(CellRegionSpec? spec, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
             UpdateCellColors(cells);
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -20,7 +21,7 @@ namespace Basanos.Interaction.Runtime {
         /// UnityEvent wrapper so you can hook listeners in the Inspector.
         /// </summary>
         [Serializable]
-        public class RegionChangedEvent : UnityEvent<CellRegionSpec?, HashSet<int>> { }
+        public class RegionChangedEvent : UnityEvent<CellRegionSpec?, HashSet<int>, int, Double3> { }
 
         #endregion
 
@@ -56,9 +57,11 @@ namespace Basanos.Interaction.Runtime {
 
         /// <summary>Current region as a set of cell indices.</summary>
         public HashSet<int> SelectedRegionCells { get; private set; } = new HashSet<int>();
+        public int SelectedAnchorCell { get; private set; }
+        public Double3 SelectedAnchorPosition { get; private set; }
 
         /// <summary>C# event version of region-changed, for code subscribers.</summary>
-        public event Action<CellRegionSpec?, HashSet<int>> SelectedRegionChanged;
+        public event Action<CellRegionSpec?, HashSet<int>, int, Double3> SelectedRegionChanged;
         
         //
 
@@ -78,12 +81,13 @@ namespace Basanos.Interaction.Runtime {
 
         private bool _hasSelectedVertex;
         private Vertex _selectedVertex;
+        private Double3 _selectedPosition;
 
         //
         
         private bool _hasHoveredVertex;
-        
         private Vertex _hoveredVertex;
+        private Double3 _hoveredPosition;
         
         //
         
@@ -117,7 +121,8 @@ namespace Basanos.Interaction.Runtime {
         /// Sets the center vertex of the selection. This usually comes from user input
         /// (e.g. picking a point on the sphere).
         /// </summary>
-        public void SetSelectedVertex(Vertex vertex, bool rebuild = true) {
+        public void SetSelectedVertex(Double3 sphereSurfacePosition, Vertex vertex, bool rebuild = true) {
+            _selectedPosition = sphereSurfacePosition;
             _selectedVertex = vertex;
             _hasSelectedVertex = true;
 
@@ -128,7 +133,8 @@ namespace Basanos.Interaction.Runtime {
         /// Sets the center vertex of the selection. This usually comes from user input
         /// (e.g. picking a point on the sphere).
         /// </summary>
-        public void SetHoveredVertex(Vertex vertex, bool rebuild = true) {
+        public void SetHoveredVertex(Double3 sphereSurfacePosition, Vertex vertex, bool rebuild = true) {
+            _hoveredPosition = sphereSurfacePosition;
             _hoveredVertex = vertex;
             _hasHoveredVertex = true;
 
@@ -164,12 +170,12 @@ namespace Basanos.Interaction.Runtime {
             if (!IsEnabled && notifyIfDisabled) {
                 // Optionally broadcast "empty" selection when disabling.
                 SelectedRegionCells.Clear();
-                SelectedRegionChanged?.Invoke(null, SelectedRegionCells);
-                OnSelectedRegionChangedEvent?.Invoke(null, SelectedRegionCells);
+                SelectedRegionChanged?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
+                OnSelectedRegionChangedEvent?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
 
                 HoveredRegionCells.Clear();
                 HoveredRegionChanged?.Invoke(null, HoveredRegionCells);
-                OnHoveredRegionChangedEvent?.Invoke(null, SelectedRegionCells);
+                OnHoveredRegionChangedEvent?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
             }
         }
 
@@ -191,15 +197,17 @@ namespace Basanos.Interaction.Runtime {
             
             if (!_hasSelectedVertex) {
                 SelectedRegionCells.Clear();
-                SelectedRegionChanged?.Invoke(null, SelectedRegionCells);
-                OnSelectedRegionChangedEvent?.Invoke(null, SelectedRegionCells);
+                SelectedRegionChanged?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
+                OnSelectedRegionChangedEvent?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
             }
             
             SelectedRegionSpec = selectionSettings.BuildSpec(_selectedVertex);
             SelectedRegionCells = SelectedRegionSpec.BuildRegion(topology);
+            SelectedAnchorCell = topology.GetCellByVertex(_selectedVertex).Index;
+            SelectedAnchorPosition = _selectedPosition;
             
-            SelectedRegionChanged?.Invoke(SelectedRegionSpec, SelectedRegionCells);
-            OnSelectedRegionChangedEvent?.Invoke(SelectedRegionSpec, SelectedRegionCells);
+            SelectedRegionChanged?.Invoke(SelectedRegionSpec, SelectedRegionCells, SelectedAnchorCell, SelectedAnchorPosition);
+            OnSelectedRegionChangedEvent?.Invoke(SelectedRegionSpec, SelectedRegionCells, SelectedAnchorCell, SelectedAnchorPosition);
         }
 
         private void RebuildHoveredRegion() {
@@ -217,14 +225,14 @@ namespace Basanos.Interaction.Runtime {
             if (!_hasHoveredVertex) {
                 HoveredRegionCells.Clear();
                 HoveredRegionChanged?.Invoke(null, HoveredRegionCells);
-                OnHoveredRegionChangedEvent?.Invoke(null, SelectedRegionCells);
+                OnHoveredRegionChangedEvent?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
             }
             
             HoveredRegionSpec = selectionSettings.BuildSpec(_hoveredVertex);
             HoveredRegionCells = HoveredRegionSpec.BuildRegion(topology);
             
             HoveredRegionChanged?.Invoke(HoveredRegionSpec, HoveredRegionCells);
-            OnHoveredRegionChangedEvent?.Invoke(HoveredRegionSpec, SelectedRegionCells);
+            OnHoveredRegionChangedEvent?.Invoke(HoveredRegionSpec, SelectedRegionCells, -1, Double3.zero);
         }
 
         #endregion

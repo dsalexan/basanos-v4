@@ -121,7 +121,7 @@ namespace Basanos.Runtime.Planet {
                 if (Timeline.Instance != null && !Timeline.Instance.IsFeatureActive(feature)) continue;
 
                 // Get cell collection for this feature
-                var cellCollection = CellCollection.FromPolygon(resolution, feature.SphericalPolygon);
+                var cellCollection = feature.BuildCellCollection(resolution);
                 if (cellCollection == null) continue;
 
                 // Map each cell in the feature to its visual color

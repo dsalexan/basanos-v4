@@ -201,8 +201,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                     result.Success = true;
                     result.ErrorMessage = "No split needed - feature remains connected.";
                     
-                    if (result.ComponentCount == 1)
-                        result.ComponentPolygons.Add(feature.SphericalPolygon);
+                    if (result.ComponentCount == 1 && feature.SphericalPolygons.Count > 0)
+                        result.ComponentPolygons.Add(feature.SphericalPolygons[0]);
                     return result;
                 }
                 
@@ -256,8 +256,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
                     result.Success = true;
                     result.ErrorMessage = "No split needed - feature remains connected.";
                     
-                    if (result.ComponentCount == 1)
-                        result.ComponentPolygons.Add(feature.SphericalPolygon);
+                    if (result.ComponentCount == 1 && feature.SphericalPolygons.Count > 0)
+                        result.ComponentPolygons.Add(feature.SphericalPolygons[0]);
                     return result;
                 }
                 
@@ -306,7 +306,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.TectonicFailure {
             
             // Update original feature with largest component (index 0)
             if (splitResult.ComponentPolygons.Count > 0 && splitResult.ComponentPolygons[0].Count >= 3)
-                originalFeature.SphericalPolygon = new List<Double3>(splitResult.ComponentPolygons[0]);
+                originalFeature.SphericalPolygons = new List<List<Double3>> { new List<Double3>(splitResult.ComponentPolygons[0]) };
             
             // Create new features for remaining components
             for (int i = 1; i < splitResult.ComponentCount; i++) {

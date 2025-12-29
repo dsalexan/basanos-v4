@@ -56,6 +56,8 @@ namespace Basanos.Editor.Features {
         private InteractionController _interactionController;
         private CellRegionSpec? CurrentSelection => _interactionController.SelectedRegionSpec;
         private HashSet<int> CurrentSelectionCells => _interactionController.SelectedRegionCells;
+        private int CurrentSelectionAnchorCell => _interactionController.SelectedAnchorCell;
+        private Double3 CurrentSelectionAnchorPosition => _interactionController.SelectedAnchorPosition;
         private bool HasSelection => CurrentSelection != null && CurrentSelectionCells != null && CurrentSelectionCells.Count > 0;
 
         // Velocity unit state
@@ -100,9 +102,7 @@ namespace Basanos.Editor.Features {
 
         #region Event Handlers
 
-        void HandleSelectionChanged(CellRegionSpec? selection, HashSet<int> cells) {
-            // _currentSelection = selection;
-            // _currentSelectionCells = cells;
+        void HandleSelectionChanged(CellRegionSpec? selection, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
             Repaint();
         }
 
@@ -158,7 +158,7 @@ namespace Basanos.Editor.Features {
                         
                         // Only show trench editing if there's a selected trench force
                         if (GetSelectedTrenchForce() != null) {
-                            DrawTrenchEndpointsInput();
+                            DrawTrenchPointsEditor();
                             EditorGUILayout.Space(5);
                             DrawTrenchVelocityInput();
                             EditorGUILayout.Space(5);

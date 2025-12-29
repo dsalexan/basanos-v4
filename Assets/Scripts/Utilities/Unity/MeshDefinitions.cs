@@ -48,8 +48,7 @@ namespace Basanos.Utilities.Unity {
 
     public struct TrenchDefinition {
         public float Radius;
-        public Double3 Start;
-        public Double3 End;
+        public System.Collections.Generic.List<Double3> Points;
         public float LineWidth;
         public float MarkerRadius;
         public int Segments;

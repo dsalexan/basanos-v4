@@ -127,13 +127,14 @@ namespace Basanos.Interaction.Runtime {
                 return;
             }
 
-            Vertex? vertex = RaycastToVertex(ray);
+            Vertex? vertex = RaycastToVertex(ray, out Double3 sphereSurfacePos);
             
             if (vertex.HasValue) {
                 hasHover = true;
                 hoveredVertex = vertex.Value;
+                hoveredPosition = sphereSurfacePos;
                 
-                controller.SetHoveredVertex(hoveredVertex, true);
+                controller.SetHoveredVertex(sphereSurfacePos, hoveredVertex, true);
                 OnHoverChanged?.Invoke(hoveredVertex);
                 
                 EnsureBrushRenderer();
@@ -152,31 +153,18 @@ namespace Basanos.Interaction.Runtime {
             if (settings == null || controller == null) return;
             if (!controller.IsEnabled) return;
 
-            float radius = settings.GetRadius();
-            Vertex? clickedVertex = RaycastToVertex(ray);
-
-            Double3 center = sphereTransform != null ? (Double3)sphereTransform.position : Double3.zero;
-
-            if (settings.ProjectionType == SphereProjectionType.Mollweide) {
-                if (Double3.RayPlaneIntersection(ray, center, Double3.forward, out Double3 planeHitPoint)) {
-                    Double3 localHit = planeHitPoint - center;
-                    
-                    // Check if point is inside the Mollweide ellipse boundary
-                    const double semiMajor = 2.8284271247461903; // 2√2
-                    const double semiMinor = 1.4142135623730951; // √2
-                    double nx = localHit.x / (semiMajor * radius);
-                    double ny = localHit.y / (semiMinor * radius);
-                    if (nx * nx + ny * ny <= 1.0) {
-                        OnPlaneClicked?.Invoke(planeHitPoint);
-                        if (clickedVertex.HasValue) ApplySelectionFromClick(clickedVertex.Value);
-                    }
+            Vertex? clickedVertex = RaycastToVertex(ray, out Double3 sphereSurfacePos);
+            
+            if (clickedVertex.HasValue) {
+                // Fire events based on projection type
+                Double3 center = sphereTransform != null ? (Double3)sphereTransform.position : Double3.zero;
+                if (settings.ProjectionType == SphereProjectionType.Mollweide) {
+                    OnPlaneClicked?.Invoke(sphereSurfacePos);
+                } else {
+                    OnSphereClicked?.Invoke(sphereSurfacePos);
                 }
-            } else {
-                if (Double3.RaySphereIntersection(ray, center, radius, out Double3 hitPoint)) {
-                    hoveredPosition = hitPoint;
-                    OnSphereClicked?.Invoke(hitPoint);
-                    if (clickedVertex.HasValue) ApplySelectionFromClick(clickedVertex.Value);
-                }
+                
+                ApplySelectionFromClick(sphereSurfacePos, clickedVertex.Value);
             }
         }
 
@@ -251,8 +239,10 @@ namespace Basanos.Interaction.Runtime {
 
         /// <summary>
         /// Raycasts to find the vertex under the given ray.
+        /// Also outputs the normalized sphere surface position (regardless of projection).
         /// </summary>
-        private Vertex? RaycastToVertex(Ray ray) {
+        private Vertex? RaycastToVertex(Ray ray, out Double3 sphereSurfacePos) {
+            sphereSurfacePos = Double3.zero;
             Double3 center = sphereTransform != null ? (Double3)sphereTransform.position : Double3.zero;
             float radius = settings.GetRadius();
             
@@ -268,11 +258,16 @@ namespace Basanos.Interaction.Runtime {
                     double ny = localHit.y / (semiMinor * radius);
                     if (nx * nx + ny * ny > 1.0) return null;
                     
+                    // Get sphere surface position from Mollweide unprojection
+                    var sphereDir = Mollweide.UnprojectScaled(localHit.x, localHit.y, radius);
+                    sphereSurfacePos = sphereDir ?? localHit.normalized;
+                    
                     return UnprojectMollweideToVertex(localHit);
                 }
             } else {
                 if (Double3.RaySphereIntersection(ray, center, radius, out Double3 hitPoint)) {
                     hoveredPosition = hitPoint;
+                    sphereSurfacePos = (hitPoint - center).normalized;
                     return WorldPositionToVertex(hitPoint, center);
                 }
             }
@@ -333,22 +328,14 @@ namespace Basanos.Interaction.Runtime {
         }
 
         /// <summary>
-        /// Commits the currently hovered vertex as the selected vertex.
-        /// </summary>
-        private void CommitHoveredSelection() {
-            if (!hasHover || controller == null) return;
-            controller.SetSelectedVertex(hoveredVertex, true);
-        }
-
-        /// <summary>
         /// Applies selection from a clicked vertex and keeps hover/brush in sync.
         /// </summary>
-        private void ApplySelectionFromClick(Vertex vertex) {
-            controller.SetSelectedVertex(vertex, true);
+        private void ApplySelectionFromClick(Double3 sphereSurfacePosition, Vertex vertex) {
+            controller.SetSelectedVertex(sphereSurfacePosition, vertex, true);
 
             hasHover = true;
             hoveredVertex = vertex;
-            controller.SetHoveredVertex(vertex, true);
+            controller.SetHoveredVertex(sphereSurfacePosition, vertex, true);
 
             if (controller.IsBrushEnabled) {
                 EnsureBrushRenderer();

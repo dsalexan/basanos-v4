@@ -24,6 +24,13 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
         /// less than threshold * meanVelocityMagnitude are merged into the same cluster.
         /// </summary>
         public double ClusteringThreshold { get; set; } = 0.3;
+        
+        /// <summary>
+        /// Maximum allowed difference in residual/rigid velocity ratio between adjacent cells for clustering.
+        /// Cells where |residual|/|rigid| differs by more than this won't cluster together.
+        /// This helps identify cells "snapping away" from the rigid motion.
+        /// </summary>
+        public double MagnitudeRatioThreshold { get; set; } = 0.5;
     }
     
     /// <summary>

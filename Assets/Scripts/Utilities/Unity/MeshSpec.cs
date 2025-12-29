@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 namespace Basanos.Utilities.Unity {
     public class MeshSpec {
         public List<Vector3> Vertices;
@@ -43,6 +44,11 @@ namespace Basanos.Utilities.Unity {
             var mesh = new Mesh {
                 name = name
             };
+            
+            // Use 32-bit indices for large meshes (over 65535 vertices)
+            if (Vertices.Count > 65535) {
+                mesh.indexFormat = IndexFormat.UInt32;
+            }
 
             mesh.SetVertices(Vertices);
             mesh.SetTriangles(Triangles, 0);

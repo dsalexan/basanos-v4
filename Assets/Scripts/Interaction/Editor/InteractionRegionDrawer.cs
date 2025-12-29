@@ -4,6 +4,7 @@ using Basanos.Interaction.Runtime.Rendering;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -59,7 +60,7 @@ namespace Basanos.Interaction.Editor {
 
         #region Event handlers
 
-        static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells) {
+        static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
             UpdateRenderer(spec, cells, Color.black, 20f);
         }
 
