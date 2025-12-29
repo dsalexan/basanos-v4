@@ -32,6 +32,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             bool showEdgeNormal,
             bool showEdgeTangent,
             bool fixedLength,
+            bool fixedRigidLength,
             double timeScale,
             Feature feature,
             int resolution,
@@ -53,7 +54,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 return;
             }
             
-            RenderVelocityArrows(result, showResiduals, showRigid, fixedLength, timeScale, feature, resolution, sphereRadius, projection);
+            RenderVelocityArrows(result, showResiduals, showRigid, fixedLength, fixedRigidLength, timeScale, feature, resolution, sphereRadius, projection);
             RenderEdgeVelocityArrows(result, showEdgeNormal, showEdgeTangent, fixedLength, timeScale, feature, resolution, sphereRadius, projection);
         }
         
@@ -65,6 +66,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             bool showResiduals,
             bool showRigid,
             bool fixedLength,
+            bool fixedRigidLength,
             double timeScale,
             Feature feature,
             int resolution,
@@ -100,26 +102,26 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             var cellCollection = feature.BuildCellCollection(resolution);
             var dual = cellCollection.Dual;
             
-            // 1. Build Residual Arrow Definitions (RED)
-            if (showResiduals) {
-                var residualDefinitions = new List<ArcArrowDefinition>();
-                foreach (var kvp in result.RigidFit.CellResiduals) {
-                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, fixedLength, 0.5f, out var def))
-                        residualDefinitions.Add(def);
+            // Calculate cell diameter for fixed scaling
+            int frequency = 1 << resolution;
+            double nCells = 10.0 * frequency * frequency + 2.0;
+            double cellDiameterRad = Math.Sqrt(4.0 / nCells) * 2.0;
+            
+            // Calculate max rigid velocity for proportional scaling
+            double maxRigidMag = 0.0;
+            if (fixedRigidLength) {
+                foreach (var kvp in result.RigidFit.CellRigidVelocities) {
+                    double mag = kvp.Value.magnitude;
+                    if (mag > maxRigidMag) maxRigidMag = mag;
                 }
-                Color redHalf = Color.red;
-                redHalf.a = 0.75f;
-                _residualArrowsBuilder.Build(planetProjection, residualDefinitions, redHalf);
-                _residualArrowsBuilder.gameObject.SetActive(true);
-            } else {
-                _residualArrowsBuilder.gameObject.SetActive(false);
             }
             
-            // 2. Build Rigid Arrow Definitions (BLACK)
+            // 1. Build Rigid Arrow Definitions (BLACK) - always fixed to cell diameter if fixedRigidLength
             if (showRigid) {
                 var rigidDefinitions = new List<ArcArrowDefinition>();
                 foreach (var kvp in result.RigidFit.CellRigidVelocities) {
-                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, fixedLength, 0.5f, out var def))
+                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, 
+                        fixedLength || fixedRigidLength, 0.0, 0.5f, out var def))
                         rigidDefinitions.Add(def);
                 }
                 Color blackHalf = Color.black;
@@ -129,9 +131,30 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             } else {
                 _rigidArrowsBuilder.gameObject.SetActive(false);
             }
+            
+            // 2. Build Residual Arrow Definitions (RED) - scaled proportionally if fixedRigidLength
+            if (showResiduals) {
+                var residualDefinitions = new List<ArcArrowDefinition>();
+                foreach (var kvp in result.RigidFit.CellResiduals) {
+                    // Calculate velocity scale for proportional rendering
+                    double velocityScale = fixedRigidLength && maxRigidMag > 1e-10 
+                        ? cellDiameterRad / maxRigidMag 
+                        : 0.0;
+                    
+                    if (TryBuildArrowDefinition(kvp.Key, kvp.Value, dual, sphereRadius, timeScale, resolution, 
+                        fixedLength, velocityScale, 0.5f, out var def))
+                        residualDefinitions.Add(def);
+                }
+                Color redHalf = Color.red;
+                redHalf.a = 0.75f;
+                _residualArrowsBuilder.Build(planetProjection, residualDefinitions, redHalf);
+                _residualArrowsBuilder.gameObject.SetActive(true);
+            } else {
+                _residualArrowsBuilder.gameObject.SetActive(false);
+            }
         }
 
-        private bool TryBuildArrowDefinition(int cellIndex, Double3 velocity, Dual dual, float sphereRadius, double timeScale, int resolution, bool fixedLength, float altitudeOffset, out ArcArrowDefinition def) {
+        private bool TryBuildArrowDefinition(int cellIndex, Double3 velocity, Dual dual, float sphereRadius, double timeScale, int resolution, bool fixedLength, double velocityScale, float altitudeOffset, out ArcArrowDefinition def) {
             def = default;
             double mag = velocity.magnitude;
             if (mag < 1e-10) return false;
@@ -142,11 +165,14 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             
             double arcLength;
             if (fixedLength) {
-                // Fixed length equivalent to a cell radius in current resolution
+                // Fixed length equivalent to a cell diameter
                 int frequency = 1 << resolution;
                 double nCells = 10.0 * frequency * frequency + 2.0;
                 double cellRadiusRad = Math.Sqrt(4.0 / nCells);
                 arcLength = cellRadiusRad * 2.0; // "Diameter"
+            } else if (velocityScale > 0) {
+                // Proportional scaling relative to rigid velocity
+                arcLength = mag * velocityScale;
             } else {
                 arcLength = mag * timeScale;
             }

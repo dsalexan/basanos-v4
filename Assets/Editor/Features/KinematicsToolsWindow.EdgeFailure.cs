@@ -58,6 +58,11 @@ namespace Basanos.Editor.Features {
             set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.FixedVelocityArrowsLength", value);
         }
         
+        private bool _fixedRigidVelocityLength {
+            get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.FixedRigidVelocityLength", false);
+            set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.FixedRigidVelocityLength", value);
+        }
+        
         private bool _showClusterVisualization {
             get => EditorPrefs.GetBool("KinematicsTools.EdgeFailure.ShowClusterVisualization", false);
             set => EditorPrefs.SetBool("KinematicsTools.EdgeFailure.ShowClusterVisualization", value);
@@ -394,6 +399,7 @@ namespace Basanos.Editor.Features {
             _showEdgeTangentVelocities = EditorGUILayout.Toggle("Show Edge Tangent Velocities (Blue)", _showEdgeTangentVelocities);
             EditorGUILayout.Space(3);
             _fixedVelocityArrowsLength = EditorGUILayout.Toggle("Fix Length to Cell Diameter", _fixedVelocityArrowsLength);
+            _fixedRigidVelocityLength = EditorGUILayout.Toggle("Fix Rigid to Cell, Scale Others", _fixedRigidVelocityLength);
             
             if (EditorGUI.EndChangeCheck())
                 UpdateVelocityArrows();
@@ -558,6 +564,7 @@ namespace Basanos.Editor.Features {
                 _showEdgeNormalVelocities,
                 _showEdgeTangentVelocities,
                 _fixedVelocityArrowsLength,
+                _fixedRigidVelocityLength,
                 _edgeFailureTimeScale,
                 _selectedFeature,
                 planetSettings.GetResolution(),
