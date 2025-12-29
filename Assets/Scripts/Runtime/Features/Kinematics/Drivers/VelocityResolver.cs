@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
@@ -9,60 +10,196 @@ using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics.Drivers {
     /// <summary>
-    /// Computes per-cell surface velocities from a feature's forces.
-    /// Accumulates contributions from all force types (point traction, trench, rotational)
-    /// and applies mobility scaling with tangent plane projection.
+    /// Computes per-cell surface velocities from driver features in the hierarchy.
+    /// Supports configurable force propagation directions (upwards, downwards, sideways).
     /// </summary>
     public class VelocityResolver {
         
+        #region Main API
+        
         /// <summary>
-        /// Computes per-cell surface velocities from the feature's forces.
+        /// Computes per-cell surface velocities for a target feature based on all affecting drivers in the hierarchy.
         /// </summary>
-        /// <param name="feature">The feature containing forces.</param>
-        /// <param name="cellCollection">The cell collection defining the domain.</param>
-        /// <param name="queryContext">Query context for cell data access.</param>
+        /// <param name="targetFeature">The geometry feature to compute velocities for.</param>
+        /// <param name="rootFeature">The root of the hierarchy (to find all drivers).</param>
+        /// <param name="cellCollection">The cell collection for the target feature.</param>
+        /// <param name="materials">Material data for mobility scaling.</param>
         /// <param name="velocityScale">Global scale factor for velocities.</param>
         /// <returns>Dictionary mapping cell indices to computed velocities.</returns>
-        public Dictionary<int, Double3> ComputeCellVelocities(CellCollection cellCollection, Dictionary<int, MaterialData> materials, Dictionary<KinematicDriverType, List<BaseKinematicDriver>> drivers, double velocityScale = 1.0) {
+        public Dictionary<int, Double3> ComputeCellVelocities(
+            Feature targetFeature,
+            Feature rootFeature,
+            CellCollection cellCollection,
+            Dictionary<int, MaterialData> materials,
+            double velocityScale = 1.0) {
+            
             // Initialize all cells with zero velocity
             var velocities = new Dictionary<int, Double3>();
             foreach (int cellIndex in cellCollection.Set) velocities[cellIndex] = Double3.zero;
             
-            // Accumulate velocity contributions from all drivers
-            var driverTypes = Enum.GetValues(typeof(KinematicDriverType));
-            foreach (KinematicDriverType driverType in driverTypes) {
-                if (!drivers.TryGetValue(driverType, out var typeDrivers) || typeDrivers == null || typeDrivers.Count == 0) 
-                    continue;
-
-                Action<CellCollection, Dictionary<int, Double3>, BaseKinematicDriver, double> accumulator = driverType switch {
-                    KinematicDriverType.RotationalAxisVelocity => AccumulateRotationalDriverVelocity,
-                    KinematicDriverType.PointVelocity => AccumulatePointDriverVelocity,
-                    KinematicDriverType.TrenchVelocity => AccumulateTrenchDriverVelocity,
-                    _ => throw new ArgumentException($"Unsupported driver type: {driverType}")
-                };
+            // Collect all drivers in the hierarchy
+            var allDrivers = rootFeature.GetAllDriversInSubtree();
+            
+            // Accumulate velocity contributions from all drivers that affect this target
+            foreach (var driverFeature in allDrivers) {
+                if (!DoesDriverAffect(driverFeature, targetFeature, rootFeature)) continue;
                 
-                foreach (var driver in typeDrivers) accumulator(cellCollection, velocities, driver, velocityScale);
+                AccumulateDriverVelocity(driverFeature, cellCollection, velocities, velocityScale);
             }
             
             // Apply mobility scaling and ensure tangent projection
             foreach (int cellIndex in cellCollection.Set) {
                 var cell = cellCollection.Dual.GetCell(cellIndex);
-                var material = materials[cell.Index];
+                if (!materials.TryGetValue(cell.Index, out var material)) continue;
                 
                 Double3 v = velocities[cellIndex];
-                
-                // Scale by mobility
                 Double3 v1 = v * material.Mobility;
-                v1 -= cell.Centre * Double3.Dot(v1, cell.Centre);  // Project to tangent plane (ensure no radial component)
+                v1 -= cell.Centre * Double3.Dot(v1, cell.Centre);  // Project to tangent plane
                 
                 velocities[cellIndex] = v1;
             }
             
             return velocities;
         }
-
-        private void AccumulateRotationalDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, BaseKinematicDriver _driver, double scale) {
-            RotationalAxisVelocityDriver driver = (RotationalAxisVelocityDriver)_driver;
+        
+        #endregion
+        
+        #region Propagation Logic
+        
+        /// <summary>
+        /// Determines if a driver affects a target feature based on propagation direction.
+        /// </summary>
+        public bool DoesDriverAffect(Feature driver, Feature target, Feature root) {
+            if (driver == target) return false;
+            if (!driver.HasDriverData) return false;
+            
+            var direction = driver.DriverData.PropagationDirection;
+            if (direction == ForcePropagationDirection.None) return false;
+            
+            // Sideways: same parent
+            if (direction.HasFlag(ForcePropagationDirection.Sideways)) {
+                if (AreSiblings(driver, target)) return true;
+            }
+            
+            // Upwards: is target an ancestor of driver?
+            if (direction.HasFlag(ForcePropagationDirection.Upwards)) {
+                if (IsAncestor(target, driver, root)) return true;
+            }
+            
+            // Downwards: is target a descendant of driver's parent (excluding driver's subtree)?
+            if (direction.HasFlag(ForcePropagationDirection.Downwards)) {
+                if (IsAffectedByDownwardsPropagation(driver, target, root)) return true;
+            }
+            
+            return false;
+        }
+        
+        /// <summary>
+        /// Returns true if a and b share the same parent.
+        /// </summary>
+        private bool AreSiblings(Feature a, Feature b) {
+            if (a == null || b == null) return false;
+            if (string.IsNullOrEmpty(a.ParentID) && string.IsNullOrEmpty(b.ParentID)) return true; // both roots
+            return a.ParentID == b.ParentID;
+        }
+        
+        /// <summary>
+        /// Returns true if potentialAncestor is an ancestor of feature.
+        /// </summary>
+        private bool IsAncestor(Feature potentialAncestor, Feature feature, Feature root) {
+            if (potentialAncestor == null || feature == null) return false;
+            
+            // Walk up from feature to root
+            Feature current = FindParent(feature, root);
+            while (current != null) {
+                if (current.ID == potentialAncestor.ID) return true;
+                current = FindParent(current, root);
+            }
+            
+            return false;
+        }
+        
+        /// <summary>
+        /// Returns true if target is affected by driver's downwards propagation.
+        /// Downwards means: target is a descendant of any of driver's siblings.
+        /// </summary>
+        private bool IsAffectedByDownwardsPropagation(Feature driver, Feature target, Feature root) {
+            // Find driver's parent
+            Feature driverParent = FindParent(driver, root);
+            if (driverParent == null) return false;
+            
+            // Check if target is a descendant of any sibling of driver
+            foreach (var sibling in driverParent.Children) {
+                if (sibling.ID == driver.ID) continue; // skip driver itself
+                if (sibling.ID == target.ID) return true; // direct sibling
+                if (IsDescendantOf(target, sibling)) return true;
+            }
+            
+            return false;
+        }
+        
+        /// <summary>
+        /// Returns true if target is a descendant of ancestor.
+        /// </summary>
+        private bool IsDescendantOf(Feature target, Feature ancestor) {
+            if (ancestor.Children == null) return false;
+            
+            foreach (var child in ancestor.Children) {
+                if (child.ID == target.ID) return true;
+                if (IsDescendantOf(target, child)) return true;
+            }
+            
+            return false;
+        }
+        
+        /// <summary>
+        /// Finds the parent of a feature within the hierarchy rooted at root.
+        /// </summary>
+        private Feature FindParent(Feature feature, Feature root) {
+            if (feature == null || root == null) return null;
+            if (string.IsNullOrEmpty(feature.ParentID)) return null;
+            
+            return FindFeatureById(root, feature.ParentID);
+        }
+        
+        /// <summary>
+        /// Recursively finds a feature by ID in the subtree.
+        /// </summary>
+        private Feature FindFeatureById(Feature root, string id) {
+            if (root.ID == id) return root;
+            
+            if (root.Children == null) return null;
+            foreach (var child in root.Children) {
+                var found = FindFeatureById(child, id);
+                if (found != null) return found;
+            }
+            
+            return null;
+        }
+        
+        #endregion
+        
+        #region Velocity Accumulation
+        
+        private void AccumulateDriverVelocity(Feature driverFeature, CellCollection cellCollection, Dictionary<int, Double3> velocities, double scale) {
+            if (!driverFeature.HasDriverData) return;
+            
+            var driverData = driverFeature.DriverData;
+            
+            switch (driverFeature.Type) {
+                case FeatureType.RotationalAxisDriver:
+                    AccumulateRotationalDriverVelocity(cellCollection, velocities, (RotationalAxisDriverData)driverData, scale);
+                    break;
+                case FeatureType.PointVelocityDriver:
+                    AccumulatePointDriverVelocity(cellCollection, velocities, (PointDriverData)driverData, scale);
+                    break;
+                case FeatureType.TrenchVelocityDriver:
+                    AccumulateTrenchDriverVelocity(cellCollection, velocities, (TrenchDriverData)driverData, scale);
+                    break;
+            }
+        }
+        
+        private void AccumulateRotationalDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, RotationalAxisDriverData driver, double scale) {
             if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return;
             
             Double3 axis = driver.GetRotationAxis(cellCollection.GetCentre());
@@ -78,8 +215,7 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
             }
         }
 
-        private void AccumulatePointDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, BaseKinematicDriver _driver, double scale) {
-            PointVelocityDriver driver = (PointVelocityDriver)_driver;
+        private void AccumulatePointDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, PointDriverData driver, double scale) {
             if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return;
             
             Double3 axis = driver.GetRotationAxis(cellCollection.GetCentre());
@@ -95,18 +231,15 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
             }
         }
 
-        private void AccumulateTrenchDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, BaseKinematicDriver _driver, double scale) {
-            TrenchVelocityDriver driver = (TrenchVelocityDriver)_driver;
+        private void AccumulateTrenchDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, TrenchDriverData driver, double scale) {
             if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return;
 
             foreach (var cellIndex in cellCollection.Set) {
                 var cell = cellCollection.Dual.GetCell(cellIndex);
                 
-                // Get traction direction from trench
                 Double3 tractionDir = driver.GetTractionDirection(cell.Centre);
                 if (tractionDir.sqrMagnitude < Double3.kEpsilon) continue;
                 
-                // Apply distance-based weighting
                 double dist = driver.GetDistanceToTrench(cell.Centre);
                 double weight = 1.0 / (1.0 + dist * dist * 10.0);
                 
@@ -114,8 +247,7 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                 velocities[cellIndex] += v_tangent;
             }
         }
+        
+        #endregion
     }
 }
-
-
-

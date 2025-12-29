@@ -4,8 +4,8 @@ using System.IO;
 using System.Linq;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
-using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Features.Timeline;
+using Basanos.Utilities.Mathematics;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -20,14 +20,12 @@ namespace Basanos.Runtime.Planet {
     [InitializeOnLoad]
     static class FeaturesManagerEditorReloadHandler {
         static FeaturesManagerEditorReloadHandler() {
-            // Subscribe to editor update to handle reload after domain reload completes
             EditorApplication.delayCall += OnDomainReloadComplete;
         }
 
         static void OnDomainReloadComplete() {
             if (Application.isPlaying) return;
             
-            // Find all FeaturesManager instances in the scene
             var managers = UnityEngine.Object.FindObjectsByType<FeaturesManager>(FindObjectsSortMode.None);
             foreach (var manager in managers) {
                 manager.EditorRebuildFeatures();
@@ -36,10 +34,10 @@ namespace Basanos.Runtime.Planet {
     }
 #endif
     #endregion
+    
     /// <summary>
     /// Manages all geological features and their GameObjects.
-    /// Responds to timeline changes by creating/destroying feature GameObjects.
-    /// Uses ScriptableObject for editor persistence and JSON for runtime persistence.
+    /// Supports hierarchical features with parent-child relationships.
     /// </summary>
     public class FeaturesManager : MonoBehaviour {
         #region Constants
@@ -54,8 +52,8 @@ namespace Basanos.Runtime.Planet {
         private FeaturesData _featuresData;
 
         /// <summary>
-        /// Runtime copy of features. In editor mode, this mirrors the ScriptableObject.
-        /// In runtime builds, this is loaded from/saved to JSON.
+        /// Runtime list of root features (features with no parent).
+        /// Child features are stored within their parent's Children list.
         /// </summary>
         private List<Feature> _runtimeFeatures = new();
 
@@ -64,9 +62,6 @@ namespace Basanos.Runtime.Planet {
         #endregion
 
         #region Properties
-        /// <summary>
-        /// Gets the singleton instance of FeaturesManager.
-        /// </summary>
         public static FeaturesManager Instance {
             get {
                 if (_instance == null) {
@@ -81,18 +76,15 @@ namespace Basanos.Runtime.Planet {
         }
 
         /// <summary>
-        /// Gets all features managed by this manager.
+        /// Gets all root features (features without parents).
         /// </summary>
         public IReadOnlyList<Feature> Features => _runtimeFeatures;
         
         /// <summary>
-        /// Event fired when a feature is removed. Parameter is the feature ID.
+        /// Event fired when a feature is removed.
         /// </summary>
         public event Action<string> OnFeatureRemoved;
 
-        /// <summary>
-        /// Gets the path to the runtime save file.
-        /// </summary>
         private string RuntimeSavePath => Path.Combine(Application.persistentDataPath, RUNTIME_SAVE_FILENAME);
         #endregion
 
@@ -105,31 +97,22 @@ namespace Basanos.Runtime.Planet {
             _instance = this;
 
             LoadFeatures();
-            DestroyAllFeatureObjects();  // Clean slate on reload
+            DestroyAllFeatureObjects();
             _isInitialized = true;
             
-            // Recreate features immediately to maintain parity with data
             UpdateActiveFeatures();
             if (Timeline.Instance != null) {
                 UpdateAllKinematics(Timeline.Instance.CurrentTime);
             }
         }
 
-        /// <summary>
-        /// Destroys all existing feature GameObjects and clears the dictionary.
-        /// Called on reload to ensure a clean slate before recreating features.
-        /// Preserves KinematicsManager and other non-feature children.
-        /// </summary>
         void DestroyAllFeatureObjects() {
             _activeFeatureObjects.Clear();
             
-            // Destroy all FeatureObject children, but preserve KinematicsManager
             var featureObjects = GetComponentsInChildren<FeatureObject>();
             foreach (var featureObject in featureObjects) {
                 if (featureObject != null && featureObject.gameObject != null) {
-                    // Skip if this object has KinematicsManager
                     if (featureObject.GetComponent<KinematicsVisualization>() != null) continue;
-                    
                     DestroyImmediate(featureObject.gameObject);
                 }
             }
@@ -157,18 +140,11 @@ namespace Basanos.Runtime.Planet {
         #endregion
 
         #region Persistence
-        /// <summary>
-        /// Loads features from the appropriate source based on the current context.
-        /// In editor: loads from ScriptableObject.
-        /// At runtime: loads from JSON if it exists, otherwise from ScriptableObject.
-        /// </summary>
         void LoadFeatures() {
             _runtimeFeatures.Clear();
 
 #if UNITY_EDITOR
-            // In editor, always use the ScriptableObject directly
             if (_featuresData != null) {
-                // Create a deep copy to avoid modifying the asset directly during play mode
                 if (Application.isPlaying) {
                     _runtimeFeatures = DeepCopyFeatures(_featuresData.Features);
                 } else {
@@ -176,39 +152,28 @@ namespace Basanos.Runtime.Planet {
                 }
             }
 #else
-            // In runtime build, try to load from JSON first
             if (File.Exists(RuntimeSavePath)) {
                 LoadFromJson();
             } else if (_featuresData != null) {
-                // Fall back to ScriptableObject data
                 _runtimeFeatures = DeepCopyFeatures(_featuresData.Features);
             }
 #endif
         }
 
-        /// <summary>
-        /// Saves features to the appropriate storage based on the current context.
-        /// </summary>
         public void SaveFeatures() {
             if (!_isInitialized) return;
 
 #if UNITY_EDITOR
             if (Application.isPlaying) {
-                // During play mode, save to JSON for runtime persistence
                 SaveToJson();
             } else {
-                // In edit mode, save to ScriptableObject
                 SaveToScriptableObject();
             }
 #else
-            // In runtime build, always save to JSON
             SaveToJson();
 #endif
         }
 
-        /// <summary>
-        /// Saves features to the ScriptableObject asset (editor only).
-        /// </summary>
         void SaveToScriptableObject() {
 #if UNITY_EDITOR
             if (_featuresData == null) {
@@ -216,7 +181,6 @@ namespace Basanos.Runtime.Planet {
                 return;
             }
 
-            // Copy the list first since _runtimeFeatures may reference the same list as _featuresData.Features
             var featuresToSave = new List<Feature>(_runtimeFeatures);
             
             _featuresData.ClearFeatures();
@@ -224,16 +188,12 @@ namespace Basanos.Runtime.Planet {
                 _featuresData.AddFeature(feature);
             }
             
-            // Restore the reference so future modifications go to the ScriptableObject
             _runtimeFeatures = _featuresData.Features;
             
             EditorUtility.SetDirty(_featuresData);
 #endif
         }
 
-        /// <summary>
-        /// Saves features to a JSON file for runtime persistence.
-        /// </summary>
         void SaveToJson() {
             try {
                 var wrapper = new FeaturesWrapper { Features = _runtimeFeatures };
@@ -244,9 +204,6 @@ namespace Basanos.Runtime.Planet {
             }
         }
 
-        /// <summary>
-        /// Loads features from a JSON file.
-        /// </summary>
         void LoadFromJson() {
             try {
                 var json = File.ReadAllText(RuntimeSavePath);
@@ -260,71 +217,68 @@ namespace Basanos.Runtime.Planet {
         }
 
         /// <summary>
-        /// Creates a deep copy of the features list.
+        /// Creates a deep copy of the features list, including all children recursively.
         /// </summary>
         List<Feature> DeepCopyFeatures(List<Feature> source) {
             if (source == null) return new List<Feature>();
 
             var copy = new List<Feature>(source.Count);
             foreach (var feature in source) {
-                // Deep copy temporal range (struct, so already a copy, but being explicit)
-                var temporalRangeCopy = new TemporalRange(feature.TemporalRange.StartTimestamp, feature.TemporalRange.EndTimestamp);
-
-                // Deep copy forces dictionary
-                var forcesCopy = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
-                if (feature.Forces != null) {
-                    foreach (var kvp in feature.Forces) {
-                        if (kvp.Value == null || kvp.Value.Count == 0) continue;
-                        
-                        var driversCopy = new List<BaseKinematicDriver>();
-                        foreach (var driver in kvp.Value) {
-                            BaseKinematicDriver driverCopy = driver switch {
-                                RotationalAxisVelocityDriver rotDriver => new RotationalAxisVelocityDriver(
-                                    rotDriver.Axis, 
-                                    rotDriver.Velocity, 
-                                    rotDriver.Color, 
-                                    rotDriver.IsPreviewVisible),
-                                
-                                PointVelocityDriver pointDriver => new PointVelocityDriver(
-                                    pointDriver.AnchorPoint, 
-                                    pointDriver.Velocity, 
-                                    pointDriver.Color, 
-                                    pointDriver.IsPreviewVisible),
-                                
-                                TrenchVelocityDriver trenchDriver => new TrenchVelocityDriver(
-                                    new System.Collections.Generic.List<Utilities.Mathematics.Double3>(trenchDriver.Points), 
-                                    trenchDriver.Velocity, 
-                                    trenchDriver.Color, 
-                                    trenchDriver.IsPreviewVisible),
-                                _ => throw new Exception($"Unknown driver type: {driver.GetType()}")
-                            };
-                            driversCopy.Add(driverCopy);
-                        }
-                        forcesCopy[kvp.Key] = driversCopy;
-                    }
-                }
-
-                var featureCopy = new Feature(
-                    feature.ID,
-                    feature.Type,
-                    feature.SphericalPolygons.Count > 0 ? new List<Utilities.Mathematics.Double3>(feature.SphericalPolygons[0]) : new List<Utilities.Mathematics.Double3>(),
-                    temporalRangeCopy,
-                    feature.VisualColor,
-                    forcesCopy
-                );
-                // Copy additional polygons
-                for (int i = 1; i < feature.SphericalPolygons.Count; i++) {
-                    featureCopy.SphericalPolygons.Add(new List<Utilities.Mathematics.Double3>(feature.SphericalPolygons[i]));
-                }
-
-                copy.Add(featureCopy);
+                copy.Add(DeepCopyFeature(feature));
             }
             return copy;
         }
-
+        
         /// <summary>
-        /// Marks the data as dirty, triggering auto-save in appropriate context.
+        /// Creates a deep copy of a single feature, including its children and driver data.
         /// </summary>
+        Feature DeepCopyFeature(Feature source) {
+            if (source == null) return null;
+            
+            var temporalRangeCopy = new TemporalRange(source.TemporalRange.StartTimestamp, source.TemporalRange.EndTimestamp);
+            
+            Feature copy;
+            
+            if (source.IsDriver && source.DriverData != null) {
+                // Deep copy driver data
+                DriverData driverDataCopy = source.DriverData switch {
+                    RotationalAxisDriverData rot => new RotationalAxisDriverData(
+                        rot.Axis, rot.Velocity, rot.Color, rot.IsPreviewVisible, rot.PropagationDirection),
+                    PointDriverData point => new PointDriverData(
+                        point.AnchorPoint, point.Velocity, point.Color, point.IsPreviewVisible, point.PropagationDirection),
+                    TrenchDriverData trench => new TrenchDriverData(
+                        new List<Double3>(trench.Points), trench.Velocity, trench.Color, trench.IsPreviewVisible, trench.PropagationDirection),
+                    _ => null
+                };
+                
+                copy = new Feature(source.ID, source.Type, driverDataCopy, temporalRangeCopy);
+            } else {
+                // Geometry or container feature
+                var polygonCopy = source.SphericalPolygons.Count > 0 
+                    ? new List<Double3>(source.SphericalPolygons[0]) 
+                    : new List<Double3>();
+                
+                copy = new Feature(source.ID, source.Type, polygonCopy, temporalRangeCopy, source.VisualColor);
+                
+                // Copy additional polygons
+                for (int i = 1; i < source.SphericalPolygons.Count; i++) {
+                    copy.SphericalPolygons.Add(new List<Double3>(source.SphericalPolygons[i]));
+                }
+            }
+            
+            copy.ParentID = source.ParentID;
+            
+            // Recursively copy children
+            if (source.Children != null) {
+                foreach (var child in source.Children) {
+                    var childCopy = DeepCopyFeature(child);
+                    copy.AddChild(childCopy);
+                }
+            }
+            
+            return copy;
+        }
+
         void MarkDirty() {
 #if UNITY_EDITOR
             if (!Application.isPlaying && _featuresData != null) {
@@ -333,62 +287,181 @@ namespace Basanos.Runtime.Planet {
 #endif
         }
 
-        /// <summary>
-        /// Clears the runtime save file.
-        /// </summary>
         public void ClearRuntimeSave() {
             if (File.Exists(RuntimeSavePath)) {
                 File.Delete(RuntimeSavePath);
             }
         }
 
-        /// <summary>
-        /// Wrapper class for JSON serialization of features list.
-        /// </summary>
         [Serializable]
         private class FeaturesWrapper {
             public List<Feature> Features = new();
         }
         #endregion
 
-        #region Event Handlers
-
+        #region Hierarchy Helpers
+        
         /// <summary>
-        /// Handles timeline changes by updating active features.
+        /// Finds a feature by ID anywhere in the hierarchy.
         /// </summary>
+        public Feature FindFeatureById(string id) {
+            foreach (var root in _runtimeFeatures) {
+                var found = FindFeatureByIdRecursive(root, id);
+                if (found != null) return found;
+            }
+            return null;
+        }
+        
+        private Feature FindFeatureByIdRecursive(Feature current, string id) {
+            if (current.ID == id) return current;
+            if (current.Children == null) return null;
+            
+            foreach (var child in current.Children) {
+                var found = FindFeatureByIdRecursive(child, id);
+                if (found != null) return found;
+            }
+            return null;
+        }
+        
+        /// <summary>
+        /// Gets the parent feature of a given feature.
+        /// </summary>
+        public Feature GetParent(Feature feature) {
+            if (feature == null || string.IsNullOrEmpty(feature.ParentID)) return null;
+            return FindFeatureById(feature.ParentID);
+        }
+        
+        /// <summary>
+        /// Sets the parent of a feature. Pass null to make it a root feature.
+        /// Handles removing from old parent/root and adding to new parent/root.
+        /// </summary>
+        public void SetParent(Feature child, Feature newParent) {
+            if (child == null) return;
+            if (newParent != null && child.ID == newParent.ID) return; // Can't parent to self
+            
+            // Remove from current parent or root list
+            var currentParent = GetParent(child);
+            if (currentParent != null) {
+                currentParent.RemoveChild(child.ID);
+            } else {
+                _runtimeFeatures.Remove(child);
+            }
+            
+            // Add to new parent or root list
+            if (newParent != null) {
+                newParent.AddChild(child);
+            } else {
+                child.ParentID = null;
+                if (!_runtimeFeatures.Contains(child)) {
+                    _runtimeFeatures.Add(child);
+                }
+            }
+            
+            MarkDirty();
+            UpdateActiveFeatures();
+        }
+        
+        /// <summary>
+        /// Moves a root-level feature to a specific position in the Features list.
+        /// </summary>
+        public void MoveFeatureInOrder(Feature feature, int newPosition) {
+            if (feature == null) return;
+            
+            int currentIndex = _runtimeFeatures.IndexOf(feature);
+            if (currentIndex < 0) return; // Not a root feature
+            if (currentIndex == newPosition) return; // Already at position
+            
+            newPosition = Mathf.Clamp(newPosition, 0, _runtimeFeatures.Count - 1);
+            
+            _runtimeFeatures.Remove(feature);
+            _runtimeFeatures.Insert(newPosition, feature);
+            
+            MarkDirty();
+        }
+        
+        /// <summary>
+        /// Gets all geometry features in the entire hierarchy.
+        /// </summary>
+        public List<Feature> GetAllGeometryFeatures() {
+            var result = new List<Feature>();
+            foreach (var root in _runtimeFeatures) {
+                CollectGeometryFeatures(root, result);
+            }
+            return result;
+        }
+        
+        private void CollectGeometryFeatures(Feature feature, List<Feature> result) {
+            if (feature.HasGeometry) result.Add(feature);
+            if (feature.Children == null) return;
+            foreach (var child in feature.Children) {
+                CollectGeometryFeatures(child, result);
+            }
+        }
+        
+        /// <summary>
+        /// Gets all driver features in the entire hierarchy.
+        /// </summary>
+        public List<Feature> GetAllDriverFeatures() {
+            var result = new List<Feature>();
+            foreach (var root in _runtimeFeatures) {
+                CollectDriverFeatures(root, result);
+            }
+            return result;
+        }
+        
+        private void CollectDriverFeatures(Feature feature, List<Feature> result) {
+            if (feature.IsDriver) result.Add(feature);
+            if (feature.Children == null) return;
+            foreach (var child in feature.Children) {
+                CollectDriverFeatures(child, result);
+            }
+        }
+        
+        #endregion
+
+        #region Event Handlers
         void HandleTimeChanged(double newTime) {
             UpdateActiveFeatures();
             UpdateAllKinematics(newTime);
         }
-
         #endregion
 
         #region Feature Updates
-        /// <summary>
-        /// Updates which features are visible based on current timeline.
-        /// Creates GameObjects for newly active features, destroys inactive ones.
-        /// </summary>
         void UpdateActiveFeatures() {
             var timeline = Timeline.Instance;
             if (timeline == null) return;
 
             var activeFeatureIDs = new HashSet<string>();
 
+            // Process all features recursively
             foreach (var feature in _runtimeFeatures) {
-                if (timeline.IsFeatureActive(feature)) {
-                    activeFeatureIDs.Add(feature.ID);
-                    if (!_activeFeatureObjects.ContainsKey(feature.ID)) CreateFeatureObject(feature);
-                }
+                UpdateActiveFeaturesRecursive(feature, timeline, activeFeatureIDs);
             }
 
             var inactiveIDs = _activeFeatureObjects.Keys.Where(id => !activeFeatureIDs.Contains(id)).ToList();
             foreach (var id in inactiveIDs) DestroyFeatureObject(id);
         }
+        
+        void UpdateActiveFeaturesRecursive(Feature feature, Timeline timeline, HashSet<string> activeFeatureIDs) {
+            if (timeline.IsFeatureActive(feature)) {
+                // Only create GameObjects for geometry features
+                if (feature.HasGeometry) {
+                    activeFeatureIDs.Add(feature.ID);
+                    if (!_activeFeatureObjects.ContainsKey(feature.ID)) CreateFeatureObject(feature);
+                }
+                
+                // Process children
+                if (feature.Children != null) {
+                    foreach (var child in feature.Children) {
+                        UpdateActiveFeaturesRecursive(child, timeline, activeFeatureIDs);
+                    }
+                }
+            }
+        }
 
-        /// <summary>
-        /// Creates a GameObject for the given feature.
-        /// </summary>
         void CreateFeatureObject(Feature feature) {
+            if (!feature.HasGeometry) return; // Only geometry features get GameObjects
+            
             var go = new GameObject();
             go.transform.SetParent(transform, worldPositionStays: false);
             go.transform.localScale = Vector3.one;
@@ -401,10 +474,6 @@ namespace Basanos.Runtime.Planet {
             _activeFeatureObjects[feature.ID] = go;
         }
 
-        /// <summary>
-        /// Destroys the GameObject for the given feature ID.
-        /// Searches through child objects if not found in dictionary.
-        /// </summary>
         void DestroyFeatureObject(string featureID) {
             GameObject go = null;
             
@@ -422,10 +491,6 @@ namespace Basanos.Runtime.Planet {
             }
         }
 
-        /// <summary>
-        /// Updates kinematics for all active feature objects.
-        /// </summary>
-        /// <param name="currentTime">Current time in millions of years ago (Ma).</param>
         void UpdateAllKinematics(double currentTime) {
             foreach (var kvp in _activeFeatureObjects) {
                 var featureObject = kvp.Value?.GetComponent<FeatureObject>();
@@ -436,11 +501,11 @@ namespace Basanos.Runtime.Planet {
         }
 
         /// <summary>
-        /// Adds a new feature to the manager.
+        /// Adds a root feature.
         /// </summary>
         public void AddFeature(Feature feature) {
             if (feature == null) return;
-            if (_runtimeFeatures.Any(f => f.ID == feature.ID)) {
+            if (FindFeatureById(feature.ID) != null) {
                 Debug.LogWarning($"Feature with ID {feature.ID} already exists.");
                 return;
             }
@@ -449,89 +514,94 @@ namespace Basanos.Runtime.Planet {
             MarkDirty();
             UpdateActiveFeatures();
         }
-
+        
         /// <summary>
-        /// Removes a feature from the manager.
+        /// Adds a child feature to a parent.
         /// </summary>
+        public void AddChildFeature(Feature parent, Feature child) {
+            if (parent == null || child == null) return;
+            parent.AddChild(child);
+            MarkDirty();
+            UpdateActiveFeatures();
+        }
+
         public void RemoveFeature(string featureID) {
+            // Try root features first
             var feature = _runtimeFeatures.FirstOrDefault(f => f.ID == featureID);
             if (feature != null) {
                 _runtimeFeatures.Remove(feature);
-                DestroyFeatureObject(featureID);
-                MarkDirty();
-                
-                // Hide kinematics preview if it was showing this feature
-                var kinematicsManager = KinematicsVisualization.Instance;
-                if (kinematicsManager != null && kinematicsManager.CurrentPreviewFeature?.ID == featureID) {
-                    kinematicsManager.HidePreview();
+            } else {
+                // Search in hierarchy and remove from parent
+                var found = FindFeatureById(featureID);
+                if (found != null) {
+                    var parent = GetParent(found);
+                    parent?.RemoveChild(featureID);
                 }
-                
-                // Fire event for other listeners (e.g., color updates)
-                OnFeatureRemoved?.Invoke(featureID);
             }
+            
+            DestroyFeatureObject(featureID);
+            MarkDirty();
+            
+            var kinematicsManager = KinematicsVisualization.Instance;
+            if (kinematicsManager != null && kinematicsManager.CurrentPreviewFeature?.ID == featureID) {
+                kinematicsManager.HidePreview();
+            }
+            
+            OnFeatureRemoved?.Invoke(featureID);
         }
 
-        /// <summary>
-        /// Removes a feature from the manager.
-        /// </summary>
         public void RemoveFeature(Feature feature) {
             if (feature != null) RemoveFeature(feature.ID);
         }
 
-        /// <summary>
-        /// Gets all features of a specific type.
-        /// </summary>
         public List<Feature> GetFeaturesByType(FeatureType type) {
-            return _runtimeFeatures.Where(f => f.Type == type).ToList();
+            var result = new List<Feature>();
+            foreach (var root in _runtimeFeatures) {
+                CollectFeaturesByType(root, type, result);
+            }
+            return result;
+        }
+        
+        private void CollectFeaturesByType(Feature feature, FeatureType type, List<Feature> result) {
+            if (feature.Type == type) result.Add(feature);
+            if (feature.Children == null) return;
+            foreach (var child in feature.Children) {
+                CollectFeaturesByType(child, type, result);
+            }
         }
 
-        /// <summary>
-        /// Gets a feature by its ID.
-        /// </summary>
         public Feature GetFeature(string featureID) {
-            return _runtimeFeatures.FirstOrDefault(f => f.ID == featureID);
+            return FindFeatureById(featureID);
         }
 
-        /// <summary>
-        /// Clears all features.
-        /// </summary>
         public void ClearFeatures() {
             foreach (var id in _activeFeatureObjects.Keys.ToList()) DestroyFeatureObject(id);
             _runtimeFeatures.Clear();
             MarkDirty();
             
-            // Hide kinematics preview
             var kinematicsManager = KinematicsVisualization.Instance;
             if (kinematicsManager != null) {
                 kinematicsManager.HidePreview();
             }
             
-            // Fire event to notify listeners
             OnFeatureRemoved?.Invoke(null);
         }
 
-        /// <summary>
-        /// Refreshes all active feature visualizations.
-        /// </summary>
         void RefreshAllFeatures() {
             var planetSettings = PlanetSettings.GetInstance();
             
             foreach (var kvp in _activeFeatureObjects) {
                 var featureObject = kvp.Value.GetComponent<FeatureObject>();
                 if (featureObject != null) {
-                    var feature = _runtimeFeatures.FirstOrDefault(f => f.ID == kvp.Key);
+                    var feature = FindFeatureById(kvp.Key);
                     if (feature != null) featureObject.Initialize(feature, planetSettings.GetResolution(), planetSettings.GetRadius());
                 }
             }
         }
 
-        /// <summary>
-        /// Updates the visualization of a specific feature.
-        /// Creates the GameObject if it doesn't exist yet.
-        /// </summary>
         public void UpdateFeatureVisualization(string featureID) {
-            var feature = _runtimeFeatures.FirstOrDefault(f => f.ID == featureID);
-            if (feature == null) return;
+            var feature = FindFeatureById(featureID);
+            if (feature == null || !feature.HasGeometry) return;
 
             if (_activeFeatureObjects.TryGetValue(featureID, out var go)) {
                 var planetSettings = PlanetSettings.GetInstance();
@@ -542,10 +612,6 @@ namespace Basanos.Runtime.Planet {
             }
         }
 
-        /// <summary>
-        /// Notifies the manager that a feature has been modified.
-        /// Call this after directly modifying a Feature's properties.
-        /// </summary>
         public void NotifyFeatureModified(string featureID) {
             MarkDirty();
             UpdateFeatureVisualization(featureID);
@@ -554,9 +620,6 @@ namespace Basanos.Runtime.Planet {
 
         #region Editor Support
 #if UNITY_EDITOR
-        /// <summary>
-        /// Called from editor after domain reload to rebuild all feature GameObjects.
-        /// </summary>
         public void EditorRebuildFeatures() {
             if (Application.isPlaying) return;
             

@@ -13,10 +13,15 @@ MonoBehaviour:
   m_Name: FeaturesData
   m_EditorClassIdentifier: 
   _features:
-  - ID: 6e3aad7c-eb79-4c0f-8f35-e222bf9d823f
+  - ID: f14daa31-db09-485e-b4a3-43c8e5c7a875
+    ParentID: 
     VisualColor: {r: 0.8, g: 0.6, b: 0.4, a: 1}
     Type: 0
-    _serializedDrivers: []
+    _serializedChildren: []
+    DriverData:
+      rid: -2
   references:
     version: 2
-    RefIds: []
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }

@@ -178,9 +178,9 @@ namespace Basanos.Runtime.Features.Kinematics {
         }
 
         /// <summary>
-        /// Updates the preview for the current feature with new force data.
+        /// Updates the preview for the current feature with new driver data.
         /// </summary>
-        /// <param name="feature">The feature with updated force data.</param>
+        /// <param name="feature">The feature with updated driver data.</param>
         /// <param name="sphereRadius">The radius of the planet sphere.</param>
         public void UpdatePreview(Feature feature, float sphereRadius) {
             if (!_isPreviewActive || feature == null) return;
@@ -200,11 +200,13 @@ namespace Basanos.Runtime.Features.Kinematics {
             // Track which renderers are actually used in this update
             HashSet<string> usedKeys = new HashSet<string>();
 
-            foreach (var type in feature.Forces.Keys) {
-                var drivers = feature.Forces[type];
-                for (int i = 0; i < drivers.Count; i++) {
-                    var key = $"{type}Driver_{i}";
-                    var driver = drivers[i];
+            // Iterate over driver children instead of Forces dictionary
+            if (feature.Children != null) {
+                for (int i = 0; i < feature.Children.Count; i++) {
+                    var driverFeature = feature.Children[i];
+                    if (!driverFeature.IsDriver || driverFeature.DriverData == null) continue;
+                    
+                    var key = $"{driverFeature.Type}_{driverFeature.ID}";
                     usedKeys.Add(key);
 
                     KinematicDriverBuilder component;
@@ -217,7 +219,8 @@ namespace Basanos.Runtime.Features.Kinematics {
                         _driverRenderers[key] = component;
                     }
                     
-                    component.Render(driver, feature, resolution, sphereRadius, projection);
+                    // Use new signature: Render(Feature driverFeature, Feature parentFeature, ...)
+                    component.Render(driverFeature, feature, resolution, sphereRadius, projection);
                 }
             }
 

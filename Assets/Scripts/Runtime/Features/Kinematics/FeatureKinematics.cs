@@ -73,7 +73,7 @@ namespace Basanos.Runtime.Features.Kinematics {
         /// <param name="featureCentroid">The centroid of the feature for axis calculation.</param>
         /// <returns>The composed quaternion rotation.</returns>
         Quaternion CalculateComposedRotation(double deltaTime, Double3 featureCentroid) {
-            if (_feature == null || !_feature.HasForces()) return Quaternion.identity;
+            if (_feature == null || !_feature.HasDriverChildren) return Quaternion.identity;
 
             // TODO: Implement this. Should this be rigid motion or handle failure?
             

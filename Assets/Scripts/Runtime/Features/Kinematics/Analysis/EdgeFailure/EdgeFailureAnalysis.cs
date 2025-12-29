@@ -37,7 +37,7 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
             
             CellCollection cells = feature.BuildCellCollection(settings.Resolution);
             Dictionary<int, MaterialData> materials = feature.BuildMaterialMap(cells);
-            var velocities = velocityResolver.ComputeCellVelocities(cells, materials, feature.Forces, settings.TimeScale);
+            var velocities = velocityResolver.ComputeCellVelocities(feature, feature, cells, materials, settings.TimeScale);
 
             Dual dual = cells.Dual;
             

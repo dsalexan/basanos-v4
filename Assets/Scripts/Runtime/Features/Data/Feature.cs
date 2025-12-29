@@ -1,35 +1,19 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
+
 namespace Basanos.Runtime.Features.Data {
-    #region Feature
     
     /// <summary>
     /// Represents a geological feature on the planet surface.
-    /// Features exist within a specific time range and have a spherical polygon geometry.
+    /// Features can be hierarchical with parent-child relationships.
+    /// Types include geometry features, container features, and kinematic driver features.
     /// </summary>
-    /// <summary>
-    /// Serializable entry for a kinematic driver with its type.
-    /// Required because Unity cannot serialize dictionaries directly.
-    /// </summary>
-    [Serializable]
-    public class SerializableDriverEntry {
-        public KinematicDriverType DriverType;
-        [SerializeReference] public BaseKinematicDriver Driver;
-        
-        public SerializableDriverEntry() { }
-        public SerializableDriverEntry(KinematicDriverType type, BaseKinematicDriver driver) {
-            DriverType = type;
-            Driver = driver;
-        }
-    }
-    
     [Serializable]
     public class Feature : ISerializationCallbackReceiver {
         #region Fields
@@ -38,6 +22,11 @@ namespace Basanos.Runtime.Features.Data {
         /// Unique identifier for this feature.
         /// </summary>
         public string ID;
+        
+        /// <summary>
+        /// Parent feature ID, or null/empty for root features.
+        /// </summary>
+        public string ParentID;
 
         /// <summary>
         /// Visual color for rendering this feature.
@@ -45,13 +34,13 @@ namespace Basanos.Runtime.Features.Data {
         public Color VisualColor;
 
         /// <summary>
-        /// The type of geological feature.
+        /// The type of feature (geometry, container, or driver).
         /// </summary>
         public FeatureType Type;
 
         /// <summary>
         /// All polygons defining the feature's boundary.
-        /// Supports multiple unconnected regions.
+        /// Only used for geometry features (Craton, ContinentalCrust, OceanicCrust).
         /// Stored as normalized cartesian direction vectors.
         /// </summary>
         public List<List<Double3>> SphericalPolygons = new();
@@ -60,106 +49,139 @@ namespace Basanos.Runtime.Features.Data {
         
         #endregion
         
-        #region Forces
+        #region Hierarchy
         
         /// <summary>
-        /// Serializable list of driver entries for Unity serialization.
-        /// </summary>
-        [SerializeField]
-        private List<SerializableDriverEntry> _serializedDrivers = new();
-        
-        /// <summary>
-        /// Runtime dictionary of forces by type. Reconstructed from _serializedDrivers.
+        /// Child features. Serialized via _serializedChildren.
         /// </summary>
         [NonSerialized]
-        public Dictionary<KinematicDriverType, List<BaseKinematicDriver>> Forces = new();
-
-        public int ForceCount() {
-            int count = 0;
-            
-            if (Forces == null || Forces.Count == 0) return count;
-            foreach (var list in Forces.Values)
-                if (list is { Count: > 0 })
-                    count += list.Count;
-            
-            return count;
+        public List<Feature> Children = new();
+        
+        /// <summary>
+        /// Serializable list of children for Unity serialization.
+        /// </summary>
+        [SerializeField]
+        private List<Feature> _serializedChildren = new();
+        
+        /// <summary>
+        /// Adds a child feature.
+        /// </summary>
+        public void AddChild(Feature child) {
+            if (child == null) return;
+            child.ParentID = ID;
+            Children ??= new List<Feature>();
+            if (!Children.Contains(child)) Children.Add(child);
         }
         
         /// <summary>
-        /// Gets whether this feature has any forces defined (of any type).
+        /// Removes a child feature by ID.
         /// </summary>
-        public bool HasForces() {
-            if (Forces == null || Forces.Count == 0) return false;
-            foreach (var list in Forces.Values) if (list != null && list.Count > 0) return true;
-            return false;
+        public bool RemoveChild(string childID) {
+            if (Children == null) return false;
+            return Children.RemoveAll(c => c.ID == childID) > 0;
         }
-
-        public int ForceCount(KinematicDriverType type) => Forces.ContainsKey(type) ? Forces[type].Count : 0;
-
+        
         /// <summary>
-        /// Gets whether this feature has any forces of the specified type.
+        /// Gets a child feature by ID.
         /// </summary>
-        /// <param name="type">The type of kinematic driver to check for.</param>
-        public bool HasForce(KinematicDriverType type) => Forces.ContainsKey(type) && Forces[type] != null && Forces[type].Count > 0;
-
-        public void AddForce(KinematicDriverType type, BaseKinematicDriver kinematicDriver) {
-            if (!Forces.ContainsKey(type)) Forces[type] = new List<BaseKinematicDriver>();
-            Forces[type].Add(kinematicDriver);
+        public Feature GetChild(string childID) {
+            return Children?.Find(c => c.ID == childID);
         }
-
+        
+        /// <summary>
+        /// True if this feature type is a kinematic driver.
+        /// </summary>
+        public bool IsDriver => Type.IsDriver();
+        
+        /// <summary>
+        /// True if this feature has geometry (cells).
+        /// </summary>
+        public bool HasGeometry => Type.HasGeometry();
+        
+        /// <summary>
+        /// True if this feature has any driver children.
+        /// </summary>
+        public bool HasDriverChildren => Children != null && Children.Exists(c => c.IsDriver);
+        
+        /// <summary>
+        /// True if this feature is a container.
+        /// </summary>
+        public bool IsContainer => Type.IsContainer();
+        
+        /// <summary>
+        /// Gets all driver-type children.
+        /// </summary>
+        public List<Feature> GetDriverChildren() {
+            var result = new List<Feature>();
+            if (Children == null) return result;
+            foreach (var child in Children) {
+                if (child.IsDriver) result.Add(child);
+            }
+            return result;
+        }
+        
+        /// <summary>
+        /// Gets all geometry-type children.
+        /// </summary>
+        public List<Feature> GetGeometryChildren() {
+            var result = new List<Feature>();
+            if (Children == null) return result;
+            foreach (var child in Children) {
+                if (child.HasGeometry) result.Add(child);
+            }
+            return result;
+        }
+        
+        /// <summary>
+        /// Recursively collects all descendants (children, grandchildren, etc.).
+        /// </summary>
+        public List<Feature> GetAllDescendants() {
+            var result = new List<Feature>();
+            CollectDescendants(this, result);
+            return result;
+        }
+        
+        private static void CollectDescendants(Feature feature, List<Feature> result) {
+            if (feature.Children == null) return;
+            foreach (var child in feature.Children) {
+                result.Add(child);
+                CollectDescendants(child, result);
+            }
+        }
+        
+        /// <summary>
+        /// Recursively collects all driver features in this subtree (including this feature if it's a driver).
+        /// </summary>
+        public List<Feature> GetAllDriversInSubtree() {
+            var result = new List<Feature>();
+            CollectDrivers(this, result);
+            return result;
+        }
+        
+        private static void CollectDrivers(Feature feature, List<Feature> result) {
+            if (feature.IsDriver) result.Add(feature);
+            if (feature.Children == null) return;
+            foreach (var child in feature.Children) {
+                CollectDrivers(child, result);
+            }
+        }
+        
         #endregion
-
-        // #region Kinematics
-        //
-        // /// <summary>
-        // /// List of point forces applied to this feature.
-        // /// Forces are converted to rotations and composed using quaternion multiplication.
-        // /// </summary>
-        // public List<PointTractionForce> PointForces = new();
-        //
-        // /// <summary>
-        // /// Gets whether this feature has any point forces defined.
-        // /// </summary>
-        // public bool HasPointForces => PointForces != null && PointForces.Count > 0;
-        //
-        // /// <summary>
-        // /// List of trench forces applied to this feature.
-        // /// Trench forces apply traction along a line segment (great circle arc).
-        // /// </summary>
-        // public List<TrenchTractionForce> TrenchForces = new();
-        //
-        // /// <summary>
-        // /// Gets whether this feature has any trench forces defined.
-        // /// </summary>
-        // public bool HasTrenchForces => TrenchForces != null && TrenchForces.Count > 0;
-        //
-        // /// <summary>
-        // /// List of rotational axis forces applied to this feature.
-        // /// Rotational forces define an Euler pole and angular velocity for plate rotation.
-        // /// </summary>
-        // public List<RotationalAxisForce> RotationalForces = new();
-        //
-        // /// <summary>
-        // /// Gets whether this feature has any rotational axis forces defined.
-        // /// </summary>
-        // public bool HasRotationalForces => RotationalForces != null && RotationalForces.Count > 0;
-        //
-        // #endregion
-
-        // #region Stress Analysis
-        //
-        // /// <summary>
-        // /// List of nested craton feature IDs that should be treated as rigid blocks.
-        // /// These features will use rigid body DOFs (rotation only) in stress analysis.
-        // /// </summary>
-        // public List<string> NestedCratonIDs = new();
-        //
-        // /// <summary>
-        // /// Gets whether this feature has any nested cratons defined.
-        // /// </summary>
-        // public bool HasNestedCratons => NestedCratonIDs != null && NestedCratonIDs.Count > 0;
-        //
-        // #endregion
+        
+        #region Driver Data
+        
+        /// <summary>
+        /// Driver-specific data. Only used when Type is a driver type.
+        /// </summary>
+        [SerializeReference]
+        public DriverData DriverData;
+        
+        /// <summary>
+        /// Gets whether this feature has valid driver data.
+        /// </summary>
+        public bool HasDriverData => DriverData != null && IsDriver;
+        
+        #endregion
 
         #region Constructors
 
@@ -168,87 +190,73 @@ namespace Basanos.Runtime.Features.Data {
         /// </summary>
         public Feature() {
             ID = Guid.NewGuid().ToString();
+            ParentID = null;
             Type = FeatureType.Craton;
             VisualColor = Color.gray;
-            //
             SphericalPolygons = new List<List<Double3>>();
-            //
-            TemporalRange = new ();
-            //
-            Forces = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
+            TemporalRange = new();
+            Children = new List<Feature>();
         }
 
         /// <summary>
-        /// Creates a new feature with specified parameters.
+        /// Creates a new geometry feature with specified parameters.
         /// </summary>
         public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, TemporalRange temporalRange, Color color) {
             ID = id;
+            ParentID = null;
             Type = type;
             VisualColor = color;
-            //
             SphericalPolygons = new List<List<Double3>> { sphericalPolygon };
-            //
             TemporalRange = new TemporalRange() {
                 StartTimestamp = temporalRange.StartTimestamp,
                 EndTimestamp = temporalRange.EndTimestamp
             };
-            //
-            Forces = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
+            Children = new List<Feature>();
         }
 
         /// <summary>
-        /// Creates a new feature with specified parameters including kinematics.
+        /// Creates a new driver feature.
         /// </summary>
-        public Feature(string id, FeatureType type, List<Double3> sphericalPolygon, TemporalRange temporalRange, Color color, Dictionary<KinematicDriverType, List<BaseKinematicDriver>> forces) {
+        public Feature(string id, FeatureType driverType, DriverData driverData, TemporalRange temporalRange) {
+            if (!driverType.IsDriver()) throw new ArgumentException("driverType must be a driver type");
+            
             ID = id;
-            Type = type;
-            VisualColor = color;
-            //
-            SphericalPolygons = new List<List<Double3>> { sphericalPolygon };
-            //
+            ParentID = null;
+            Type = driverType;
+            VisualColor = driverData?.Color ?? Color.white;
+            SphericalPolygons = new List<List<Double3>>();
             TemporalRange = temporalRange;
-            //
-            Forces = forces ?? new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
+            DriverData = driverData;
+            Children = new List<Feature>();
+        }
+        
+        /// <summary>
+        /// Creates a new container feature.
+        /// </summary>
+        public Feature(string id, string name, TemporalRange temporalRange, Color color) {
+            ID = id;
+            ParentID = null;
+            Type = FeatureType.Plate;
+            VisualColor = color;
+            SphericalPolygons = new List<List<Double3>>();
+            TemporalRange = temporalRange;
+            Children = new List<Feature>();
         }
 
         #endregion
 
         #region Serialization
 
-        /// <summary>
-        /// Called before Unity serializes this object.
-        /// Converts the Forces dictionary to the serializable list format.
-        /// </summary>
         public void OnBeforeSerialize() {
-            _serializedDrivers.Clear();
-            if (Forces == null) return;
-            
-            foreach (var kvp in Forces) {
-                if (kvp.Value == null) continue;
-                foreach (var driver in kvp.Value) {
-                    if (driver != null) {
-                        _serializedDrivers.Add(new SerializableDriverEntry(kvp.Key, driver));
-                    }
-                }
-            }
+            _serializedChildren = Children ?? new List<Feature>();
         }
 
-        /// <summary>
-        /// Called after Unity deserializes this object.
-        /// Reconstructs the Forces dictionary from the serializable list.
-        /// </summary>
         public void OnAfterDeserialize() {
-            Forces = new Dictionary<KinematicDriverType, List<BaseKinematicDriver>>();
-            if (_serializedDrivers == null) return;
+            Children = _serializedChildren ?? new List<Feature>();
             
-            foreach (var entry in _serializedDrivers) {
-                if (entry?.Driver == null) continue;
-                
-                if (!Forces.TryGetValue(entry.DriverType, out var list)) {
-                    list = new List<BaseKinematicDriver>();
-                    Forces[entry.DriverType] = list;
-                }
-                list.Add(entry.Driver);
+            // Ensure child ParentIDs are set correctly
+            foreach (var child in Children) {
+                child.ParentID = ID;
             }
         }
 
@@ -257,6 +265,7 @@ namespace Basanos.Runtime.Features.Data {
         #region Cells
 
         public CellCollection BuildCellCollection(int resolution) {
+            if (!HasGeometry) return new CellCollection(resolution);
             if (SphericalPolygons.Count == 0) return new CellCollection(resolution);
             
             var combined = new CellCollection(resolution);
@@ -275,7 +284,7 @@ namespace Basanos.Runtime.Features.Data {
         /// </summary>
         public double GetAreaKm2(int resolution) {
             const double EarthSurfaceAreaKm2 = 510.1e6;
-            int totalCells = (10 * (1 << (2 * resolution))) + 2; // Icosahedron cell count formula
+            int totalCells = (10 * (1 << (2 * resolution))) + 2;
             double cellAreaKm2 = EarthSurfaceAreaKm2 / totalCells;
             return GetCellCount(resolution) * cellAreaKm2;
         }
@@ -288,17 +297,14 @@ namespace Basanos.Runtime.Features.Data {
                     FeatureType.Craton => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Craton),
                     FeatureType.ContinentalCrust => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Generic),
                     FeatureType.OceanicCrust => MaterialData.CreateDefault(CrustalBasementType.Oceanic),
-                    _ => throw new Exception($"Unknown feature type: {Type}")
+                    _ => throw new Exception($"Cannot build material map for non-geometry feature type: {Type}")
                 };
             }
 
             return map;
         }
         
-        
         #endregion
         
     }
-    
-    #endregion
 }

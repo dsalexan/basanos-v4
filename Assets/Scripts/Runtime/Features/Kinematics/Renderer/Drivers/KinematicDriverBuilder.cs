@@ -1,6 +1,6 @@
 ﻿using System;
 using Basanos.Runtime.Features.Data;
-using Basanos.Runtime.Features.Kinematics.Drivers;
+using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Spherical;
@@ -10,8 +10,8 @@ using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
     public class KinematicDriverBuilder : MonoBehaviour {
-        public BaseKinematicDriver Driver;
-        public Feature Feature;
+        public Feature DriverFeature;
+        public Feature ParentFeature;
         public int Resolution;
         public float SphereRadius;
         public SphereProjectionType Projection;
@@ -22,8 +22,6 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
         private CircleBuilder _circleBuilder = null;
         private TrenchBuilder _trenchBuilder = null;
             
-        //
-
         public PlanetProjectionDefinition PlanetProjectionDefinition => new() {
             Projection = Projection,
             Radius = SphereRadius
@@ -38,19 +36,22 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
         
         #endregion
 
-        public void Render(BaseKinematicDriver driver, Feature feature, int resolution, float sphereRadius, SphereProjectionType projection) {
-            Driver = driver;
-            Feature = feature;
+        /// <summary>
+        /// Renders a driver feature's visualization.
+        /// </summary>
+        public void Render(Feature driverFeature, Feature parentFeature, int resolution, float sphereRadius, SphereProjectionType projection) {
+            DriverFeature = driverFeature;
+            ParentFeature = parentFeature;
             Resolution = resolution;
             SphereRadius = sphereRadius;
             Projection = projection;
 
             // Visibility check
-            bool isVisible = Driver != null && Driver.IsPreviewVisible;
+            bool isVisible = DriverFeature != null && DriverFeature.HasDriverData && DriverFeature.DriverData.IsPreviewVisible;
             if (gameObject.activeSelf != isVisible) gameObject.SetActive(isVisible);
             if (!isVisible) return;
 
-            // Clear previous builds to prevent mesh/material leaks
+            // Clear previous builds
             if (_rotationAxisBuilder) _rotationAxisBuilder.Clear();
             if (_rotationCircleBuilder) _rotationCircleBuilder.Clear();
             if (_velocityArrowsBuilder) _velocityArrowsBuilder.Clear();
@@ -65,23 +66,17 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
         }
 
         public void RenderRotationAxis() {
-            if (Driver is not (RotationalAxisVelocityDriver or PointVelocityDriver)) return;
+            if (DriverFeature.Type is not (FeatureType.RotationalAxisDriver or FeatureType.PointVelocityDriver)) return;
             
-            // 1. Make game object and renderer
             if (!_rotationAxisBuilder) {
                 var rotationAxis = GameObjectUtils.CreateChild(transform, "RotationAxis");
                 _rotationAxisBuilder = rotationAxis.AddComponent<RotationAxisBuilder>();
             }
 
-            // 2. Get normalized rotation axis using polymorphic call
-            var cellCollection = Feature.BuildCellCollection(Resolution);
+            var cellCollection = ParentFeature.BuildCellCollection(Resolution);
             var centre = cellCollection.GetCentre();
             
-            Double3 normalizedAxis = Driver switch {
-                RotationalAxisVelocityDriver r => r.GetRotationAxis(centre),
-                PointVelocityDriver p => p.GetRotationAxis(centre),
-                _ => Double3.zero
-            };
+            Double3 normalizedAxis = DriverFeature.DriverData.GetRotationAxis(centre);
 
             AxisDefinition axisDefinition = new() {
                 Axis = normalizedAxis,
@@ -93,84 +88,59 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
             
             float lineWidth = 0.0075f * SphereRadius;
             
-            _rotationAxisBuilder.Build(PlanetProjectionDefinition, axisDefinition, lineWidth, Driver.Color);
+            _rotationAxisBuilder.Build(PlanetProjectionDefinition, axisDefinition, lineWidth, DriverFeature.DriverData.Color);
         }
 
         public void RenderRotationCircle() {
-            if (Driver is not (RotationalAxisVelocityDriver or PointVelocityDriver or TrenchVelocityDriver)) return;
+            if (!DriverFeature.IsDriver) return;
             
-            // 1. Make game object and renderer
             if (!_rotationCircleBuilder) {
                 var rotationCircle = GameObjectUtils.CreateChild(transform, "RotationCircle");
                 _rotationCircleBuilder = rotationCircle.AddComponent<RotationCircleBuilder>();
             }
         
-            // 2. Build rotation circle (full 360 trajectory)
-            var cellCollection = Feature.BuildCellCollection(Resolution);
+            var cellCollection = ParentFeature.BuildCellCollection(Resolution);
             var centre = cellCollection.GetCentre();
             
-            Double3 normalizedAxis = Driver switch {
-                RotationalAxisVelocityDriver r => r.GetRotationAxis(centre),
-                PointVelocityDriver p => p.GetRotationAxis(centre),
-                TrenchVelocityDriver t => t.GetRotationAxis(centre),
-                _ => Double3.zero
-            };
+            Double3 normalizedAxis = DriverFeature.DriverData.GetRotationAxis(centre);
             
             var rotationCircleDefinition = new GreatCircleDefinition() {
                 Radius = SphereRadius * 1.01f,
                 Axis = normalizedAxis,
                 Point = centre,
                 LineWidth = 0.003f * SphereRadius,
-                Segments = Segments * 2 // More segments for a full circle
+                Segments = Segments * 2
             };
-            _rotationCircleBuilder.Build(PlanetProjectionDefinition, rotationCircleDefinition, Driver.Color);
+            _rotationCircleBuilder.Build(PlanetProjectionDefinition, rotationCircleDefinition, DriverFeature.DriverData.Color);
         }
 
         public void RenderVelocityArrows() {
-            if (Driver is not (RotationalAxisVelocityDriver or PointVelocityDriver or TrenchVelocityDriver)) return;
+            if (!DriverFeature.IsDriver) return;
             
-            // 1. Make game object and renderer
             if (!_velocityArrowsBuilder) {
                 var velocityArrows = GameObjectUtils.CreateChild(transform, "VelocityArrows");
                 _velocityArrowsBuilder = velocityArrows.AddComponent<VelocityArrowsBuilder>();
             }
             
-            // 2. Build cell collection and get feature centroid
-            var cellCollection = Feature.BuildCellCollection(Resolution);
+            var cellCollection = ParentFeature.BuildCellCollection(Resolution);
             var centre = cellCollection.GetCentre();
             
-            // 3. Get velocity (all drivers have a Velocity field)
-            double velocity = Driver switch {
-                RotationalAxisVelocityDriver r => r.Velocity,
-                PointVelocityDriver p => p.Velocity,
-                TrenchVelocityDriver t => t.Velocity,
-                _ => 0.0
-            };
+            double velocity = DriverFeature.DriverData.GetVelocity();
+            Double3 normalizedAxis = DriverFeature.DriverData.GetRotationAxis(centre);
             
-            // 4. Compute rotation axis once (for Rotational/Point, axis is constant for feature)
-            Double3 normalizedAxis = Driver switch {
-                RotationalAxisVelocityDriver r => r.GetRotationAxis(centre),
-                PointVelocityDriver p => p.GetRotationAxis(centre),
-                TrenchVelocityDriver t => t.GetRotationAxis(centre), // Used for Centre mode
-                _ => Double3.zero
-            };
-            
-            // 5. Build arrow definitions based on visualization mode
             var arrowDefinitions = new System.Collections.Generic.List<ArcArrowDefinition>();
             
             if (VelocityVisualizationMode == VelocityVisualizationMode.Centre) {
-                // Single arrow from centroid
                 var definition = BuildArrowDefinition(centre, normalizedAxis, velocity);
                 if (definition.HasValue) arrowDefinitions.Add(definition.Value);
             } else {
-                // One arrow per cell
                 var dual = cellCollection.Dual;
                 foreach (int cellIndex in cellCollection.Set) {
                     var cellCentre = dual.GetCell(cellIndex).Centre;
                     
-                    // For TrenchVelocityDriver, recompute axis per cell
-                    if (Driver is TrenchVelocityDriver trenchVelocity) {
-                        normalizedAxis = trenchVelocity.GetRotationAxis(cellCentre);
+                    // For trench drivers, recompute axis per cell
+                    if (DriverFeature.DriverData is TrenchDriverData trenchData) {
+                        normalizedAxis = trenchData.GetRotationAxis(cellCentre);
                     }
                     
                     var definition = BuildArrowDefinition(cellCentre, normalizedAxis, velocity);
@@ -178,21 +148,20 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
                 }
             }
             
-            _velocityArrowsBuilder.Build(PlanetProjectionDefinition, arrowDefinitions, Driver.Color);
+            _velocityArrowsBuilder.Build(PlanetProjectionDefinition, arrowDefinitions, DriverFeature.DriverData.Color);
         }
         
         private ArcArrowDefinition? BuildArrowDefinition(Double3 anchor, Double3 axis, double velocity) {
             double rotationAngleRad = velocity * Rotation.CmPerYToRadPerMy * MotionPreviewTimeMy;
             
             if (FixedVelocityLength && Math.Abs(velocity) > 0.0001) {
-                // Fixed length equivalent to a cell radius in current resolution
                 int frequency = 1 << Resolution;
                 double nCells = 10.0 * frequency * frequency + 2.0;
                 double cellRadiusRad = Math.Sqrt(4.0 / nCells);
                 rotationAngleRad = Math.Sign(velocity) * cellRadiusRad * 2;
             }
             
-            if (Math.Abs(rotationAngleRad) < 0.0001) return null; // Skip near-zero velocity
+            if (Math.Abs(rotationAngleRad) < 0.0001) return null;
             
             int numSegments = Math.Max(8, (int)(Math.Abs(rotationAngleRad) * 10));
             
@@ -208,22 +177,20 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
 
 
         public void RenderMarker() {
-            if (Driver is not PointVelocityDriver pointDriver) return;
+            if (DriverFeature.DriverData is not PointDriverData pointData) return;
 
-            // 1. Make game object and renderer
             if (!_circleBuilder) {
                 var marker = GameObjectUtils.CreateChild(transform, "PointAnchorMarker");
                 _circleBuilder = marker.AddComponent<CircleBuilder>();
             }
 
             float markerRadius = 0.030f * SphereRadius;
-            _circleBuilder.Build(PlanetProjectionDefinition, pointDriver.AnchorPoint, markerRadius, Driver.Color);
+            _circleBuilder.Build(PlanetProjectionDefinition, pointData.AnchorPoint, markerRadius, DriverFeature.DriverData.Color);
         }
 
         public void RenderTrench() {
-            if (Driver is not TrenchVelocityDriver trenchDriver) return;
+            if (DriverFeature.DriverData is not TrenchDriverData trenchData) return;
 
-            // 1. Make game object and renderer
             if (!_trenchBuilder) {
                 var trench = GameObjectUtils.CreateChild(transform, "TrenchLine");
                 _trenchBuilder = trench.AddComponent<TrenchBuilder>();
@@ -231,13 +198,13 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
 
             TrenchDefinition trenchDefinition = new TrenchDefinition() {
                 Radius = SphereRadius * 1.005f,
-                Points = trenchDriver.Points,
+                Points = trenchData.Points,
                 LineWidth = 0.012f * SphereRadius,
                 MarkerRadius = 0.024f * SphereRadius,
                 Segments = Segments
             };
             
-            _trenchBuilder.Build(PlanetProjectionDefinition, trenchDefinition, Driver.Color);
+            _trenchBuilder.Build(PlanetProjectionDefinition, trenchDefinition, DriverFeature.DriverData.Color);
         }
     }
 }
