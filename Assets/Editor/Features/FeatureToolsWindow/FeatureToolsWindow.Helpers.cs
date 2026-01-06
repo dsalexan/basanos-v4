@@ -58,6 +58,20 @@ namespace Basanos.Editor.Features {
         PlanetSettings TryGetPlanetSettings() {
             return PlanetSettings.GetInstance();
         }
+
+        void SubscribeFeatureEvents() {
+            if (_interactionController == null) return;
+            _interactionController.SelectedFeatureChanged += HandleFeatureChanged;
+        }
+
+        void UnsubscribeFeatureEvents() {
+            if (_interactionController == null) return;
+            _interactionController.SelectedFeatureChanged -= HandleFeatureChanged;
+        }
+
+        void HandleFeatureChanged(Feature feature) {
+            Repaint();
+        }
         
         #endregion
     }

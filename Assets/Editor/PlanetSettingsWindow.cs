@@ -6,6 +6,7 @@ using Basanos.Runtime.Planet;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Features.Tectonics;
+using Basanos.Runtime.Planet.Generation;
 using Basanos.Utilities.Mathematics;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Unity.Mathematics;
@@ -38,6 +39,12 @@ namespace Basanos.Editor {
         int _templateResolution = 3;
         float _oceanicRatio = 0.7f;
         string _csvFilePath = "";
+        
+        // Supercontinent Generation Config
+        bool _supercontinentConfigFoldout = false;
+        SupercontinentConfig _supercontinentConfig = SupercontinentConfig.Default;
+        bool _useFixedSeed = false;
+        int _fixedSeed = 0;
         #endregion
 
         #region Menu
@@ -328,6 +335,9 @@ namespace Basanos.Editor {
             EditorGUILayout.LabelField("Oceanic Ratio:", GUILayout.Width(90));
             _oceanicRatio = EditorGUILayout.Slider(_oceanicRatio, 0f, 1f);
             EditorGUILayout.EndHorizontal();
+            
+            // Supercontinent Generation Config Section
+            DrawSupercontinentConfigSection();
 
             EditorGUILayout.Space(10);
 
@@ -990,7 +1000,7 @@ namespace Basanos.Editor {
             int resolution = _currentDataStore.DataResolution;
             var dual = Builder.GetOrBuild(resolution);
             int cellCount = dual.Cells.Length;
-            var defaultData = MaterialData.CreateDefault(CrustType.Oceanic);
+            var defaultData = MaterialData.CreateDefault(CrustalBasementType.Oceanic);
 
             for (int i = 0; i < cellCount; i++)
                 _currentDataStore.SetData(i, defaultData);
@@ -1013,14 +1023,164 @@ namespace Basanos.Editor {
 
             int resolution = _currentDataStore.DataResolution;
             var dual = Builder.GetOrBuild(resolution);
-            int seed = UnityEngine.Random.Range(0, int.MaxValue);
+            int seed = _useFixedSeed ? _fixedSeed : UnityEngine.Random.Range(int.MinValue, int.MaxValue);
 
-            SupercontinentGenerator.Generate(dual, _currentDataStore, _oceanicRatio, seed);
+            // Apply oceanic ratio to config
+            var config = _supercontinentConfig;
+            config.LandSurface = 1f - _oceanicRatio;
+            config.Seed = (uint)seed;
+            
+            SupercontinentGenerator.Generate(dual, _currentDataStore, config);
 
             EditorUtility.SetDirty(_currentDataStore);
             AssetDatabase.SaveAssets();
             ReloadDataToProvider();
             RedrawMesh();
+        }
+        
+        /// <summary>
+        /// Draws the supercontinent generation configuration section.
+        /// </summary>
+        void DrawSupercontinentConfigSection() {
+            _supercontinentConfigFoldout = EditorGUILayout.Foldout(_supercontinentConfigFoldout, "Supercontinent Config", true, EditorStyles.foldoutHeader);
+            if (!_supercontinentConfigFoldout) return;
+            
+            EditorGUI.indentLevel++;
+            EditorGUILayout.Space(3);
+            
+            // Seed control: checkbox, input, and random button on the same line
+            EditorGUILayout.BeginHorizontal();
+            _useFixedSeed = GUILayout.Toggle(_useFixedSeed, "Seed:", GUILayout.ExpandWidth(false));
+            EditorGUI.BeginDisabledGroup(!_useFixedSeed);
+            _fixedSeed = EditorGUILayout.IntField(_fixedSeed);
+            if (GUILayout.Button("Random", GUILayout.Width(60))) {
+                _fixedSeed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
+            }
+            EditorGUI.EndDisabledGroup();
+            EditorGUILayout.EndHorizontal();
+            
+            _supercontinentConfig.ForceCenteredSupercontinent = EditorGUILayout.Toggle(
+                new GUIContent("Force Centered", "Force cap center to north pole for reproducible results"),
+                _supercontinentConfig.ForceCenteredSupercontinent);
+            
+            EditorGUILayout.Space(5);
+            
+            // Voronoi Parameters
+            EditorGUILayout.LabelField("Voronoi Regions", EditorStyles.boldLabel);
+            _supercontinentConfig.RegionSeedCount = EditorGUILayout.IntSlider(
+                new GUIContent("Region Count", "Number of Voronoi regions. More = finer macro-shape. Range: 48-160"),
+                _supercontinentConfig.RegionSeedCount, 5, 200);
+            _supercontinentConfig.VoronoiWarpStrength = EditorGUILayout.Slider(
+                new GUIContent("Warp Strength", "Domain warp for organic borders. Higher = more jagged. Range: 0.01-0.08"),
+                _supercontinentConfig.VoronoiWarpStrength, 0f, 0.1f);
+            _supercontinentConfig.VoronoiWarpFreq = EditorGUILayout.Slider(
+                new GUIContent("Warp Frequency", "Warp noise frequency. Higher = smaller features. Range: 1-5"),
+                _supercontinentConfig.VoronoiWarpFreq, 1f, 5f);
+            
+            EditorGUILayout.Space(5);
+            
+            // CA Smoothing
+            EditorGUILayout.LabelField("CA Smoothing", EditorStyles.boldLabel);
+            _supercontinentConfig.UseCellularAutomataSmoothing = EditorGUILayout.Toggle(
+                new GUIContent("Use CA Smoothing", "Enable cellular automata smoothing for coastlines"),
+                _supercontinentConfig.UseCellularAutomataSmoothing);
+            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.UseCellularAutomataSmoothing);
+            _supercontinentConfig.CAIterations = EditorGUILayout.IntSlider(
+                new GUIContent("Iterations", "Smoothing passes. More = smoother coastlines. Range: 3-8"),
+                _supercontinentConfig.CAIterations, 0, 10);
+            EditorGUI.EndDisabledGroup();
+            
+            EditorGUILayout.Space(5);
+            
+            // DLA Accretion
+            EditorGUILayout.LabelField("DLA Accretion", EditorStyles.boldLabel);
+            _supercontinentConfig.UseDiffusionLimitedAggregation = EditorGUILayout.Toggle(
+                new GUIContent("Use DLA Accretion", "Enable diffusion-limited aggregation for coastline roughening"),
+                _supercontinentConfig.UseDiffusionLimitedAggregation);
+            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.UseDiffusionLimitedAggregation);
+            _supercontinentConfig.DLAWalkers = EditorGUILayout.IntSlider(
+                new GUIContent("Walkers", "Random walkers for coastline roughening. More = rougher coast. Range: 1000-8000"),
+                _supercontinentConfig.DLAWalkers, 0, 10000);
+            _supercontinentConfig.DLAMaxSteps = EditorGUILayout.IntSlider(
+                new GUIContent("Max Steps", "Maximum steps per walker. Range: 40-120"),
+                _supercontinentConfig.DLAMaxSteps, 20, 200);
+            _supercontinentConfig.DLABandRadius = EditorGUILayout.IntSlider(
+                new GUIContent("Band Radius", "Ocean band width for DLA (cell hops). Range: 4-10"),
+                _supercontinentConfig.DLABandRadius, 2, 15);
+            _supercontinentConfig.DLAStickProbability = EditorGUILayout.Slider(
+                new GUIContent("Stick Probability", "Chance to accrete on contact. Higher = more peninsulas. Range: 0.08-0.30"),
+                _supercontinentConfig.DLAStickProbability, 0f, 0.5f);
+            EditorGUI.EndDisabledGroup();
+            
+            EditorGUILayout.Space(5);
+            
+            // Fractal Coast
+            EditorGUILayout.LabelField("Fractal Coast", EditorStyles.boldLabel);
+            _supercontinentConfig.UseFractalCoast = EditorGUILayout.Toggle(
+                new GUIContent("Use Fractal Coast", "Enable noise-based erosion for natural fractal coastlines"),
+                _supercontinentConfig.UseFractalCoast);
+            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.UseFractalCoast);
+            _supercontinentConfig.FractalCoastFreq = EditorGUILayout.Slider(
+                new GUIContent("Frequency", "Noise frequency. Higher = smaller features. Range: 2-8"),
+                _supercontinentConfig.FractalCoastFreq, 1f, 10f);
+            _supercontinentConfig.FractalCoastThreshold = EditorGUILayout.Slider(
+                new GUIContent("Threshold", "Erosion threshold. Higher = less erosion. Range: 0.1-0.5"),
+                _supercontinentConfig.FractalCoastThreshold, 0.05f, 0.5f);
+            EditorGUI.EndDisabledGroup();
+            
+            EditorGUILayout.Space(5);
+            
+            // Quota Correction
+            EditorGUILayout.LabelField("Quota Correction", EditorStyles.boldLabel);
+            
+            // Calculate approximate cell area for tooltip
+            int res = (int)_planetSettings.Resolution;
+            int cellCount = 10 * (int)Mathf.Pow(4, res) + 2;
+            const double EarthSurfaceAreaKm2 = 510.1e6;
+            double approxCellArea = EarthSurfaceAreaKm2 / cellCount;
+            
+            _supercontinentConfig.MinimumInnerSeaArea = EditorGUILayout.Slider(
+                new GUIContent("Minimum Inner Sea (km²)", $"Minimum size for inland seas. ~{approxCellArea:F0} km² per cell at current resolution."),
+                _supercontinentConfig.MinimumInnerSeaArea, 0f, 1000000f);
+            
+            _supercontinentConfig.AdjustToQuota = EditorGUILayout.Toggle(
+                new GUIContent("Adjust to Quota", "Final adjustment to match target land percentage exactly"),
+                _supercontinentConfig.AdjustToQuota);
+            
+            EditorGUILayout.Space(5);
+            
+            // Craton Generation
+            EditorGUILayout.LabelField("Craton Generation", EditorStyles.boldLabel);
+            _supercontinentConfig.GenerateCratons = EditorGUILayout.Toggle(
+                new GUIContent("Generate Cratons", "Place cratonic cores within the supercontinent"),
+                _supercontinentConfig.GenerateCratons);
+            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.GenerateCratons);
+            _supercontinentConfig.CratonCount = EditorGUILayout.IntSlider(
+                new GUIContent("Craton Count", "Number of craton seeds to place. Range: 1-30"),
+                _supercontinentConfig.CratonCount, 1, Mathf.CeilToInt(TectonicReference.MajorCratonCount.Max * 1.5f));
+            _supercontinentConfig.CratonCoverageTarget = EditorGUILayout.Slider(
+                new GUIContent("Coverage Target", "Target fraction of land covered by cratons (~60% on Earth). Range: 0.1-0.9"),
+                _supercontinentConfig.CratonCoverageTarget, 0.1f, 0.9f);
+            _supercontinentConfig.CratonCoastMarginKm = EditorGUILayout.Slider(
+                new GUIContent("Coast Margin (km)", "Minimum distance from coast for craton seeds. Range: 0-500"),
+                _supercontinentConfig.CratonCoastMarginKm, 0f, 500f);
+            _supercontinentConfig.CratonSeedJitter = EditorGUILayout.Slider(
+                new GUIContent("Seed Jitter", "Irregularity in seed placement. 0 = uniform, 1 = random. Range: 0-1"),
+                _supercontinentConfig.CratonSeedJitter, 0f, 1f);
+            _supercontinentConfig.CratonSizeVariance = EditorGUILayout.Slider(
+                new GUIContent("Size Variance", "Disparity in craton sizes. 0 = equal, 1 = high variance. Range: 0-1"),
+                _supercontinentConfig.CratonSizeVariance, 0f, 1f);
+            _supercontinentConfig.CratonSmoothIterations = EditorGUILayout.IntSlider(
+                new GUIContent("Smooth Iterations", "Smoothing passes to fill holes and smooth edges. Range: 0-5"),
+                _supercontinentConfig.CratonSmoothIterations, 0, 5);
+            EditorGUI.EndDisabledGroup();
+            
+            // Reset to Defaults button
+            if (GUILayout.Button("Reset to Defaults")) {
+                _supercontinentConfig = SupercontinentConfig.Default;
+            }
+            
+            EditorGUI.indentLevel--;
         }
         #endregion
     }

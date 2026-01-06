@@ -1,6 +1,10 @@
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Mathematics.Noise;
+using Unity.Mathematics;
+using UnityEngine;
+using static Unity.Mathematics.noise;
 
-namespace Basanos.Utilities.Mathematics.Noise {
+namespace Basanos.Utilities {
     /// <summary>
     /// Utility class for various noise functions.
     /// </summary>
@@ -92,8 +96,108 @@ namespace Basanos.Utilities.Mathematics.Noise {
 
             return sum / norm; // stays about [0,1] if SpatialNoise is [0,1]
         }
+        
+        /// <summary>
+        /// Fractal Brownian Motion (fBm) noise - multi-octave noise.
+        /// </summary>
+        public static float FbmNoise(PerlinNoise3D noise, Double3 p, int octaves, float persistence) {
+            float sum = 0f;
+            float amplitude = 1f;
+            float frequency = 1f;
+            float maxValue = 0f;
+            
+            for (int i = 0; i < octaves; i++) {
+                sum += (float)noise.Sample(p * frequency) * amplitude;
+                maxValue += amplitude;
+                amplitude *= persistence;
+                frequency *= 2f;
+            }
+            
+            return sum / maxValue; // Normalize to roughly [-1, 1]
+        }
 
         #endregion
+
+        public static float Simplex3DNoise(Vector3 point, double frequency, int seed) {
+            // Convert to float3, scale by frequency
+            float3 p3 = new float3((float)point.x, (float)point.y, (float)point.z); 
+            float3 p = p3 * (float)frequency;
+            
+            // Use hash-based seed offset to avoid floating-point precision loss
+            // Large seed * constant would dominate p3 and cause all cells to get the same value
+            uint hash = (uint)seed;
+            hash ^= hash >> 13;
+            hash *= 0x5bd1e995;
+            hash ^= hash >> 15;
+            
+            // Generate three decorrelated offsets in a reasonable range [0, 1000)
+            float ox = (hash & 0xFFFF) * (1000f / 65536f);
+            float oy = ((hash >> 8) & 0xFFFF) * (1000f / 65536f);
+            float oz = ((hash >> 16) & 0xFFFF) * (1000f / 65536f);
+            
+            p += new float3(ox, oy, oz);
+
+            // snoise returns a float noise value (simplex noise)
+            return snoise(p);
+        }
+
+        public struct FractalBrownianMotion3DNoiseOptions {
+            /// <summary>
+            /// Base noise frequency. Lower = larger features. Default 1.0.
+            /// Lower frequency = wavelength increases, so peaks/troughs span more of the sphere
+            /// </summary>
+            public double Frequency;
+        
+            /// <summary>
+            /// Number of fBm octaves (3-5). Default 4.
+            /// Fewer octaves = removes the small-scale detail that fragments continents
+            /// </summary>
+            public int Octaves;
+        
+            /// <summary>Amplitude decay per octave. Default 0.5.</summary>
+            public float Gain;
+        
+            /// <summary>Frequency multiplier per octave. Default 2.0.</summary>
+            public float Lacunarity;
+
+            public static FractalBrownianMotion3DNoiseOptions Default(double frequency, int octaves) => new() {
+                Frequency = frequency,
+                Octaves = octaves,
+                Gain = 0.5f,
+                Lacunarity = 2.0f
+            };
+        }
+
+        public static double FractalBrowninanMotion3DNoise(Vector3 p3, FractalBrownianMotion3DNoiseOptions options, int seed = 0) {
+            double amp = 1f;
+            double freq = options.Frequency;
+            double sum = 0f;
+            double norm = 0f;
+
+            for (int i = 0; i < options.Octaves; i++) {
+                sum += amp * Simplex3DNoise(p3, freq, seed + i * 101);
+                norm += amp;
+
+                amp *= options.Gain;
+                freq *= options.Lacunarity;
+            }
+
+            return sum / math.max(norm, 1e-6f); // roughly [-1, 1]
+        }
+        
+        public static Vector3 Warp3D(Vector3 p, float warpFreq, float warpAmp, int seed) {
+            // Build tangent basis (t1, t2) at p
+            Vector3 up = (Mathf.Abs(p.y) < 0.9f) ? Vector3.up : Vector3.right;
+            Vector3 t1 = Vector3.Normalize(Vector3.Cross(up, p));
+            Vector3 t2 = Vector3.Cross(p, t1);
+
+            // 2D warp in tangent directions
+            float u = Simplex3DNoise(p, warpFreq, seed + 11);
+            float v = Simplex3DNoise(p, warpFreq, seed + 23);
+
+            Vector3 warped = p + (u * t1 + v * t2) * warpAmp;
+            return warped.normalized;
+        }
     }
 }
 

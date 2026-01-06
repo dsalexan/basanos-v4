@@ -452,10 +452,11 @@ namespace Basanos.Utilities.Spherical {
             var seam = (cand.z > 0d) ? cand : -cand;
 
             // Verify seam lies on the minor arc (sum of sub-arcs equals total arc)
+            // Using 1e-5d tolerance to handle grazing angles near poles (matches TryMinorArcPoleIntersection)
             double a = Sphere.AngleBetween(p, q);
             double a1 = Sphere.AngleBetween(p, seam);
             double a2 = Sphere.AngleBetween(seam, q);
-            if (Math.Abs((a1 + a2) - a) > 1e-9d) return false;
+            if (Math.Abs((a1 + a2) - a) > 1e-5d) return false;
 
             pStar = seam;
             return true;
@@ -584,6 +585,22 @@ namespace Basanos.Utilities.Spherical {
             }
 
             return isLoop;
+        }
+        
+        #endregion
+        
+        #region Random
+
+        public static Double3 RandomPointOnSphere(double θ, double φ) {
+            // rng.NextDouble()
+            double theta = θ * 2.0 * Math.PI;
+            double phi = Math.Acos(1f - 2f * φ);
+            
+            double cx = Math.Sin(phi) * Math.Cos(theta);
+            double cy = Math.Sin(phi) * Math.Sin(theta);
+            double cz = Math.Cos(phi);
+            
+            return new Double3(cx, cy, cz);
         }
         
         #endregion

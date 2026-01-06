@@ -40,7 +40,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             // Initialize all cells with default oceanic values
             for (int i = 0; i < cellCount; i++) {
-                cellData[i] = MaterialData.CreateDefault(CrustType.Oceanic);
+                cellData[i] = MaterialData.CreateDefault(CrustalBasementType.Oceanic);
             }
             
             // Initialize state
@@ -110,7 +110,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             // Initialize all cells with default oceanic values
             for (int i = 0; i < cellCount; i++) {
-                cellData[i] = MaterialData.CreateDefault(CrustType.Oceanic);
+                cellData[i] = MaterialData.CreateDefault(CrustalBasementType.Oceanic);
             }
             
             // Initialize state
@@ -192,9 +192,8 @@ namespace Basanos.Runtime.Features.Tectonics {
                 allCratonCells.UnionWith(cratonCells);
             }
             
-            // Mark craton cells
             foreach (int cellId in allCratonCells) {
-                cellData[cellId] = MaterialData.CreateDefault(CrustType.Craton);
+                cellData[cellId] = MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Craton);
             }
             
             return allCratonCells;
@@ -230,14 +229,15 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             // Mark cells with gradient properties
             foreach (int cellId in haloCells) {
-                if (cellData[cellId].CrustType == CrustType.Craton) continue;
+                if (cellData[cellId].IsCraton) continue;
                 
                 // Calculate distance from nearest craton cell for gradient
                 float distanceFromCraton = CalculateDistanceFromSet(dual, cellId, allCratonCells);
                 float maxDistance = config.ContinentHaloMax;
                 float t = Mathf.Clamp01(distanceFromCraton / maxDistance);
                 
-                cellData[cellId].CrustType = CrustType.Continental;
+                cellData[cellId].CrustalBasement = CrustalBasementType.Continental;
+                cellData[cellId].ContinentalKind = ContinentalKind.Generic;
                 // Gradient from craton (thick) to margin (thinner, approaching oceanic x2)
                 cellData[cellId].CrustThickness = Mathf.Lerp(
                     TectonicReference.ShieldCrustThickness.Max, TectonicReference.OceanicCrustAverage.Value * 2f, t);
@@ -329,13 +329,12 @@ namespace Basanos.Runtime.Features.Tectonics {
             int oceanCount = 0;
             
             for (int i = 0; i < cellData.Length; i++) {
-                if (cellData[i].CrustType == CrustType.Craton || 
-                    cellData[i].CrustType == CrustType.Continental) {
+                if (cellData[i].IsCraton || cellData[i].IsContinental) {
                     continue;
                 }
                 
                 // Reset to oceanic defaults (already set during init, but ensure correct)
-                cellData[i] = MaterialData.CreateDefault(CrustType.Oceanic);
+                cellData[i] = MaterialData.CreateDefault(CrustalBasementType.Oceanic);
                 oceanCount++;
             }
             
@@ -420,7 +419,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             for (int p = 0; p < config.PlateCount; p++) {
                 int seed = plateSeeds[p];
                 foreach (int neighbor in dual.Neighbourhood[seed]) {
-                    float cost = GetPlateCrossingCost(cellData[neighbor].CrustType, config);
+                    float cost = GetPlateCrossingCost(cellData[neighbor], config);
                     pq.Add((cost, neighbor, p));
                 }
             }
@@ -445,11 +444,10 @@ namespace Basanos.Runtime.Features.Tectonics {
                     if (cellPlateIndex[neighbor] >= 0) continue;
                     
                     float baseCost = entry.cost;
-                    float crossingCost = GetPlateCrossingCost(cellData[neighbor].CrustType, config);
+                    float crossingCost = GetPlateCrossingCost(cellData[neighbor], config);
                     
                     // Extra cost for crossing from craton into new cell
-                    if (cellData[cell].CrustType == CrustType.Craton && 
-                        cellData[neighbor].CrustType != CrustType.Craton) {
+                    if (cellData[cell].IsCraton && !cellData[neighbor].IsCraton) {
                         crossingCost += config.CratonCrossingCost;
                     }
                     
@@ -461,13 +459,10 @@ namespace Basanos.Runtime.Features.Tectonics {
         /// <summary>
         /// Gets the cost for plate boundary crossing based on crust type.
         /// </summary>
-        private static float GetPlateCrossingCost(CrustType crustType, TectonicsGenConfig config) {
-            return crustType switch {
-                CrustType.Craton => config.CratonCrossingCost,
-                CrustType.Continental => config.ContinentalInteriorCost,
-                CrustType.Oceanic => 1f,
-                _ => 1f
-            };
+        private static float GetPlateCrossingCost(MaterialData data, TectonicsGenConfig config) {
+            if (data.IsCraton) return config.CratonCrossingCost;
+            if (data.IsContinental) return config.ContinentalInteriorCost;
+            return 1f; // Oceanic
         }
         
         #endregion
@@ -589,16 +584,16 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             if (approach > config.ConvergenceThreshold) {
                 // Convergent boundary
-                var fromCrust = cellData[fromCell].CrustType;
-                var toCrust = cellData[toCell].CrustType;
+                bool fromOceanic = cellData[fromCell].IsOceanic;
+                bool toOceanic = cellData[toCell].IsOceanic;
                 
-                if (fromCrust == CrustType.Oceanic && toCrust != CrustType.Oceanic) {
+                if (fromOceanic && !toOceanic) {
                     type = BoundaryType.Subduction;
                     fromSubducts = true;
-                } else if (fromCrust != CrustType.Oceanic && toCrust == CrustType.Oceanic) {
+                } else if (!fromOceanic && toOceanic) {
                     type = BoundaryType.Subduction;
                     fromSubducts = false;
-                } else if (fromCrust == CrustType.Oceanic && toCrust == CrustType.Oceanic) {
+                } else if (fromOceanic && toOceanic) {
                     type = BoundaryType.Subduction;
                     fromSubducts = true; // Placeholder, will be updated after oceanic age
                 } else {
@@ -651,10 +646,10 @@ namespace Basanos.Runtime.Features.Tectonics {
             var ridgeSources = new HashSet<int>();
             foreach (var boundary in boundaries) {
                 if (boundary.Type == BoundaryType.Ridge) {
-                    if (cellData[boundary.FromCell].CrustType == CrustType.Oceanic) {
+                    if (cellData[boundary.FromCell].IsOceanic) {
                         ridgeSources.Add(boundary.FromCell);
                     }
-                    if (cellData[boundary.ToCell].CrustType == CrustType.Oceanic) {
+                    if (cellData[boundary.ToCell].IsOceanic) {
                         ridgeSources.Add(boundary.ToCell);
                     }
                 }
@@ -662,7 +657,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             if (ridgeSources.Count == 0) {
                 for (int i = 0; i < cellData.Length; i++) {
-                    if (cellData[i].CrustType == CrustType.Oceanic) {
+                    if (cellData[i].IsOceanic) {
                         cellData[i].OceanAge = 0;
                     }
                 }
@@ -685,7 +680,7 @@ namespace Basanos.Runtime.Features.Tectonics {
                 float currentAge = age[cell];
                 
                 foreach (int neighbor in dual.Neighbourhood[cell]) {
-                    if (cellData[neighbor].CrustType != CrustType.Oceanic) continue;
+                    if (!cellData[neighbor].IsOceanic) continue;
                     
                     if (age[neighbor] < 0) {
                         age[neighbor] = currentAge + 1;
@@ -697,7 +692,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             // Any oceanic cells not reached get age 0
             for (int i = 0; i < cellData.Length; i++) {
-                if (cellData[i].CrustType == CrustType.Oceanic && cellData[i].OceanAge < 0) {
+                if (cellData[i].IsOceanic && cellData[i].OceanAge < 0) {
                     cellData[i].OceanAge = 0;
                 }
             }
@@ -714,10 +709,10 @@ namespace Basanos.Runtime.Features.Tectonics {
                 
                 if (boundary.Type != BoundaryType.Subduction) continue;
                 
-                var fromCrust = cellData[boundary.FromCell].CrustType;
-                var toCrust = cellData[boundary.ToCell].CrustType;
+                var fromOceanic = cellData[boundary.FromCell].IsOceanic;
+                var toOceanic = cellData[boundary.ToCell].IsOceanic;
                 
-                if (fromCrust != CrustType.Oceanic || toCrust != CrustType.Oceanic) continue;
+                if (!fromOceanic || !toOceanic) continue;
                 
                 float fromAge = cellData[boundary.FromCell].OceanAge;
                 float toAge = cellData[boundary.ToCell].OceanAge;

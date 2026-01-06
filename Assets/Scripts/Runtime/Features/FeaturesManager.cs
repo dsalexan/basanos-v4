@@ -42,6 +42,11 @@ namespace Basanos.Runtime.Planet {
     public class FeaturesManager : MonoBehaviour {
         #region Constants
         private const string RUNTIME_SAVE_FILENAME = "features.json";
+        
+        /// <summary>
+        /// Scale step per feature layer. Features at top of list get larger scale to render "on top".
+        /// </summary>
+        private const float LayerScaleStep = 0.00005f;
         #endregion
 
         #region Fields
@@ -59,6 +64,11 @@ namespace Basanos.Runtime.Planet {
 
         private Dictionary<string, GameObject> _activeFeatureObjects = new();
         private bool _isInitialized;
+
+        /// <summary>
+        /// Event fired when features are recreated after a domain reload in the editor.
+        /// </summary>
+        public static event Action OnFeaturesRecreated;
         #endregion
 
         #region Properties
@@ -120,10 +130,12 @@ namespace Basanos.Runtime.Planet {
 
         void OnEnable() {
             if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged += HandleTimeChanged;
+            PlanetSettings.OnProjectionChanged += HandleProjectionChanged;
         }
 
         void OnDisable() {
             if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged -= HandleTimeChanged;
+            PlanetSettings.OnProjectionChanged -= HandleProjectionChanged;
         }
 
         void Start() {
@@ -377,6 +389,7 @@ namespace Basanos.Runtime.Planet {
             _runtimeFeatures.Insert(newPosition, feature);
             
             MarkDirty();
+            UpdateFeatureLayerScales();
         }
         
         /// <summary>
@@ -424,6 +437,10 @@ namespace Basanos.Runtime.Planet {
             UpdateActiveFeatures();
             UpdateAllKinematics(newTime);
         }
+        
+        void HandleProjectionChanged(PlanetMeshSettings.GridMode newMode) {
+            RefreshAllFeatures();
+        }
         #endregion
 
         #region Feature Updates
@@ -440,6 +457,8 @@ namespace Basanos.Runtime.Planet {
 
             var inactiveIDs = _activeFeatureObjects.Keys.Where(id => !activeFeatureIDs.Contains(id)).ToList();
             foreach (var id in inactiveIDs) DestroyFeatureObject(id);
+            
+            UpdateFeatureLayerScales();
         }
         
         void UpdateActiveFeaturesRecursive(Feature feature, Timeline timeline, HashSet<string> activeFeatureIDs) {
@@ -497,6 +516,62 @@ namespace Basanos.Runtime.Planet {
                 if (featureObject != null) {
                     featureObject.UpdateKinematics(currentTime);
                 }
+            }
+        }
+        
+        /// <summary>
+        /// Updates the scale of all feature GameObjects based on their order in the hierarchy.
+        /// Features higher in the list get slightly larger scale to render "on top" of lower features.
+        /// For Mollweide projection, uses Z-position instead (top layer = smallest Z).
+        /// </summary>
+        public void UpdateFeatureLayerScales() {
+            // Collect all geometry features in order (DFS traversal)
+            var orderedFeatures = new List<Feature>();
+            foreach (var root in _runtimeFeatures) {
+                CollectFeaturesInOrder(root, orderedFeatures);
+            }
+            
+            int totalCount = orderedFeatures.Count;
+            if (totalCount == 0) return;
+            
+            var gridMode = PlanetSettings.GetInstance().GetGridMode();
+            bool isMollweide = gridMode == PlanetMeshSettings.GridMode.Mollweide;
+            
+            for (int i = 0; i < totalCount; i++) {
+                var feature = orderedFeatures[i];
+                if (!_activeFeatureObjects.TryGetValue(feature.ID, out var go)) continue;
+                if (go == null) continue;
+                
+                if (isMollweide) {
+                    // Mollweide: use Z-position for layering (top layer = most negative Z, towards camera)
+                    // Index 0 (top) → most negative Z, Index N-1 (bottom) → Z closest to 0
+                    float z = -(totalCount - i - 1) * LayerScaleStep * 1000f;
+                    go.transform.localPosition = new Vector3(0, 0, z);
+                    go.transform.localScale = Vector3.one;
+                } else {
+                    // Spherical: use scale for layering
+                    // Index 0 (top) → largest scale, Index N-1 (bottom) → scale = 1.0
+                    float scale = 1.0f + (totalCount - i - 1) * LayerScaleStep;
+                    go.transform.localScale = new Vector3(scale, scale, scale);
+                    go.transform.localPosition = Vector3.zero;
+                }
+            }
+        }
+        
+        /// <summary>
+        /// Collects geometry features in post-order (children before parents) for layer ordering.
+        /// This ensures children render above their parents.
+        /// </summary>
+        void CollectFeaturesInOrder(Feature feature, List<Feature> result) {
+            // Collect children first (so they get earlier indices = larger scales = render on top)
+            if (feature.Children != null) {
+                foreach (var child in feature.Children) {
+                    CollectFeaturesInOrder(child, result);
+                }
+            }
+            // Then add the parent
+            if (feature.HasGeometry) {
+                result.Add(feature);
             }
         }
 
@@ -630,6 +705,9 @@ namespace Basanos.Runtime.Planet {
             if (Timeline.Instance != null) {
                 UpdateAllKinematics(Timeline.Instance.CurrentTime);
             }
+            
+            UpdateFeatureLayerScales();
+            OnFeaturesRecreated?.Invoke();
         }
 #endif
         #endregion

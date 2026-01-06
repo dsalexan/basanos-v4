@@ -67,6 +67,11 @@ namespace Basanos.Runtime.Features.Data {
         /// </summary>
         [SerializeField]
         private List<Feature> _serializedChildren = new();
+
+        [SerializeField, HideInInspector]
+        private List<Double3> _serializedPolygonVertices = new();
+        [SerializeField, HideInInspector]
+        private List<int> _serializedPolygonLengths = new();
         
         /// <summary>
         /// Adds a child feature.
@@ -254,10 +259,40 @@ namespace Basanos.Runtime.Features.Data {
 
         public void OnBeforeSerialize() {
             _serializedChildren = Children ?? new List<Feature>();
+
+            // Flatten polygons for serialization
+            _serializedPolygonVertices = new List<Double3>();
+            _serializedPolygonLengths = new List<int>();
+
+            if (SphericalPolygons != null) {
+                foreach (var poly in SphericalPolygons) {
+                    if (poly != null) {
+                        _serializedPolygonVertices.AddRange(poly);
+                        _serializedPolygonLengths.Add(poly.Count);
+                    } else {
+                        _serializedPolygonLengths.Add(0);
+                    }
+                }
+            }
         }
 
         public void OnAfterDeserialize() {
             Children = _serializedChildren ?? new List<Feature>();
+
+            // Reconstruct polygons
+            SphericalPolygons = new List<List<Double3>>();
+            if (_serializedPolygonLengths != null && _serializedPolygonVertices != null) {
+                int offset = 0;
+                foreach (int length in _serializedPolygonLengths) {
+                    if (length > 0 && offset + length <= _serializedPolygonVertices.Count) {
+                        var poly = _serializedPolygonVertices.GetRange(offset, length);
+                        SphericalPolygons.Add(poly);
+                        offset += length;
+                    } else {
+                        SphericalPolygons.Add(new List<Double3>());
+                    }
+                }
+            }
             
             // Ensure child ParentIDs are set correctly
             foreach (var child in Children) {

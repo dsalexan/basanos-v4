@@ -130,47 +130,70 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
             var Primal = collection.Primal;
             var Dual = collection.Dual;
 
-            // 1. Normalize carterian points to triangle centroids
+            // Map polygon points to primal mesh triangle centroids
             var triangles = Primal.GetCentroidsForPoints(cartesianPolygon);
             var centroidPolygon = triangles.ConvertAll(triangle => triangle.centroid);
-            triangles.Clear();
             
-            // 2. Calculate centre of polygon as a starting point
+            // Collect seed cells from triangles containing polygon vertices
+            var seedCells = new HashSet<int>();
             var centre = Double3.zero;
             double maxDistFromCenter = 0;
-            foreach (var p in cartesianPolygon) centre += p;
+            
+            foreach (var triangle in triangles) {
+                var vertices = triangle.triangle.GetVertices();
+                foreach (var vertex in vertices) {
+                    var cell = Dual.GetCellByVertex(vertex);
+                    seedCells.Add(cell.Index);
+                }
+                centre += triangle.centroid;
+            }
+            triangles.Clear();
+            
+            // Calculate polygon center and maximum extent for expansion depth
             centre = (centre / cartesianPolygon.Count).normalized;
             foreach (var p in cartesianPolygon) {
                 double dist = Double3.Distance(centre, p);
                 if (dist > maxDistFromCenter) maxDistFromCenter = dist;
             }
             
-            // 3. Find closest vertex to centre
-            var centerTriangle = Primal.GetTriangle(centre);
-            var triangleVertices = centerTriangle.GetVertices();
+            // Calculate expansion depth based on polygon size
+            int frequency = 1 << resolution;
+            double cellSpacing = 1.051 / frequency;
+            int expansionDepth = (int)Math.Ceiling(maxDistFromCenter / cellSpacing) + 1;
             
-            Vertex closestVertex = triangleVertices[0];
-            double closestDist = Double3.Distance(centre, Primal.GetVertex(triangleVertices[0]));
-            for (int v = 1; v < triangleVertices.Length; v++) {
-                double dist = Double3.Distance(centre, Primal.GetVertex(triangleVertices[v]));
-                if (dist < closestDist) {
-                    closestDist = dist;
-                    closestVertex = triangleVertices[v];
+            // Expand outward from seed cells to get candidates
+            collection.Set.UnionWith(seedCells);
+            var candidateCells = collection.Grow(expansionDepth);
+            
+            // Find cells inside the polygon using winding number test
+            var insideCells = Dual.GetCellsWithinPolygon(centroidPolygon, candidateCells);
+            
+            // Keep only cells connected to seeds (ensures single connected region)
+            var result = new HashSet<int>();
+            var visited = new HashSet<int>();
+            var queue = new Queue<int>();
+            
+            foreach (var seed in seedCells) {
+                if (insideCells.Contains(seed)) {
+                    queue.Enqueue(seed);
+                    break;
                 }
             }
             
-            // 4. Calculate expansion depth based on polygon size
-            //      Cell spacing ≈ icosahedron edge length (1.051) / frequency, on unit sphere
-            int frequency = 1 << resolution;
-            double cellSpacing = 1.051 / frequency;
-            int expansionDepth = (int)Math.Ceiling(maxDistFromCenter / cellSpacing) + 1; // +2 for safety buffer
-            
-            // 5. Get candidate cells: start from closest vertex (by index) and expand outward
-            collection.Set.Add(Dual.GetCellByVertex(closestVertex).Index);
-            var candidateCells = collection.Grow(expansionDepth);
+            while (queue.Count > 0) {
+                var cell = queue.Dequeue();
+                if (!visited.Add(cell)) continue;
+                if (!insideCells.Contains(cell)) continue;
                 
-            // 6. Find cells that have boundary centroids inside the polygon
-            collection.Set = Dual.GetCellsWithinPolygon(centroidPolygon, candidateCells);
+                result.Add(cell);
+                foreach (var neighbor in Dual.Neighbourhood[cell]) {
+                    if (!visited.Contains(neighbor) && insideCells.Contains(neighbor)) {
+                        queue.Enqueue(neighbor);
+                    }
+                }
+            }
+            
+            collection.Set = result;
             collection.Boundary = collection.TraceBoundary();
 
             return collection;

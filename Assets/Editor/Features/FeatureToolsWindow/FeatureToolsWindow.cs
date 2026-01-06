@@ -25,7 +25,7 @@ namespace Basanos.Editor.Features {
         private InteractionManager _interactionManager;
         private InteractionController _interactionController;
         private PlanetSettings _planetSettings;
-        private Feature _selectedFeature;
+        public Feature SelectedFeature => _interactionController?.SelectedFeature;
         
         // Foldout states
         private bool _timelineFoldout = true;
@@ -50,11 +50,44 @@ namespace Basanos.Editor.Features {
 
             AutoFindInteractionTargets();
             SubscribeInteractionEvents();
+            SubscribeFeatureEvents();
             _currentSelection = GetCurrentSelectionSpec();
+            
+            FeaturesManager.OnFeaturesRecreated += SyncSelectionWithManager;
+            if (FeaturesManager.Instance != null) {
+                FeaturesManager.Instance.OnFeatureRemoved += HandleFeatureRemoved;
+            }
+            SyncSelectionWithManager();
         }
 
         void OnDisable() {
             UnsubscribeInteractionEvents();
+            UnsubscribeFeatureEvents();
+            FeaturesManager.OnFeaturesRecreated -= SyncSelectionWithManager;
+            if (FeaturesManager.Instance != null) {
+                FeaturesManager.Instance.OnFeatureRemoved -= HandleFeatureRemoved;
+            }
+        }
+        
+        /// <summary>
+        /// Re-syncs the selected feature with the fresh one from FeaturesManager (useful after reload).
+        /// </summary>
+        void SyncSelectionWithManager() {
+            if (SelectedFeature != null && _interactionController != null) {
+                var manager = FeaturesManager.Instance;
+                if (manager != null) {
+                    var freshFeature = manager.FindFeatureById(SelectedFeature.ID);
+                    _interactionController.SetSelectedFeature(freshFeature); // Will be null if not found
+                    Repaint();
+                }
+            }
+        }
+
+        void HandleFeatureRemoved(string featureID) {
+            if (SelectedFeature != null && (featureID == null || SelectedFeature.ID == featureID)) {
+                _interactionController?.ClearSelectedFeature();
+                Repaint();
+            }
         }
 
         void OnGUI() {
@@ -66,6 +99,7 @@ namespace Basanos.Editor.Features {
             DrawTimelineSection();
             DrawSelectedFeatureSection();
             DrawFeaturesByTypeSection();
+            DrawPlanetDataSection();
 
             EditorGUILayout.EndScrollView();
         }

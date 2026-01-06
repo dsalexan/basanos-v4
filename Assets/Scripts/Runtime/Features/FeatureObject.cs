@@ -6,7 +6,10 @@ using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Spherical;
+using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Unity;
 using UnityEditor;
 using UnityEngine;
@@ -31,6 +34,11 @@ namespace Basanos.Runtime.Planet {
         [Tooltip("Method for determining cell colors when not using planet settings.")]
         [SerializeField]
         private PlanetMeshSettings.CellColorMode _colorMode = PlanetMeshSettings.CellColorMode.Features;
+        
+        [Header("Mesh Generation")]
+        [Tooltip("How the feature mesh is generated. Cells = cell grids with edges. RawPolygons = simple polygon triangulation.")]
+        [SerializeField]
+        private PlanetMeshSettings.FeatureMeshMode _meshMode = PlanetMeshSettings.FeatureMeshMode.Cells;
         
         [Header("Edge Coloring")]
         [Tooltip("Method for determining edge colors between cells.")]
@@ -99,7 +107,6 @@ namespace Basanos.Runtime.Planet {
         void OnEnable() {
             // Subscribe to color mode changes from PlanetSettings
             PlanetSettings.OnColorModeChanged += HandleColorModeChanged;
-            Debug.Log($"FeatureObject {gameObject.name}: Subscribed to OnColorModeChanged, _usePlanetSettings={_usePlanetSettings}");
         }
         
         void OnDisable() {
@@ -112,13 +119,11 @@ namespace Basanos.Runtime.Planet {
         /// Updates visualization if this feature uses planet settings.
         /// </summary>
         void HandleColorModeChanged(PlanetMeshSettings.CellColorMode newMode) {
-            Debug.Log($"FeatureObject {gameObject.name}: HandleColorModeChanged called with mode={newMode}, _usePlanetSettings={_usePlanetSettings}");
             if (!_usePlanetSettings) return;
             
             // Regenerate mesh with new color mode
             try {
                 var planetSettings = PlanetSettings.GetInstance();
-                Debug.Log($"FeatureObject {gameObject.name}: Calling UpdateVisualization with resolution={planetSettings.GetResolution()}, radius={planetSettings.GetRadius()}");
                 UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
             } catch (System.Exception e) {
                 Debug.LogWarning($"FeatureObject: Failed to update visualization on color mode change: {e.Message}");
@@ -605,6 +610,12 @@ namespace Basanos.Runtime.Planet {
                 Debug.LogWarning($"Feature {Feature?.ID} has invalid polygon (need at least one polygon).");
                 return;
             }
+            
+            // Check mesh mode - use raw polygon triangulation if requested
+            if (_meshMode == PlanetMeshSettings.FeatureMeshMode.RawPolygons) {
+                GenerateMeshFromRawPolygons(sphereRadius);
+                return;
+            }
 
             // Create CellCollection from all feature polygons
             _cellCollection = Feature.BuildCellCollection(resolution);
@@ -630,7 +641,7 @@ namespace Basanos.Runtime.Planet {
                 
                 // Pre-compute boundary positions for E rings
                 // This divides _edgeInsetDistance into E equal parts for E inner edges
-                const int InnerEdgeCount = 5; // E
+                const int InnerEdgeCount = 1; // E
                 var rings = new List<Vector3>[InnerEdgeCount + 1];
                 for (int r = 0; r <= InnerEdgeCount; r++) rings[r] = new List<Vector3>(boundaryCount);
 
@@ -648,7 +659,7 @@ namespace Basanos.Runtime.Planet {
                         // Ring X: X/E of the way to inner
                         if (r > 0) ringPoint = Double3.SlerpUnclamped(boundaryPoint, centre, tFullInset * (r / (double)InnerEdgeCount));
                         
-                        rings[r].Add((ringPoint * sphereRadius).ToVector3());
+                        rings[r].Add(ProjectVertex(ringPoint, sphereRadius));
                     }
                 }
                 
@@ -729,21 +740,21 @@ namespace Basanos.Runtime.Planet {
                 var b = contour[(i + 1) % contour.Count];
                 
                 // Outer positions (on the boundary)
-                var outerA = (a.Centroid * sphereRadius).ToVector3();
-                var outerB = (b.Centroid * sphereRadius).ToVector3();
+                var outerA = ProjectVertex(a.Centroid, sphereRadius);
+                var outerB = ProjectVertex(b.Centroid, sphereRadius);
                 
                 // Compute inset positions (slerp towards offset)
                 double arcDistanceA = Math.Acos(Math.Clamp(Double3.Dot(a.Centroid, a.Offset), -1.0, 1.0));
                 // double ta = Math.Clamp(_edgeInsetDistance / arcDistanceA, 0, 1);
                 double ta = Math.Clamp(_edgeInsetPercentage, 0, 1);
                 var insetA = Double3.SlerpUnclamped(a.Centroid, a.Offset, ta);
-                var innerA = (insetA * sphereRadius).ToVector3();
+                var innerA = ProjectVertex(insetA, sphereRadius);
                 
                 double arcDistanceB = Math.Acos(Math.Clamp(Double3.Dot(b.Centroid, b.Offset), -1.0, 1.0));
                 // double tb = Math.Clamp(_edgeInsetDistance / arcDistanceB, 0, 1);
                 double tb = Math.Clamp(_edgeInsetPercentage, 0, 1);
                 var insetB = Double3.SlerpUnclamped(b.Centroid, b.Offset, tb);
-                var innerB = (insetB * sphereRadius).ToVector3();
+                var innerB = ProjectVertex(insetB, sphereRadius);
                 
                 // Triangle 1: outerA, outerB, innerA (all border color)
                 int triStart = vertices.Count;
@@ -774,6 +785,107 @@ namespace Basanos.Runtime.Planet {
                 triangles.Add(triStart);
                 triangles.Add(triStart + 1);
                 triangles.Add(triStart + 2);
+            }
+        }
+        
+        /// <summary>
+        /// Generates a mesh using Primal triangulation for interior, with boundary stitching.
+        /// This is more efficient than adaptive subdivision as it reuses existing topology.
+        /// </summary>
+        void GenerateMeshFromRawPolygons(float sphereRadius) {
+            var spec = new MeshSpec();
+            Color featureColor = Feature.VisualColor;
+            
+            // Clear cell mappings since we're not using cells
+            _cellCollection = null;
+            _cellToVertexStart = null;
+            _cellToInnerVertexStart = null;
+            
+            // Get resolution from planet settings
+            int resolution = PlanetSettings.GetInstance().GetResolution();
+            var dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            
+            foreach (var polygon in Feature.SphericalPolygons) {
+                if (polygon == null || polygon.Count < 3) continue;
+                GenerateDualBasedMesh(polygon, dual, sphereRadius, featureColor, spec);
+            }
+            
+            if (spec.Triangles.Count == 0) {
+                Debug.LogWarning($"Feature {Feature.ID} generated an empty mesh from raw polygons.");
+                return;
+            }
+            
+            var mesh = spec.ToMesh($"FeatureMesh_{Feature.ID}_Raw");
+            mesh.RecalculateBounds();
+            
+            _meshFilter.sharedMesh = mesh;
+        }
+        
+        /// <summary>
+        /// Generates mesh for a single polygon using Dual (hexagonal/pentagonal) cells.
+        /// </summary>
+        void GenerateDualBasedMesh(List<Double3> polygon, Dual dual, float sphereRadius, Color color, MeshSpec spec) {
+            var primal = dual.Primal;
+            
+            // Phase 1: Find all cells whose center is inside the polygon
+            var interiorCells = new HashSet<int>();
+            var visited = new HashSet<int>();
+            
+            // Start from cells containing polygon vertices
+            var seedCells = new Queue<int>();
+            foreach (var vertex in polygon) {
+                var cell = dual.GetClosestCell(vertex);
+                if (cell != null) {
+                    int cellIndex = primal.GetVertexIndex(cell.Vertex.Face, cell.Vertex.i, cell.Vertex.j);
+                    if (!visited.Contains(cellIndex)) {
+                        seedCells.Enqueue(cellIndex);
+                        visited.Add(cellIndex);
+                    }
+                }
+            }
+            
+            // Flood-fill to find all cells with centers inside polygon
+            while (seedCells.Count > 0) {
+                int cellIndex = seedCells.Dequeue();
+                var cell = dual.Cells[cellIndex];
+                if (cell == null) continue;
+                
+                // Check if cell center is inside polygon
+                if (Double3.IsInsideSphericalPolygon(cell.Centre, polygon)) {
+                    interiorCells.Add(cellIndex);
+                    
+                    // Add neighbors to queue
+                    var neighbors = dual.Neighbourhood[cellIndex];
+                    if (neighbors != null) {
+                        foreach (var neighborIndex in neighbors) {
+                            if (!visited.Contains(neighborIndex)) {
+                                visited.Add(neighborIndex);
+                                seedCells.Enqueue(neighborIndex);
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Phase 2: Render each cell as a fan of triangles from center to boundary
+            foreach (var cellIndex in interiorCells) {
+                var cell = dual.Cells[cellIndex];
+                if (cell == null) continue;
+                
+                // Get cell boundary vertices
+                var boundary = dual.GetBoundary(cell.Vertex);
+                if (boundary == null || boundary.Count < 3) continue;
+                
+                var center = ProjectVertex(cell.Centre, sphereRadius);
+                
+                // Fan triangulation from center
+                for (int i = 0; i < boundary.Count; i++) {
+                    int nextI = (i + 1) % boundary.Count;
+                    var v1 = ProjectVertex(boundary[i], sphereRadius);
+                    var v2 = ProjectVertex(boundary[nextI], sphereRadius);
+                    
+                    spec.AddTriangle(center, v2, v1, color);
+                }
             }
         }
         
@@ -893,6 +1005,30 @@ namespace Basanos.Runtime.Planet {
             float b = Mathf.Lerp(baseColor.b * darkFactor, 1f, lightFactor);
             
             return new Color(r, g, b, 1f);
+        }
+        
+        /// <summary>
+        /// Projects a spherical point to the appropriate coordinate system based on current GridMode.
+        /// For spherical modes (Triangular, Hexagonal): returns 3D position on sphere.
+        /// For Mollweide mode: returns 2D projected position with Z=0.
+        /// </summary>
+        /// <param name="spherePoint">Normalized point on unit sphere.</param>
+        /// <param name="radius">Scale factor (typically sphere radius).</param>
+        /// <returns>Projected vertex position.</returns>
+        Vector3 ProjectVertex(Double3 spherePoint, float radius) {
+            var gridMode = PlanetSettings.GetInstance().GetGridMode();
+            
+            if (gridMode == PlanetMeshSettings.GridMode.Mollweide) {
+                var centralMeridianOffsetDegrees = PlanetSettings.GetInstance().GetCentralMeridianOffset();
+                var options = new ProjectionOptions {
+                    CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad
+                };
+                var projected = Mollweide.Project(spherePoint, options);
+                return new Vector3(projected.x * radius, projected.y * radius, 0f);
+            }
+            
+            // Spherical projection (Triangular, Hexagonal)
+            return (spherePoint * radius).ToVector3();
         }
 
         /// <summary>

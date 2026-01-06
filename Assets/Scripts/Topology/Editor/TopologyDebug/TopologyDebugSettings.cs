@@ -39,6 +39,8 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         [SerializeField] public bool _drawRegionCellsContour = false;
         [SerializeField] public bool _drawGrowthLabels = false;
         [SerializeField] bool _drawGrowthNeighbours = false;
+        [SerializeField] bool _drawFeatureVertices = false;
+        [SerializeField] public bool _drawFeatureCells = false;
 
         #region Properties
         /// <summary>
@@ -183,6 +185,14 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         public float GrowthRandomness {
             get => Mathf.Clamp01(_growthRandomness);
             set => _growthRandomness = Mathf.Clamp01(value);
+        }
+
+        /// <summary>
+        /// Gets or sets whether to draw vertices of the currently selected feature.
+        /// </summary>
+        public bool DrawFeatureVertices {
+            get => _drawFeatureVertices;
+            set => _drawFeatureVertices = value;
         }
 
         /// <summary>

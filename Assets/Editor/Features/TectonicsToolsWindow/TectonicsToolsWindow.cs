@@ -25,7 +25,7 @@ namespace Basanos.Editor.Features {
         
         private enum TectonicsColorMode {
             Plates,
-            CrustType,
+            CrustalType,
             OceanAge
         }
         private TectonicsColorMode _tectonicsColorMode = TectonicsColorMode.Plates;
@@ -239,7 +239,7 @@ namespace Basanos.Editor.Features {
             
             Color[] colors = _tectonicsColorMode switch {
                 TectonicsColorMode.Plates => TectonicsVisualization.BuildPlateColorArray(_currentTectonicsState),
-                TectonicsColorMode.CrustType => TectonicsVisualization.BuildCrustTypeColorArray(_currentTectonicsCellData),
+                TectonicsColorMode.CrustalType => TectonicsVisualization.BuildCrustTypeColorArray(_currentTectonicsCellData),
                 TectonicsColorMode.OceanAge => TectonicsVisualization.BuildOceanAgeColorArray(_currentTectonicsCellData),
                 _ => TectonicsVisualization.BuildPlateColorArray(_currentTectonicsState)
             };

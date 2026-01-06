@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using Basanos.Runtime.Features.Tectonics;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEngine;
 
@@ -19,7 +18,7 @@ namespace Basanos.Runtime.Planet {
         public const string ResolutionPrefix = "#RESOLUTION=";
         
         /// <summary>CSV header line (includes all MaterialData fields, excluding computed properties).</summary>
-        public const string HeaderLine = "CellIndex,CrustType,CrustThickness,RigidUpperMantleThickness,OceanAge,Temperature,Hydration,GeothermalGradient,PorePressureRatio,TensileStrength,Cohesion,FrictionCoeff,SedimentThickness,NormalStiffness,TangentialStiffness";
+        public const string HeaderLine = "CellIndex,CrustalBasement,ContinentalKind,CrustThickness,RigidUpperMantleThickness,OceanAge,Temperature,Hydration,GeothermalGradient,PorePressureRatio,TensileStrength,Cohesion,FrictionCoeff,SedimentThickness,NormalStiffness,TangentialStiffness";
         
         /// <summary>Legacy header for backward compatibility (basic columns only).</summary>
         public const string LegacyHeaderLine = "CellIndex,Temperature,Hydration,TensileStrength,CompressYield,Cohesion,FrictionCoeff,SedimentThickness";
@@ -151,7 +150,7 @@ namespace Basanos.Runtime.Planet {
         
         /// <summary>
         /// Parses a single data line from the CSV.
-        /// New format: CellIndex,CrustType,CrustThickness,RigidUpperMantleThickness,OceanAge,Temperature,Hydration,GeothermalGradient,PorePressureRatio,TensileStrength,Cohesion,FrictionCoeff,SedimentThickness,NormalStiffness,TangentialStiffness
+        /// New format: CellIndex,CrustalBasement,ContinentalKind,CrustThickness,RigidUpperMantleThickness,OceanAge,Temperature,Hydration,GeothermalGradient,PorePressureRatio,TensileStrength,Cohesion,FrictionCoeff,SedimentThickness,NormalStiffness,TangentialStiffness
         /// Legacy format: CellIndex,Temperature,Hydration,TensileStrength,CompressYield,Cohesion,FrictionCoeff,SedimentThickness
         /// </summary>
         private static bool TryParseDataLine(string line, out int cellIndex, out MaterialData data) {
@@ -168,10 +167,11 @@ namespace Basanos.Runtime.Planet {
                 // Parse CellIndex
                 if (!int.TryParse(parts[0].Trim(), out cellIndex)) return false;
                 
-                // Detect format: new format has CrustType at index 1 (integer), legacy has Temperature (float)
-                bool isNewFormat = parts.Length >= 15 && 
+                // Detect format: new format has CrustalBasement+ContinentalKind at indices 1-2 (integers 0-1 and 0-2)
+                bool isNewFormat = parts.Length >= 16 && 
                     int.TryParse(parts[1].Trim(), out _) &&
-                    parts[1].Trim().Length <= 1; // CrustType is 0-2
+                    int.TryParse(parts[2].Trim(), out _) &&
+                    parts[1].Trim().Length <= 1 && parts[2].Trim().Length <= 1;
                 
                 if (isNewFormat) {
                     return TryParseNewFormat(parts, out data);
@@ -189,24 +189,36 @@ namespace Basanos.Runtime.Planet {
         /// Parses new format with all MaterialData fields.
         /// </summary>
         private static bool TryParseNewFormat(string[] parts, out MaterialData data) {
+            // Parse crustal basement and continental kind
+            CrustalBasementType basement = CrustalBasementType.Continental;
+            ContinentalKind kind = ContinentalKind.Generic;
+            
+            if (int.TryParse(parts[1].Trim(), out int basementInt)) {
+                basement = (CrustalBasementType)Math.Clamp(basementInt, 0, 1);
+            }
+            if (int.TryParse(parts[2].Trim(), out int kindInt)) {
+                kind = (ContinentalKind)Math.Clamp(kindInt, 0, 2);
+            }
+            
             data = new MaterialData {
                 // Geological properties
-                CrustType = Enum.TryParse<CrustType>(parts[1].Trim(), out var ct) ? ct : CrustType.Continental,
-                CrustThickness = TryParseFloat(parts, 2, TectonicReference.ContinentalCrustAverage.Mid),
-                RigidUpperMantleThickness = TryParseFloat(parts, 3, 80f),
-                OceanAge = TryParseFloat(parts, 4, -1f),
+                CrustalBasement = basement,
+                ContinentalKind = kind,
+                CrustThickness = TryParseFloat(parts, 3, TectonicReference.ContinentalCrustAverage.Mid),
+                RigidUpperMantleThickness = TryParseFloat(parts, 4, 80f),
+                OceanAge = TryParseFloat(parts, 5, -1f),
                 
                 // Material properties
-                Temperature = TryParseFloat(parts, 5, TectonicReference.ContinentalMohoTemperature.Mid),
-                Hydration = TryParseFloat(parts, 6, TectonicReference.ContinentalHydration),
-                GeothermalGradient = TryParseFloat(parts, 7, TectonicReference.GeothermalGradientContinental.Mid),
-                PorePressureRatio = TryParseFloat(parts, 8, TectonicReference.PorePressureRatioHydrostatic),
-                OpeningTensileStrength = TryParseFloat(parts, 9, TectonicReference.TensileStrengthField),
-                Cohesion = TryParseFloat(parts, 10, TectonicReference.CohesionSimulation.Min),
-                FrictionCoefficient = TryParseFloat(parts, 11, TectonicReference.ByerleeFrictionCoefficient),
-                SedimentThickness = TryParseFloat(parts, 12, 0f),
-                NormalStiffness = TryParseFloat(parts, 13, TectonicReference.StiffnessOrderOfMagnitude.Mid),
-                TangentialStiffness = TryParseFloat(parts, 14, TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f)
+                Temperature = TryParseFloat(parts, 6, TectonicReference.ContinentalMohoTemperature.Mid),
+                Hydration = TryParseFloat(parts, 7, TectonicReference.ContinentalHydration),
+                GeothermalGradient = TryParseFloat(parts, 8, TectonicReference.GeothermalGradientContinental.Mid),
+                PorePressureRatio = TryParseFloat(parts, 9, TectonicReference.PorePressureRatioHydrostatic),
+                OpeningTensileStrength = TryParseFloat(parts, 10, TectonicReference.TensileStrengthField),
+                Cohesion = TryParseFloat(parts, 11, TectonicReference.CohesionSimulation.Min),
+                FrictionCoefficient = TryParseFloat(parts, 12, TectonicReference.ByerleeFrictionCoefficient),
+                SedimentThickness = TryParseFloat(parts, 13, 0f),
+                NormalStiffness = TryParseFloat(parts, 14, TectonicReference.StiffnessOrderOfMagnitude.Mid),
+                TangentialStiffness = TryParseFloat(parts, 15, TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f)
             };
             return true;
         }
@@ -225,7 +237,8 @@ namespace Basanos.Runtime.Planet {
             float sedimentThickness = TryParseFloat(parts, 7, 0f);
             
             data = new MaterialData {
-                CrustType = CrustType.Continental, // Default for legacy
+                CrustalBasement = CrustalBasementType.Continental, // Default for legacy
+                ContinentalKind = ContinentalKind.Generic,
                 CrustThickness = TectonicReference.ContinentalCrustAverage.Mid,
                 RigidUpperMantleThickness = 80f,
                 OceanAge = -1f,
@@ -313,13 +326,14 @@ namespace Basanos.Runtime.Planet {
         
         /// <summary>
         /// Formats a single data line for CSV output.
-        /// Format: CellIndex,CrustType,CrustThickness,RigidUpperMantleThickness,OceanAge,Temperature,Hydration,GeothermalGradient,PorePressureRatio,TensileStrength,Cohesion,FrictionCoeff,SedimentThickness,NormalStiffness,TangentialStiffness
+        /// Format: CellIndex,CrustalBasement,ContinentalKind,CrustThickness,RigidUpperMantleThickness,OceanAge,Temperature,Hydration,GeothermalGradient,PorePressureRatio,TensileStrength,Cohesion,FrictionCoeff,SedimentThickness,NormalStiffness,TangentialStiffness
         /// </summary>
         private static string FormatDataLine(int cellIndex, MaterialData data) {
             return string.Format(CultureInfo.InvariantCulture,
-                "{0},{1},{2:F2},{3:F2},{4:F2},{5:F2},{6:F2},{7:F2},{8:F4},{9:F4},{10:F4},{11:F4},{12:F4},{13:F2},{14:F2}",
+                "{0},{1},{2},{3:F2},{4:F2},{5:F2},{6:F2},{7:F2},{8:F2},{9:F4},{10:F4},{11:F4},{12:F4},{13:F4},{14:F2},{15:F2}",
                 cellIndex,
-                (int)data.CrustType,
+                (int)data.CrustalBasement,
+                (int)data.ContinentalKind,
                 data.CrustThickness,
                 data.RigidUpperMantleThickness,
                 data.OceanAge,

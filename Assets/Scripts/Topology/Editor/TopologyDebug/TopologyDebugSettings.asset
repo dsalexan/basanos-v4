@@ -19,9 +19,9 @@ MonoBehaviour:
   _radius: 100
   _gridMode: 1
   _seed: -1
-  _faceID: 12
-  _i: 38
-  _j: 19
+  _faceID: 16
+  _i: 11
+  _j: 4
   _growthRadius: 1
   _growthRandomness: 0
   _drawVertex: 0
@@ -33,3 +33,5 @@ MonoBehaviour:
   _drawRegionCellsContour: 0
   _drawGrowthLabels: 0
   _drawGrowthNeighbours: 0
+  _drawFeatureVertices: 0
+  _drawFeatureCells: 0

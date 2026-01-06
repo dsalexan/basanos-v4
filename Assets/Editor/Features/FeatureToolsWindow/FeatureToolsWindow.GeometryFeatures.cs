@@ -34,6 +34,8 @@ namespace Basanos.Editor.Features {
         /// Draws the selected feature inspector section.
         /// </summary>
         void DrawSelectedFeatureSection() {
+            if (SelectedFeature == null) return;
+
             _selectedFeatureFoldout = EditorGUILayout.Foldout(_selectedFeatureFoldout, "Selected Feature", true, EditorStyles.foldoutHeader);
             if (!_selectedFeatureFoldout) return;
 
@@ -52,18 +54,18 @@ namespace Basanos.Editor.Features {
                 return;
             }
 
-            if (_selectedFeature == null) {
+            if (SelectedFeature == null) {
                 EditorGUILayout.HelpBox("No feature selected. Select a feature from the list below or create a new one.", MessageType.Info);
                 
                 DrawCreateFeatureSection();
             } else {
-                DrawFeatureInspector(_selectedFeature);
-                DrawHierarchySection(_selectedFeature);
+                DrawFeatureInspector(SelectedFeature);
+                DrawHierarchySection(SelectedFeature);
                 
                 EditorGUILayout.Space(5);
                 
                 // Only show geometry operations for geometry features (not drivers)
-                bool isGeometry = IsGeometryFeature(_selectedFeature);
+                bool isGeometry = IsGeometryFeature(SelectedFeature);
                 
                 if (isGeometry) {
                     // Growth controls
@@ -76,14 +78,14 @@ namespace Basanos.Editor.Features {
                     _boundaryRadius = EditorGUILayout.IntSlider("Radius", _boundaryRadius, 1, 25);
                     EditorGUILayout.BeginHorizontal();
                     if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) {
-                        if (FeatureOperations.ShrinkFeatureRing(_selectedFeature, _boundaryRadius, _growthRandomness, _planetSettings)) {
+                        if (FeatureOperations.ShrinkFeatureRing(SelectedFeature, _boundaryRadius, _growthRandomness, _planetSettings)) {
                             _featureStatsDirty = true;
                             ApplyChangesIfAuto();
                             SceneView.RepaintAll();
                         }
                     }
                     if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) {
-                        if (FeatureOperations.GrowFeatureRing(_selectedFeature, _boundaryRadius, _growthRandomness, _planetSettings)) {
+                        if (FeatureOperations.GrowFeatureRing(SelectedFeature, _boundaryRadius, _growthRandomness, _planetSettings)) {
                             _featureStatsDirty = true;
                             ApplyChangesIfAuto();
                             SceneView.RepaintAll();
@@ -100,14 +102,14 @@ namespace Basanos.Editor.Features {
                     _selectionRadius = EditorGUILayout.IntSlider("Radius", _selectionRadius, 1, 25);
                     EditorGUILayout.BeginHorizontal();
                     if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) {
-                        if (FeatureOperations.ShrinkFromSelection(_selectedFeature, _currentSelectionCells, _selectionRadius, _growthRandomness, _planetSettings)) {
+                        if (FeatureOperations.ShrinkFromSelection(SelectedFeature, _currentSelectionCells, _selectionRadius, _growthRandomness, _planetSettings)) {
                             _featureStatsDirty = true;
                             ApplyChangesIfAuto();
                             SceneView.RepaintAll();
                         }
                     }
                     if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) {
-                        if (FeatureOperations.GrowFromSelection(_selectedFeature, _currentSelectionCells, _selectionRadius, _growthRandomness, _planetSettings)) {
+                        if (FeatureOperations.GrowFromSelection(SelectedFeature, _currentSelectionCells, _selectionRadius, _growthRandomness, _planetSettings)) {
                             _featureStatsDirty = true;
                             ApplyChangesIfAuto();
                             SceneView.RepaintAll();
@@ -123,7 +125,7 @@ namespace Basanos.Editor.Features {
                 }
                 
                 // Show kinematic drivers section for features that can have drivers
-                if (CanHaveDrivers(_selectedFeature)) {
+                if (CanHaveDrivers(SelectedFeature)) {
                     EditorGUILayout.Space(10);
                     DrawDriversSection();
                 }
@@ -139,22 +141,22 @@ namespace Basanos.Editor.Features {
                     Undo.RecordObject(featuresManager, "Apply Feature Changes");
                     
                     // Also record undo for the FeatureObject to capture visualization settings
-                    var featureObject = GetFeatureObject(_selectedFeature.ID);
+                    var featureObject = GetFeatureObject(SelectedFeature.ID);
                     if (featureObject != null) {
                         Undo.RecordObject(featureObject, "Apply Feature Changes");
                         EditorUtility.SetDirty(featureObject);
                     }
                     
-                    featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+                    featuresManager.UpdateFeatureVisualization(SelectedFeature.ID);
                     EditorUtility.SetDirty(featuresManager);
                     SceneView.RepaintAll();
-                    Debug.Log($"Applied changes to feature {_selectedFeature.ID}");
+                    Debug.Log($"Applied changes to feature {SelectedFeature.ID}");
                 }
                 if (GUILayout.Button("Delete Feature")) {
-                    if (EditorUtility.DisplayDialog("Delete Feature", $"Are you sure you want to delete feature {_selectedFeature.ID}?", "Delete", "Cancel")) {
+                    if (EditorUtility.DisplayDialog("Delete Feature", $"Are you sure you want to delete feature {SelectedFeature.ID}?", "Delete", "Cancel")) {
                         Undo.RecordObject(featuresManager, "Delete Feature");
-                        featuresManager.RemoveFeature(_selectedFeature);
-                        _selectedFeature = null;
+                        featuresManager.RemoveFeature(SelectedFeature);
+                        _interactionController?.ClearSelectedFeature();
                         EditorUtility.SetDirty(featuresManager);
                         SceneView.RepaintAll();
                     }
@@ -268,6 +270,7 @@ namespace Basanos.Editor.Features {
             serializedObject.Update();
             
             var usePlanetSettingsProp = serializedObject.FindProperty("_usePlanetSettings");
+            var meshModeProp = serializedObject.FindProperty("_meshMode");
             var colorModeProp = serializedObject.FindProperty("_colorMode");
             var edgeColorModeProp = serializedObject.FindProperty("_edgeColorMode");
             var edgeInsetDistanceProp = serializedObject.FindProperty("_edgeInsetPercentage");
@@ -275,6 +278,9 @@ namespace Basanos.Editor.Features {
             EditorGUI.BeginChangeCheck();
             
             EditorGUILayout.PropertyField(usePlanetSettingsProp, new GUIContent("Use Planet Settings", "When enabled, uses the color mode from PlanetSettings instead of the local setting."));
+            
+            // Mesh Mode - applies regardless of planet settings
+            EditorGUILayout.PropertyField(meshModeProp, new GUIContent("Mesh Mode", "How the mesh is generated. Cells = cell grids with edges. RawPolygons = simple polygon triangulation."));
             
             // Only show color mode dropdown if not using planet settings
             using (new EditorGUI.DisabledGroupScope(usePlanetSettingsProp.boolValue)) {
@@ -303,20 +309,20 @@ namespace Basanos.Editor.Features {
         /// Applies changes if auto-apply is enabled.
         /// </summary>
         void ApplyChangesIfAuto() {
-            if (!_applyChangesAutomatically || _selectedFeature == null) return;
+            if (!_applyChangesAutomatically || SelectedFeature == null) return;
             
             var featuresManager = FeaturesManager.Instance;
             if (featuresManager == null) return;
             
             Undo.RecordObject(featuresManager, "Auto Apply Feature Changes");
             
-            var featureObject = GetFeatureObject(_selectedFeature.ID);
+            var featureObject = GetFeatureObject(SelectedFeature.ID);
             if (featureObject != null) {
                 Undo.RecordObject(featureObject, "Auto Apply Feature Changes");
                 EditorUtility.SetDirty(featureObject);
             }
             
-            featuresManager.UpdateFeatureVisualization(_selectedFeature.ID);
+            featuresManager.UpdateFeatureVisualization(SelectedFeature.ID);
             EditorUtility.SetDirty(featuresManager);
             SceneView.RepaintAll();
         }

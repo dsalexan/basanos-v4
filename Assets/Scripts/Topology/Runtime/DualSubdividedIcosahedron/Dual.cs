@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
@@ -51,6 +52,23 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         }
         
         public Cell GetCellByVertex(Vertex vertex) => GetCellByCoordinates(vertex.Face, vertex.i, vertex.j);
+
+        public Cell GetClosestCell(Double3 position) {
+            // Efficient lookup using face picking + barycentric coordinates
+            // Same approach as InteractionManager.LatLonToVertex
+            var direction = position.normalized;
+            
+            var face = Basanos.Topology.Icosahedron.Icosahedron.PickFace(direction);
+            var barycentric = face.ToBarycentric(direction);
+            
+            double uf = barycentric.x * Frequency;
+            double vf = barycentric.y * Frequency;
+            
+            int i = (int)Math.Round(uf);
+            int j = (int)Math.Round(vf);
+            
+            return Cells[Primal.GetVertexIndex(face.ID, i, j)];
+        }
         
         #endregion
         

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Interaction.Runtime;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
@@ -18,6 +20,8 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         static TopologyDebugSettings _settings;
         static bool _subscribed;
         static string _lastError;
+        static Feature _selectedFeature;
+        static InteractionController _interactionController;
 
         static DebugController() => Subscribe();
 
@@ -49,7 +53,22 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             if (_subscribed) return;
             SceneView.duringSceneGui += HandleSceneGUI;
             EditorApplication.playModeStateChanged += _ => SceneView.RepaintAll();
+            EditorApplication.delayCall += SubscribeToInteraction;
             _subscribed = true;
+        }
+        
+        static void SubscribeToInteraction() {
+            if (_interactionController != null) return;
+            _interactionController = UnityEngine.Object.FindFirstObjectByType<InteractionController>();
+            if (_interactionController != null) {
+                _interactionController.SelectedFeatureChanged += OnSelectedFeatureChanged;
+                _selectedFeature = _interactionController.SelectedFeature;
+            }
+        }
+        
+        static void OnSelectedFeatureChanged(Feature feature) {
+            _selectedFeature = feature;
+            SceneView.RepaintAll();
         }
 
         /// <summary>
@@ -60,22 +79,24 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             if (settings == null || !settings.Enabled) return;
             if (Event.current.type != EventType.Repaint) return;
 
-            if (!settings.TryGetVertex(out Vertex vertex, out string error)) {
-                DrawSceneError(error);
-                _lastError = error;
-                return;
+            if (settings.TryGetVertex(out Vertex vertex, out string error)) {
+                _lastError = null;
+                DrawAllCells(sceneView, settings, vertex);
+            } else {
+                 DrawSceneError(error);
+                 _lastError = error;
             }
 
-            _lastError = null;
-            DrawAll(sceneView, settings, vertex);
+            DrawAllFeatures(sceneView, settings, vertex);
         }
         #endregion
 
-        #region Drawing
+        #region Cells
+        
         /// <summary>
         /// Draws all requested overlays.
         /// </summary>
-        static void DrawAll(SceneView sceneView, TopologyDebugSettings settings, Vertex _vertex) {
+        static void DrawAllCells(SceneView sceneView, TopologyDebugSettings settings, Vertex _vertex) {
             var radius = settings.Radius;
             var planetSettings = PlanetSettings.GetInstance();
             var gridMode = settings.GridMode;
@@ -248,6 +269,89 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             }
         }
 
+        #endregion
+
+        #region Features
+
+        static void DrawAllFeatures(SceneView sceneView, TopologyDebugSettings settings, Vertex _vertex) {
+            // Attempt to connect to InteractionController if not yet subscribed
+            if (_interactionController == null) {
+                SubscribeToInteraction();
+            }
+            
+            if (_selectedFeature == null) return;
+            
+            if (settings.DrawFeatureVertices) DrawFeatureVertices(_selectedFeature, settings.Radius);
+            if (settings._drawFeatureCells) DrawFeatureCells(_selectedFeature, settings.Radius);
+        }
+
+        static void DrawFeatureVertices(Feature selectedFeature, float radius) {
+            // Access SphericalPolygons directly since Feature is now accessible
+            var polygons = selectedFeature.SphericalPolygons;
+            if (polygons == null || polygons.Count == 0) return;
+
+            int polyIndex = 0;
+            foreach (var polygon in polygons) {
+                if (polygon == null) continue;
+
+                var color = HandlesHelper.COLORS[polyIndex % HandlesHelper.COLORS.Length];
+                
+                int vertexIndex = 0;
+                foreach (var vertex in polygon) {
+                    Vector3 pos = vertex.ToVector3() * radius;
+                    
+                    // Draw circle
+                    Handles.color = color;
+                    Handles.DrawSolidDisc(pos, pos.normalized, radius * 0.01f);
+                    
+                    // Draw label
+                    HandlesHelper.DrawLabel(pos, $"#{vertexIndex}", new HandlesHelper.Style {
+                        Color = color,
+                        Size = 12
+                    });
+                    vertexIndex++;
+                }
+                polyIndex++;
+            }
+        }
+
+        static void DrawFeatureCells(Feature selectedFeature, float radius) {
+            if (selectedFeature == null || !selectedFeature.HasGeometry) return;
+            if (selectedFeature.SphericalPolygons == null || selectedFeature.SphericalPolygons.Count == 0) return;
+            
+            // Get current resolution from settings
+            var settings = GetSettings();
+            if (settings == null) return;
+            
+            int resolution = settings.Resolution;
+            var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            
+            // Build cell collection from feature polygons
+            var cellCollection = selectedFeature.BuildCellCollection(resolution);
+            if (cellCollection == null || cellCollection.Set.Count == 0) return;
+            
+            // Draw solid disc at each cell's centre
+            Handles.color = selectedFeature.VisualColor;
+            foreach (int cellIndex in cellCollection.Set) {
+                var centre = dual.Cells[cellIndex].Centre;
+                Vector3 pos = centre.ToVector3() * radius;
+                Handles.DrawSolidDisc(pos, pos.normalized, radius * 0.005f);
+            }
+        }
+
+        #endregion
+
+        #region Helpers
+
+        /// <summary>
+        /// Gets the active settings, loading or creating a default asset if needed.
+        /// </summary>
+        static TopologyDebugSettings GetSettings() {
+            if (_settings != null) return _settings;
+            _settings = TopologyDebugSettings.LoadOrCreate();
+            return _settings;
+        }
+
         /// <summary>
         /// Draws an on-screen help box in the Scene view when input is invalid.
         /// </summary>
@@ -259,17 +363,7 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             EditorGUI.HelpBox(rect, message, MessageType.Warning);
             Handles.EndGUI();
         }
-        #endregion
 
-        #region Helpers
-        /// <summary>
-        /// Gets the active settings, loading or creating a default asset if needed.
-        /// </summary>
-        static TopologyDebugSettings GetSettings() {
-            if (_settings != null) return _settings;
-            _settings = TopologyDebugSettings.LoadOrCreate();
-            return _settings;
-        }
         #endregion
     }
 }

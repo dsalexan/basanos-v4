@@ -108,6 +108,9 @@ namespace Basanos.Editor.Features {
         /// Draws a single feature item in the list.
         /// </summary>
         void DrawFeatureListItem(Feature feature, int depth) {
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return;
+            
             EditorGUILayout.BeginHorizontal();
             
             // Add indent based on depth
@@ -117,7 +120,7 @@ namespace Basanos.Editor.Features {
             }
             
             bool isActive = feature.TemporalRange.IsActiveAtTime(_timelineValue);
-            bool isSelected = _selectedFeature != null && _selectedFeature.ID == feature.ID;
+            bool isSelected = SelectedFeature != null && SelectedFeature.ID == feature.ID;
             string statusIcon = isActive ? "●" : "○";
             string typePrefix = GetTypePrefix(feature.Type);
             string childIndicator = (feature.Children != null && feature.Children.Count > 0) ? $" [{feature.Children.Count}]" : "";
@@ -129,14 +132,50 @@ namespace Basanos.Editor.Features {
             if (GUILayout.Button($"{statusIcon} {typePrefix} {feature.ID.Substring(0, 8)}...{childIndicator}", 
                 isSelected ? EditorStyles.toolbarButton : EditorStyles.miniButton, 
                 GUILayout.Height(22))) {
-                _selectedFeature = feature;
+                _interactionController?.SetSelectedFeature(feature);
                 _selectedFeatureFoldout = true;
             }
             
             GUI.backgroundColor = originalColor;
             
+            // Get siblings and position for up/down buttons
+            var parent = featuresManager.GetParent(feature);
+            var siblings = GetSiblingsList(feature, parent, featuresManager);
+            int siblingIndex = siblings.IndexOf(feature);
+            int siblingCount = siblings.Count;
+            
+            // Move Up button
+            EditorGUI.BeginDisabledGroup(siblingIndex <= 0);
+            if (GUILayout.Button("↑", EditorStyles.miniButtonLeft, GUILayout.Width(20), GUILayout.Height(22))) {
+                // Defer to avoid modifying collection during iteration
+                var capturedFeature = feature;
+                var capturedParent = parent;
+                int capturedNewPos = siblingIndex - 1;
+                EditorApplication.delayCall += () => {
+                    Undo.RecordObject(featuresManager, "Move Feature Up");
+                    MoveFeatureToPosition(capturedFeature, capturedParent, capturedNewPos, featuresManager);
+                    EditorUtility.SetDirty(featuresManager);
+                };
+            }
+            EditorGUI.EndDisabledGroup();
+            
+            // Move Down button
+            EditorGUI.BeginDisabledGroup(siblingIndex >= siblingCount - 1);
+            if (GUILayout.Button("↓", EditorStyles.miniButtonMid, GUILayout.Width(20), GUILayout.Height(22))) {
+                // Defer to avoid modifying collection during iteration
+                var capturedFeature = feature;
+                var capturedParent = parent;
+                int capturedNewPos = siblingIndex + 1;
+                EditorApplication.delayCall += () => {
+                    Undo.RecordObject(featuresManager, "Move Feature Down");
+                    MoveFeatureToPosition(capturedFeature, capturedParent, capturedNewPos, featuresManager);
+                    EditorUtility.SetDirty(featuresManager);
+                };
+            }
+            EditorGUI.EndDisabledGroup();
+            
             // Add Child button
-            if (GUILayout.Button("+", EditorStyles.miniButtonLeft, GUILayout.Width(22), GUILayout.Height(22))) {
+            if (GUILayout.Button("+", EditorStyles.miniButtonMid, GUILayout.Width(22), GUILayout.Height(22))) {
                 ShowAddChildMenu(feature);
             }
             
@@ -182,7 +221,7 @@ namespace Basanos.Editor.Features {
                     featuresManager.SetParent(newFeature, parent);
                     EditorUtility.SetDirty(featuresManager);
                 }
-                _selectedFeature = newFeature;
+                _interactionController?.SetSelectedFeature(newFeature);
                 _selectedFeatureFoldout = true;
                 SceneView.RepaintAll();
             }
@@ -210,8 +249,8 @@ namespace Basanos.Editor.Features {
             Undo.RecordObject(featuresManager, "Remove Feature");
             
             // Clear selection if removing selected feature
-            if (_selectedFeature != null && _selectedFeature.ID == feature.ID) {
-                _selectedFeature = null;
+            if (SelectedFeature != null && SelectedFeature.ID == feature.ID) {
+                _interactionController?.ClearSelectedFeature();
             }
             
             featuresManager.RemoveFeature(feature);
@@ -305,7 +344,7 @@ namespace Basanos.Editor.Features {
         void CreateFeatureOfType(FeatureType type) {
             var newFeature = FeatureOperations.CreateNewFeature(type, _timelineValue, _interactionController, _planetSettings);
             if (newFeature != null) {
-                _selectedFeature = newFeature;
+                _interactionController?.SetSelectedFeature(newFeature);
                 _selectedFeatureFoldout = true;
                 SceneView.RepaintAll();
             }
@@ -317,7 +356,7 @@ namespace Basanos.Editor.Features {
         void CreateNewFeature() {
             var newFeature = FeatureOperations.CreateNewFeature(_filterType, _timelineValue, _interactionController, _planetSettings);
             if (newFeature != null) {
-                _selectedFeature = newFeature;
+                _interactionController?.SetSelectedFeature(newFeature);
                 _selectedFeatureFoldout = true;
                 SceneView.RepaintAll();
             }
@@ -494,8 +533,9 @@ namespace Basanos.Editor.Features {
                 // Moving within parent's children
                 parent.Children.Remove(feature);
                 parent.Children.Insert(newPosition, feature);
+                featuresManager.UpdateFeatureLayerScales();
             } else {
-                // Moving at root level - use FeaturesManager
+                // Moving at root level - use FeaturesManager (which calls UpdateFeatureLayerScales internally)
                 featuresManager.MoveFeatureInOrder(feature, newPosition);
             }
             

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.SubdividedIcosahedron;
@@ -74,6 +75,14 @@ namespace Basanos.Interaction.Runtime {
 
         /// <summary>C# event version of region-changed, for code subscribers.</summary>
         public event Action<CellRegionSpec?, HashSet<int>> HoveredRegionChanged;
+        
+        //
+        
+        /// <summary>Current selected Feature, or null if none.</summary>
+        public Feature SelectedFeature { get; private set; }
+
+        /// <summary>Fired when the selected feature changes.</summary>
+        public event Action<Feature> SelectedFeatureChanged;
 
         #endregion
 
@@ -177,6 +186,22 @@ namespace Basanos.Interaction.Runtime {
                 HoveredRegionChanged?.Invoke(null, HoveredRegionCells);
                 OnHoveredRegionChangedEvent?.Invoke(null, SelectedRegionCells, -1, Double3.zero);
             }
+        }
+
+        /// <summary>
+        /// Sets the currently selected feature and broadcasts the change.
+        /// </summary>
+        public void SetSelectedFeature(Feature feature) {
+            if (SelectedFeature == feature) return;
+            SelectedFeature = feature;
+            SelectedFeatureChanged?.Invoke(feature);
+        }
+
+        /// <summary>
+        /// Clears the selected feature.
+        /// </summary>
+        public void ClearSelectedFeature() {
+            SetSelectedFeature(null);
         }
 
         #endregion

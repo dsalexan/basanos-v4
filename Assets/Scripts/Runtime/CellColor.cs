@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Runtime.Features.Tectonics;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
@@ -405,6 +404,9 @@ namespace Basanos.Runtime.Planet {
                 case PlanetMeshSettings.CellColorMode.PorePressureRatio:
                     return ComputePorePressureRatio(cellIndex, options.Resolution);
 
+                case PlanetMeshSettings.CellColorMode.Debug:
+                    return ComputeDebug(cellIndex, options.Resolution);
+
                 default:
                     return GenerateFromIndex(cellIndex);
             }
@@ -525,9 +527,7 @@ namespace Basanos.Runtime.Planet {
         static Color ComputeBasement(int cellIndex, int resolution) {
             try {
                 var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
-                // Map CrustType to older CrustalBasementType for visualization
-                var basement = data.CrustType == CrustType.Oceanic ? CrustalBasementType.Oceanic : CrustalBasementType.Continental;
-                return GenerateFromBasement(basement);
+                return GenerateFromBasement(data.CrustalBasement);
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
             }
@@ -536,9 +536,7 @@ namespace Basanos.Runtime.Planet {
         static Color ComputeContinentalKind(int cellIndex, int resolution) {
             try {
                 var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
-                var basement = data.CrustType == CrustType.Oceanic ? CrustalBasementType.Oceanic : CrustalBasementType.Continental;
-                var kind = data.CrustType == CrustType.Craton ? ContinentalKind.Craton : ContinentalKind.Generic; 
-                return GenerateFromContinentalKind(basement, kind);
+                return GenerateFromContinentalKind(data.CrustalBasement, data.ContinentalKind);
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
             }
@@ -619,12 +617,9 @@ namespace Basanos.Runtime.Planet {
         static Color ComputeCrustType(int cellIndex, int resolution) {
             try {
                 var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
-                return data.CrustType switch {
-                    CrustType.Oceanic => OceanicColor,
-                    CrustType.Continental => GenericContinentalColor,
-                    CrustType.Craton => CratonColor,
-                    _ => new Color(0.5f, 0.5f, 0.5f)
-                };
+                // CrustType visualization now uses CrustalBasement + ContinentalKind
+                if (data.CrustalBasement == CrustalBasementType.Oceanic) return OceanicColor;
+                return data.ContinentalKind == ContinentalKind.Craton ? CratonColor : GenericContinentalColor;
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
             }
@@ -671,6 +666,15 @@ namespace Basanos.Runtime.Planet {
                 return Color.Lerp(new Color(0.3f, 0.7f, 0.3f), new Color(0.7f, 0.2f, 0.8f), Mathf.Clamp01(t));
             } catch {
                 return new Color(0.5f, 0.5f, 0.5f);
+            }
+        }
+        
+        static Color ComputeDebug(int cellIndex, int resolution) {
+            try {
+                var data = PlanetDataProvider.Instance.GetCellData(cellIndex, resolution);
+                return data.Color;
+            } catch {
+                return new Color(1f, 0f, 1f); // Magenta indicates missing data
             }
         }
         

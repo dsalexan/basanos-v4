@@ -79,7 +79,9 @@ namespace Basanos.Runtime.Planet {
             /// <summary>Color based on geothermal gradient (°C/km). Blue=cold/low, Red=hot/high.</summary>
             GeothermalGradient,
             /// <summary>Color based on pore pressure ratio λ. Green=dry, Purple=overpressured.</summary>
-            PorePressureRatio
+            PorePressureRatio,
+            /// <summary>Debug mode: passes through the Color field from MaterialData directly.</summary>
+            Debug
         }
         
         /// <summary>
@@ -98,6 +100,16 @@ namespace Basanos.Runtime.Planet {
             Custom,
             /// <summary>Color based on tectonic failure mode (Rift, Thrust, Transform, etc.).</summary>
             TectonicFailure
+        }
+        
+        /// <summary>
+        /// Mode for generating feature meshes.
+        /// </summary>
+        public enum FeatureMeshMode {
+            /// <summary>Generate mesh from cell grid (detailed, with edges).</summary>
+            Cells,
+            /// <summary>Generate mesh from raw polygon vertices (simple triangulation).</summary>
+            RawPolygons
         }
         #endregion
 

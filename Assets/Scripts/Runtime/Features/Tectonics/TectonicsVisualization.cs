@@ -31,11 +31,14 @@ namespace Basanos.Runtime.Features.Tectonics {
             new Color(0.45f, 0.45f, 0.65f)
         };
         
-        public static readonly Dictionary<CrustType, Color> CrustTypeColors = new() {
-            { CrustType.Craton, new Color(0.85f, 0.75f, 0.55f) },
-            { CrustType.Continental, new Color(0.65f, 0.80f, 0.55f) },
-            { CrustType.Oceanic, new Color(0.25f, 0.45f, 0.70f) }
-        };
+        /// <summary>Color for craton basement.</summary>
+        public static readonly Color CratonColor = new Color(0.85f, 0.75f, 0.55f);
+        
+        /// <summary>Color for continental basement (non-craton).</summary>
+        public static readonly Color ContinentalColor = new Color(0.65f, 0.80f, 0.55f);
+        
+        /// <summary>Color for oceanic basement.</summary>
+        public static readonly Color OceanicColor = new Color(0.25f, 0.45f, 0.70f);
         
         public static readonly Dictionary<BoundaryType, Color> BoundaryTypeColors = new() {
             { BoundaryType.Subduction, new Color(0.90f, 0.20f, 0.20f) },
@@ -53,8 +56,19 @@ namespace Basanos.Runtime.Features.Tectonics {
             return PlateColors[plateIndex % PlateColors.Length];
         }
         
-        public static Color GetCrustTypeColor(CrustType crustType) {
-            return CrustTypeColors.TryGetValue(crustType, out var color) ? color : Color.magenta;
+        /// <summary>
+        /// Gets the color for a cell based on its crustal basement and continental kind.
+        /// </summary>
+        public static Color GetCrustTypeColor(CrustalBasementType basement, ContinentalKind kind) {
+            if (basement == CrustalBasementType.Oceanic) return OceanicColor;
+            return kind == ContinentalKind.Craton ? CratonColor : ContinentalColor;
+        }
+        
+        /// <summary>
+        /// Gets the color for a MaterialData based on its crustal properties.
+        /// </summary>
+        public static Color GetCrustTypeColor(MaterialData data) {
+            return GetCrustTypeColor(data.CrustalBasement, data.ContinentalKind);
         }
         
         public static Color GetOceanAgeColor(float oceanAge, float maxAge = 100f) {
@@ -152,7 +166,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             var colors = new Color[dataStore.CellCount];
             var allData = dataStore.GetAllData();
             foreach (var kvp in allData) {
-                colors[kvp.Key] = GetCrustTypeColor(kvp.Value.CrustType);
+                colors[kvp.Key] = GetCrustTypeColor(kvp.Value);
             }
             return colors;
         }
@@ -164,10 +178,10 @@ namespace Basanos.Runtime.Features.Tectonics {
             var colors = new Color[dataStore.CellCount];
             var allData = dataStore.GetAllData();
             foreach (var kvp in allData) {
-                if (kvp.Value.CrustType == CrustType.Oceanic) {
+                if (kvp.Value.IsOceanic) {
                     colors[kvp.Key] = GetOceanAgeColor(kvp.Value.OceanAge, maxAge);
                 } else {
-                    colors[kvp.Key] = GetCrustTypeColor(kvp.Value.CrustType);
+                    colors[kvp.Key] = GetCrustTypeColor(kvp.Value);
                 }
             }
             return colors;
@@ -186,7 +200,7 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             var colors = new Color[maxIndex + 1];
             foreach (var kvp in cellData) {
-                colors[kvp.Key] = GetCrustTypeColor(kvp.Value.CrustType);
+                colors[kvp.Key] = GetCrustTypeColor(kvp.Value);
             }
             return colors;
         }
@@ -204,10 +218,10 @@ namespace Basanos.Runtime.Features.Tectonics {
             
             var colors = new Color[maxIndex + 1];
             foreach (var kvp in cellData) {
-                if (kvp.Value.CrustType == CrustType.Oceanic) {
+                if (kvp.Value.IsOceanic) {
                     colors[kvp.Key] = GetOceanAgeColor(kvp.Value.OceanAge, maxAge);
                 } else {
-                    colors[kvp.Key] = GetCrustTypeColor(kvp.Value.CrustType);
+                    colors[kvp.Key] = GetCrustTypeColor(kvp.Value);
                 }
             }
             return colors;

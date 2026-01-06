@@ -47,7 +47,7 @@ namespace Basanos.Editor.Features {
         /// Called from DrawSelectedFeatureSection when a driver-capable feature is selected.
         /// </summary>
         void DrawDriversSection() {
-            if (_selectedFeature == null) return;
+            if (SelectedFeature == null) return;
             
             _driversFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_driversFoldout, "Kinematic Drivers");
             if (_driversFoldout) {
@@ -79,7 +79,7 @@ namespace Basanos.Editor.Features {
         
         void DrawPointDriversUI() {
             var selectedDriver = DriverEditorUtils.DrawDriverList(
-                _selectedFeature,
+                SelectedFeature,
                 _ftPointDriverConfig,
                 _ftPointDriverState,
                 onSelectionChanged: SyncPointDriverGeographic,
@@ -124,7 +124,7 @@ namespace Basanos.Editor.Features {
         }
         
         PointDriverData GetSelectedFTPointDriverData() {
-            var driverList = _ftPointDriverConfig.GetOrCreateDriverList(_selectedFeature, FeatureType.PointVelocityDriver);
+            var driverList = _ftPointDriverConfig.GetOrCreateDriverList(SelectedFeature, FeatureType.PointVelocityDriver);
             if (_ftPointDriverState.SelectedIndex < 0 || _ftPointDriverState.SelectedIndex >= driverList.Count) return null;
             return driverList[_ftPointDriverState.SelectedIndex].DriverData as PointDriverData;
         }
@@ -142,7 +142,7 @@ namespace Basanos.Editor.Features {
         
         void DrawTrenchDriversUI() {
             var selectedDriver = DriverEditorUtils.DrawDriverList(
-                _selectedFeature,
+                SelectedFeature,
                 _ftTrenchDriverConfig,
                 _ftTrenchDriverState,
                 onSelectionChanged: null,
@@ -179,7 +179,7 @@ namespace Basanos.Editor.Features {
         }
         
         TrenchDriverData GetSelectedFTTrenchDriverData() {
-            var driverList = _ftTrenchDriverConfig.GetOrCreateDriverList(_selectedFeature, FeatureType.TrenchVelocityDriver);
+            var driverList = _ftTrenchDriverConfig.GetOrCreateDriverList(SelectedFeature, FeatureType.TrenchVelocityDriver);
             if (_ftTrenchDriverState.SelectedIndex < 0 || _ftTrenchDriverState.SelectedIndex >= driverList.Count) return null;
             return driverList[_ftTrenchDriverState.SelectedIndex].DriverData as TrenchDriverData;
         }
@@ -190,7 +190,7 @@ namespace Basanos.Editor.Features {
         
         void DrawRotationalDriversUI() {
             var selectedDriver = DriverEditorUtils.DrawDriverList(
-                _selectedFeature,
+                SelectedFeature,
                 _ftRotationalDriverConfig,
                 _ftRotationalDriverState,
                 onSelectionChanged: SyncRotationalDriverGeographic,
@@ -235,7 +235,7 @@ namespace Basanos.Editor.Features {
         }
         
         RotationalAxisDriverData GetSelectedFTRotationalDriverData() {
-            var driverList = _ftRotationalDriverConfig.GetOrCreateDriverList(_selectedFeature, FeatureType.RotationalAxisDriver);
+            var driverList = _ftRotationalDriverConfig.GetOrCreateDriverList(SelectedFeature, FeatureType.RotationalAxisDriver);
             if (_ftRotationalDriverState.SelectedIndex < 0 || _ftRotationalDriverState.SelectedIndex >= driverList.Count) return null;
             return driverList[_ftRotationalDriverState.SelectedIndex].DriverData as RotationalAxisDriverData;
         }
@@ -278,13 +278,13 @@ namespace Basanos.Editor.Features {
         /// Draws info summary for selected driver.
         /// </summary>
         void DrawDriverInfo() {
-            if (_selectedFeature == null) return;
+            if (SelectedFeature == null) return;
             
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             
-            int pointCount = _selectedFeature.Children?.FindAll(c => c.Type == FeatureType.PointVelocityDriver).Count ?? 0;
-            int trenchCount = _selectedFeature.Children?.FindAll(c => c.Type == FeatureType.TrenchVelocityDriver).Count ?? 0;
-            int rotationalCount = _selectedFeature.Children?.FindAll(c => c.Type == FeatureType.RotationalAxisDriver).Count ?? 0;
+            int pointCount = SelectedFeature.Children?.FindAll(c => c.Type == FeatureType.PointVelocityDriver).Count ?? 0;
+            int trenchCount = SelectedFeature.Children?.FindAll(c => c.Type == FeatureType.TrenchVelocityDriver).Count ?? 0;
+            int rotationalCount = SelectedFeature.Children?.FindAll(c => c.Type == FeatureType.RotationalAxisDriver).Count ?? 0;
             
             EditorGUILayout.LabelField($"Drivers: Point ({pointCount}) | Trench ({trenchCount}) | Rotational ({rotationalCount})");
             
@@ -295,12 +295,12 @@ namespace Basanos.Editor.Features {
         /// Marks the feature as dirty and notifies the features manager.
         /// </summary>
         void MarkFeatureDirty() {
-            if (_selectedFeature == null) return;
+            if (SelectedFeature == null) return;
             
             var featuresManager = FeaturesManager.Instance;
             if (featuresManager == null) return;
             
-            featuresManager.NotifyFeatureModified(_selectedFeature.ID);
+            featuresManager.NotifyFeatureModified(SelectedFeature.ID);
             EditorUtility.SetDirty(featuresManager);
         }
         

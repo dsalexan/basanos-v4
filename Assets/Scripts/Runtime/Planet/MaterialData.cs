@@ -1,5 +1,5 @@
 ﻿using System;
-using Basanos.Runtime.Features.Tectonics;
+using UnityEngine;
 
 namespace Basanos.Runtime.Planet {
     /// <summary>
@@ -11,10 +11,19 @@ namespace Basanos.Runtime.Planet {
     [Serializable]
     public struct MaterialData {
         
+        #region Debug Properties
+
+        public Color Color;
+        
+        #endregion
+        
         #region Geological Properties
         
-        /// <summary>Type of crust at this cell.</summary>
-        public CrustType CrustType;
+        /// <summary>Base type of crust: Oceanic or Continental.</summary>
+        public CrustalBasementType CrustalBasement;
+        
+        /// <summary>Sub-classification for continental crust (Craton, Orogen, Generic). Only meaningful for Continental basement.</summary>
+        public ContinentalKind ContinentalKind;
         
         /// <summary>Crustal thickness in km (typical: 35km continental, 7km oceanic).</summary>
         public float CrustThickness;
@@ -39,6 +48,21 @@ namespace Basanos.Runtime.Planet {
         /// Gets the total lithosphere thickness (crust + rigid upper mantle).
         /// </summary>
         public float LithosphereThickness => CrustThickness + RigidUpperMantleThickness;
+        
+        /// <summary>
+        /// Returns true if this is oceanic crust.
+        /// </summary>
+        public bool IsOceanic => CrustalBasement == CrustalBasementType.Oceanic;
+        
+        /// <summary>
+        /// Returns true if this is continental crust.
+        /// </summary>
+        public bool IsContinental => CrustalBasement == CrustalBasementType.Continental;
+        
+        /// <summary>
+        /// Returns true if this is cratonic (stable continental core).
+        /// </summary>
+        public bool IsCraton => CrustalBasement == CrustalBasementType.Continental && ContinentalKind == ContinentalKind.Craton;
         
         #endregion
         
@@ -121,105 +145,115 @@ namespace Basanos.Runtime.Planet {
         #region Factory Methods
         
         /// <summary>
-        /// Creates a MaterialData with defaults for the given crust type.
+        /// Creates a MaterialData with defaults for the given crustal basement type and kind.
         /// All values are derived from TectonicReference (scientific literature).
-        /// Thickness values use source ranges directly; other values use existing scientific constants.
         /// </summary>
-        public static MaterialData CreateDefault(CrustType crustType) {
-            return crustType switch {
-                CrustType.Craton => new MaterialData {
-                    CrustType = CrustType.Craton,
-                    // ShieldCrustThickness.Max = 45 km (thick cratonic crust)
-                    CrustThickness = TectonicReference.ShieldCrustThickness.Max,
-                    // CratonLithosphereThickness.Mid (200 km) - ShieldCrustThickness.Max (45 km) = 155 km
-                    RigidUpperMantleThickness = TectonicReference.CratonLithosphereThickness.Mid - TectonicReference.ShieldCrustThickness.Max,
-                    OceanAge = -1,
-                    // Cold cratonic Moho ~400°C (mid-range of Archean craton)
-                    Temperature = TectonicReference.CratonMohoTemperature.Mid,
-                    // Very dry cratonic mantle ~20 ppm H2O
-                    Hydration = TectonicReference.CratonHydration,
-                    // Cold craton: low geothermal gradient (15-20 °C/km)
-                    GeothermalGradient = TectonicReference.GeothermalGradientCraton.Mid,
-                    // Dry craton: low pore pressure (below hydrostatic)
-                    PorePressureRatio = 0.3f,
-                    // Intact rock tensile strength for cold, stable cratons
-                    OpeningTensileStrength = TectonicReference.TensileStrengthLabIntact,
-                    // Stagnant-lid threshold cohesion for stable cratons
-                    Cohesion = TectonicReference.CohesionStagnantLidThreshold,
-                    FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
-                    SedimentThickness = 0f,
-                    // Cratons at top of stiffness range
-                    NormalStiffness = TectonicReference.NormalStiffnessTypical,
-                    TangentialStiffness = TectonicReference.NormalStiffnessTypical.Value * 0.7f
+        public static MaterialData CreateDefault(CrustalBasementType crustalBasement, ContinentalKind kind = ContinentalKind.Generic) {
+            return crustalBasement switch {
+                CrustalBasementType.Oceanic => CreateOceanic(),
+                CrustalBasementType.Continental => kind switch {
+                    ContinentalKind.Craton => CreateCraton(),
+                    ContinentalKind.Orogen => CreateOrogen(),
+                    _ => CreateContinental()
                 },
-                
-                CrustType.Continental => new MaterialData {
-                    CrustType = CrustType.Continental,
-                    // ContinentalCrustAverage.Mid = 37.5 km
-                    CrustThickness = TectonicReference.ContinentalCrustAverage.Mid,
-                    // PhanerozoicLithosphereThickness.Mid (120 km) - ContinentalCrustAverage.Mid (37.5 km) = 82.5 km
-                    RigidUpperMantleThickness = TectonicReference.PhanerozoicLithosphereThickness.Mid - TectonicReference.ContinentalCrustAverage.Mid,
-                    OceanAge = -1,
-                    // Continental Moho ~600°C (mid-range of Meso-Neoproterozoic)
-                    Temperature = TectonicReference.ContinentalMohoTemperature.Mid,
-                    // Moderate continental hydration ~100 ppm H2O
-                    Hydration = TectonicReference.ContinentalHydration,
-                    // Continental: moderate geothermal gradient (20-25 °C/km)
-                    GeothermalGradient = TectonicReference.GeothermalGradientContinental.Mid,
-                    // Hydrostatic pore pressure
-                    PorePressureRatio = TectonicReference.PorePressureRatioHydrostatic,
-                    // Mid-range field tensile strength
-                    OpeningTensileStrength = (TectonicReference.TensileStrengthField.Value + TectonicReference.TensileStrengthLabIntact.Value) * 0.5f,
-                    // Model example cohesion for moderate lithosphere
-                    Cohesion = TectonicReference.CohesionModelExample,
-                    FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
-                    SedimentThickness = 0f,
-                    // Continental at mid-range stiffness
-                    NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid,
-                    TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f
-                },
-                
-                _ => new MaterialData {
-                    CrustType = CrustType.Oceanic,
-                    // OceanicCrustAverage = 7 km
-                    CrustThickness = TectonicReference.OceanicCrustAverage,
-                    // OceanicLithosphereMaxThickness.Mid (110 km) - OceanicCrustAverage (7 km) = 103 km for mature oceanic
-                    // But young oceanic is thinner; use ~73 km as typical (80 km lithosphere - 7 km crust)
-                    RigidUpperMantleThickness = 73f,
-                    OceanAge = -1,
-                    // Young oceanic Moho ~600°C (moderately warm near ridge)
-                    Temperature = TectonicReference.OceanicMohoTemperature,
-                    // Oceanic hydration ~150 ppm H2O (MORB-source typical)
-                    Hydration = TectonicReference.OceanicHydration,
-                    // Oceanic: moderate-high geothermal gradient (20-30 °C/km)
-                    GeothermalGradient = TectonicReference.GeothermalGradientOceanic.Mid,
-                    // Moderate pore pressure (slightly above hydrostatic)
-                    PorePressureRatio = 0.45f,
-                    // Field-scale tensile strength for fractured oceanic crust
-                    OpeningTensileStrength = TectonicReference.TensileStrengthField,
-                    // Simulation range minimum cohesion
-                    Cohesion = TectonicReference.CohesionSimulation.Min,
-                    FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
-                    SedimentThickness = 0f,
-                    // Oceanic at lower end of stiffness range
-                    NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Lerp(0.4f),
-                    TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Lerp(0.3f)
-                }
+                _ => CreateOceanic()
             };
         }
         
         /// <summary>
-        /// Creates a MaterialData for the legacy CrustalBasementType/ContinentalKind system.
+        /// Creates a MaterialData for cratonic (ancient, stable) continental crust.
         /// </summary>
-        public static MaterialData CreateDefault(CrustalBasementType crustalBasement, ContinentalKind kind = ContinentalKind.Generic) {
-            return crustalBasement switch {
-                CrustalBasementType.Oceanic => CreateDefault(CrustType.Oceanic),
-                CrustalBasementType.Continental => kind switch {
-                    ContinentalKind.Craton => CreateDefault(CrustType.Craton),
-                    ContinentalKind.Orogen => CreateOrogen(),
-                    _ => CreateDefault(CrustType.Continental)
-                },
-                _ => CreateDefault(CrustType.Oceanic)
+        public static MaterialData CreateCraton() {
+            return new MaterialData {
+                CrustalBasement = CrustalBasementType.Continental,
+                ContinentalKind = ContinentalKind.Craton,
+                // ShieldCrustThickness.Max = 45 km (thick cratonic crust)
+                CrustThickness = TectonicReference.ShieldCrustThickness.Max,
+                // CratonLithosphereThickness.Mid (200 km) - ShieldCrustThickness.Max (45 km) = 155 km
+                RigidUpperMantleThickness = TectonicReference.CratonLithosphereThickness.Mid - TectonicReference.ShieldCrustThickness.Max,
+                OceanAge = -1,
+                // Cold cratonic Moho ~400°C (mid-range of Archean craton)
+                Temperature = TectonicReference.CratonMohoTemperature.Mid,
+                // Very dry cratonic mantle ~20 ppm H2O
+                Hydration = TectonicReference.CratonHydration,
+                // Cold craton: low geothermal gradient (15-20 °C/km)
+                GeothermalGradient = TectonicReference.GeothermalGradientCraton.Mid,
+                // Dry craton: low pore pressure (below hydrostatic)
+                PorePressureRatio = 0.3f,
+                // Intact rock tensile strength for cold, stable cratons
+                OpeningTensileStrength = TectonicReference.TensileStrengthLabIntact,
+                // Stagnant-lid threshold cohesion for stable cratons
+                Cohesion = TectonicReference.CohesionStagnantLidThreshold,
+                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                SedimentThickness = 0f,
+                // Cratons at top of stiffness range
+                NormalStiffness = TectonicReference.NormalStiffnessTypical,
+                TangentialStiffness = TectonicReference.NormalStiffnessTypical.Value * 0.7f
+            };
+        }
+        
+        /// <summary>
+        /// Creates a MaterialData for generic continental crust.
+        /// </summary>
+        public static MaterialData CreateContinental() {
+            return new MaterialData {
+                CrustalBasement = CrustalBasementType.Continental,
+                ContinentalKind = ContinentalKind.Generic,
+                // ContinentalCrustAverage.Mid = 37.5 km
+                CrustThickness = TectonicReference.ContinentalCrustAverage.Mid,
+                // PhanerozoicLithosphereThickness.Mid (120 km) - ContinentalCrustAverage.Mid (37.5 km) = 82.5 km
+                RigidUpperMantleThickness = TectonicReference.PhanerozoicLithosphereThickness.Mid - TectonicReference.ContinentalCrustAverage.Mid,
+                OceanAge = -1,
+                // Continental Moho ~600°C (mid-range of Meso-Neoproterozoic)
+                Temperature = TectonicReference.ContinentalMohoTemperature.Mid,
+                // Moderate continental hydration ~100 ppm H2O
+                Hydration = TectonicReference.ContinentalHydration,
+                // Continental: moderate geothermal gradient (20-25 °C/km)
+                GeothermalGradient = TectonicReference.GeothermalGradientContinental.Mid,
+                // Hydrostatic pore pressure
+                PorePressureRatio = TectonicReference.PorePressureRatioHydrostatic,
+                // Mid-range field tensile strength
+                OpeningTensileStrength = (TectonicReference.TensileStrengthField.Value + TectonicReference.TensileStrengthLabIntact.Value) * 0.5f,
+                // Model example cohesion for moderate lithosphere
+                Cohesion = TectonicReference.CohesionModelExample,
+                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                SedimentThickness = 0f,
+                // Continental at mid-range stiffness
+                NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid,
+                TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f
+            };
+        }
+        
+        /// <summary>
+        /// Creates a MaterialData for oceanic crust.
+        /// </summary>
+        public static MaterialData CreateOceanic() {
+            return new MaterialData {
+                CrustalBasement = CrustalBasementType.Oceanic,
+                ContinentalKind = ContinentalKind.Generic, // Not applicable but needs a value
+                // OceanicCrustAverage = 7 km
+                CrustThickness = TectonicReference.OceanicCrustAverage,
+                // OceanicLithosphereMaxThickness.Mid (110 km) - OceanicCrustAverage (7 km) = 103 km for mature oceanic
+                // But young oceanic is thinner; use ~73 km as typical (80 km lithosphere - 7 km crust)
+                RigidUpperMantleThickness = 73f,
+                OceanAge = -1,
+                // Young oceanic Moho ~600°C (moderately warm near ridge)
+                Temperature = TectonicReference.OceanicMohoTemperature,
+                // Oceanic hydration ~150 ppm H2O (MORB-source typical)
+                Hydration = TectonicReference.OceanicHydration,
+                // Oceanic: moderate-high geothermal gradient (20-30 °C/km)
+                GeothermalGradient = TectonicReference.GeothermalGradientOceanic.Mid,
+                // Moderate pore pressure (slightly above hydrostatic)
+                PorePressureRatio = 0.45f,
+                // Field-scale tensile strength for fractured oceanic crust
+                OpeningTensileStrength = TectonicReference.TensileStrengthField,
+                // Simulation range minimum cohesion
+                Cohesion = TectonicReference.CohesionSimulation.Min,
+                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                SedimentThickness = 0f,
+                // Oceanic at lower end of stiffness range
+                NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Lerp(0.4f),
+                TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Lerp(0.3f)
             };
         }
         
@@ -229,7 +263,8 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public static MaterialData CreateOrogen() {
             return new MaterialData {
-                CrustType = CrustType.Continental,
+                CrustalBasement = CrustalBasementType.Continental,
+                ContinentalKind = ContinentalKind.Orogen,
                 // ContinentalCrustMountainBelt = 70 km for collision zones, use ~50 km for typical orogens
                 CrustThickness = (TectonicReference.ContinentalCrustMountainBelt.Value + TectonicReference.ContinentalCrustAverage.Mid) * 0.5f,
                 // Thermally thinned lithosphere (~100 km) minus thickened crust (~50 km) = ~50 km
@@ -274,7 +309,7 @@ namespace Basanos.Runtime.Planet {
             TangentialStiffness *= thicknessModifier;
             
             // Oceanic age affects properties (older = cooler = stiffer)
-            if (CrustType == CrustType.Oceanic && OceanAge > 0) {
+            if (IsOceanic && OceanAge > 0) {
                 float ageFactor = Math.Min(OceanAge / 100f, 1f);
                 NormalStiffness *= 1f + 0.3f * ageFactor;
                 TangentialStiffness *= 1f + 0.3f * ageFactor;

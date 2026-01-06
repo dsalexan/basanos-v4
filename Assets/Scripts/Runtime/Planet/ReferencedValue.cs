@@ -83,6 +83,15 @@ namespace Basanos.Runtime.Planet {
             ReferenceIDs = referenceIDs;
         }
         
+        /// <summary>Returns the midpoint of the range.</summary>
+        public float Mid => (Min + Max) * 0.5f;
+        
+        /// <summary>Returns the span of the range (Max - Min).</summary>
+        public int Span => Max - Min;
+        
+        /// <summary>Linearly interpolates between Min and Max.</summary>
+        public float Lerp(float t) => Min + (Max - Min) * t;
+        
         public override string ToString() => $"{Min}–{Max} (Refs: {string.Join(", ", ReferenceIDs)})";
     }
 }
