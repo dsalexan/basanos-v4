@@ -3,6 +3,7 @@ using UnityEngine;
 using Basanos.Runtime.Planet;
 using System.Collections.Generic;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 
 namespace Basanos.Editor {
     /// <summary>

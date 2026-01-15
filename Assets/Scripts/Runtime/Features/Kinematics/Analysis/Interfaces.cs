@@ -2,7 +2,6 @@
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 
 namespace Basanos.Runtime.Features.Kinematics.Analysis {

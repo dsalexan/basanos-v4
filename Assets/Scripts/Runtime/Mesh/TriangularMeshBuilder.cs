@@ -1,4 +1,4 @@
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using UnityEngine;
 
 namespace Basanos.Runtime.Planet {

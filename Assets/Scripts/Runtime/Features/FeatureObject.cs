@@ -4,9 +4,7 @@ using System.Linq;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Timeline;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using Basanos.Utilities.Mathematics.Projection;
@@ -29,7 +27,7 @@ namespace Basanos.Runtime.Planet {
         [Header("Cell Coloring")]
         [Tooltip("When enabled, uses the color mode from PlanetSettings instead of the local setting.")]
         [SerializeField]
-        private bool _usePlanetSettings = true;
+        private bool _usePlanetSettings = false;
         
         [Tooltip("Method for determining cell colors when not using planet settings.")]
         [SerializeField]
@@ -43,7 +41,7 @@ namespace Basanos.Runtime.Planet {
         [Header("Edge Coloring")]
         [Tooltip("Method for determining edge colors between cells.")]
         [SerializeField]
-        private PlanetMeshSettings.EdgeColorMode _edgeColorMode = PlanetMeshSettings.EdgeColorMode.FlatColor;
+        private PlanetMeshSettings.EdgeColorMode _edgeColorMode = PlanetMeshSettings.EdgeColorMode.SameAsCell;
         
         [Tooltip("Inset distance for cell edge borders as percentage of cell radius (0-1).")]
         [SerializeField]
@@ -105,13 +103,15 @@ namespace Basanos.Runtime.Planet {
         }
         
         void OnEnable() {
-            // Subscribe to color mode changes from PlanetSettings
+            // Subscribe to color mode and projection changes from PlanetSettings
             PlanetSettings.OnColorModeChanged += HandleColorModeChanged;
+            PlanetSettings.OnProjectionChanged += HandleProjectionChanged;
         }
         
         void OnDisable() {
-            // Unsubscribe from color mode changes
+            // Unsubscribe from color mode and projection changes
             PlanetSettings.OnColorModeChanged -= HandleColorModeChanged;
+            PlanetSettings.OnProjectionChanged -= HandleProjectionChanged;
         }
         
         /// <summary>
@@ -127,6 +127,20 @@ namespace Basanos.Runtime.Planet {
                 UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
             } catch (System.Exception e) {
                 Debug.LogWarning($"FeatureObject: Failed to update visualization on color mode change: {e.Message}");
+            }
+        }
+        
+        /// <summary>
+        /// Handles projection mode change events from PlanetSettings.
+        /// Regenerates mesh to apply new projection (e.g., spherical vs Mollweide).
+        /// </summary>
+        void HandleProjectionChanged(PlanetMeshSettings.GridMode newMode) {
+            // Regenerate mesh with new projection mode
+            try {
+                var planetSettings = PlanetSettings.GetInstance();
+                UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+            } catch (System.Exception e) {
+                Debug.LogWarning($"FeatureObject: Failed to update visualization on projection change: {e.Message}");
             }
         }
 
@@ -155,6 +169,12 @@ namespace Basanos.Runtime.Planet {
             // Initialize kinematics
             _kinematics.Initialize(feature);
             
+            // Sync coloring settings from data
+            _usePlanetSettings = feature.UsePlanetSettings;
+            _colorMode = feature.CellColorMode;
+            _edgeColorMode = feature.EdgeColorMode;
+            _edgeInsetPercentage = feature.EdgeInsetPercentage;
+
             GenerateMesh(resolution, sphereRadius);
             SetupMaterial();
             
@@ -176,6 +196,22 @@ namespace Basanos.Runtime.Planet {
                 Debug.LogWarning($"FeatureObject {gameObject.name} has no Feature reference. Cannot update visualization.");
                 return;
             }
+            
+            // Feature reference may be lost after Unity reload, verify it's set
+            if (Feature == null) {
+                Debug.LogWarning($"FeatureObject {gameObject.name} has no Feature reference. Cannot update visualization.");
+                return;
+            }
+
+            // Sync settings from Feature data if available
+            // Note: In editor inspect, we might have unsaved changes in FeatureObject fields, 
+            // but for data integrity we should fundamentally trust the Feature object.
+            // However, FeatureObject is transient for visualization.
+            // Let's assume UpdateVisualization is called after data changes.
+            _usePlanetSettings = Feature.UsePlanetSettings;
+            _colorMode = Feature.CellColorMode;
+            _edgeColorMode = Feature.EdgeColorMode;
+            _edgeInsetPercentage = Feature.EdgeInsetPercentage;
             
             // Regenerate mesh with current color mode settings
             GenerateMesh(resolution, sphereRadius);
@@ -217,9 +253,18 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public CellCollection GetCellCollection(int resolution) {
             if (_cellCollection == null && Feature?.SphericalPolygons != null && Feature.SphericalPolygons.Count > 0) {
-                _cellCollection = Feature.BuildCellCollection(resolution);
+                _cellCollection = FeatureDataCache.GetCellCollection(Feature, resolution);
             }
             return _cellCollection;
+        }
+
+        /// <summary>
+        /// Updates the internal feature reference.
+        /// Useful when the feature instance has been replaced (e.g. by Undo/Redo or reloading).
+        /// </summary>
+        public void UpdateFeatureReference(Feature feature) {
+            Feature = feature;
+            _featureID = feature?.ID;
         }
 
         /// <summary>
@@ -617,8 +662,8 @@ namespace Basanos.Runtime.Planet {
                 return;
             }
 
-            // Create CellCollection from all feature polygons
-            _cellCollection = Feature.BuildCellCollection(resolution);
+            // Create CellCollection from all feature polygons (via cache)
+            _cellCollection = FeatureDataCache.GetCellCollection(Feature, resolution);
             if (_cellCollection == null) {
                 Debug.LogError($"Failed to create cell collection from polygon for feature {Feature.ID}");
                 return;
@@ -803,7 +848,7 @@ namespace Basanos.Runtime.Planet {
             
             // Get resolution from planet settings
             int resolution = PlanetSettings.GetInstance().GetResolution();
-            var dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var dual = Builder.GetOrBuild(resolution);
             
             foreach (var polygon in Feature.SphericalPolygons) {
                 if (polygon == null || polygon.Count < 3) continue;
@@ -913,7 +958,8 @@ namespace Basanos.Runtime.Planet {
             
             return CellColor.Compute(dual, cellIndex, new CellColor.ComputeOptions {
                 ColorMode = colorMode,
-                Resolution = resolution
+                Resolution = resolution,
+                PriorityFeature = Feature
             });
         }
         

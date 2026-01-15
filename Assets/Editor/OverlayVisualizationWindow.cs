@@ -2,6 +2,7 @@ using Basanos.Utilities.Mathematics.Projection;
 using UnityEditor;
 using UnityEngine;
 using Basanos.Runtime.Planet;
+using Basanos.Utilities.Projection;
 
 namespace Basanos.Editor {
     /// <summary>

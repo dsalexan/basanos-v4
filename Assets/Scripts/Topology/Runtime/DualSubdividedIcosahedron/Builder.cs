@@ -1,10 +1,8 @@
-using System;
 using System.Collections.Generic;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Unity.Mathematics;
-
-namespace Basanos.Topology.DualSubdividedIcosahedron {
+namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
     public class Builder {
         #region Cache
         
@@ -15,7 +13,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         public static Dual GetOrBuild(int resolution) {
             if (Caches.TryGetValue(resolution, out var cached)) return cached;
             
-            var primal = SubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var primal = Runtime.SubdividedIcosahedron.Builder.GetOrBuild(resolution);
             var mesh = Build(primal);
             Caches[resolution] = mesh;
             return mesh;

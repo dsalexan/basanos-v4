@@ -1,5 +1,6 @@
 ﻿using System;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Planet;
 namespace Basanos.Utilities.Spherical {
     public static class Rotation {
         #region Constants
@@ -10,20 +11,26 @@ namespace Basanos.Utilities.Spherical {
         private const double Epsilon = 1e-12;
         
         /// <summary>
-        /// Earth radius in cm (approximately).
-        /// </summary>
-        public const double EarthRadiusCm = 6.371e8; // 6371 km in cm
-        
-        /// <summary>
         /// Million years to years conversion factor.
         /// </summary>
         public const double MillionYears = 1e6;
         
-        public const double CmPerYToRadPerMy = (MillionYears / EarthRadiusCm);
+        public const double CmPerYToRadPerMy = (MillionYears / Earth.RadiusCm);
         public const double RadPerMyToCmPerY = 1.0 / CmPerYToRadPerMy;
         public const double DegPerMyToCmPerY = (Math.PI / 180.0) * RadPerMyToCmPerY;
         
         #endregion
+
+        /// <summary>
+        /// Units for velocity input.
+        /// </summary>
+        public enum AngularVelocityUnit {
+            CentimetresPerYear,
+            RadPerMillionYears,
+            DegreesPerMillionYears
+        }
+
+        public static readonly string[] AngularVelocityUnitNames = { "cm/y", "rad/My", "°/My" };
 
         /// <summary>
         /// Rotates a point around an axis using the Rodrigues rotation formula.

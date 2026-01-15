@@ -1,4 +1,5 @@
 ﻿using System;
+using Basanos.Utilities.Planet;
 using UnityEngine;
 
 namespace Basanos.Runtime.Planet {
@@ -168,27 +169,27 @@ namespace Basanos.Runtime.Planet {
                 CrustalBasement = CrustalBasementType.Continental,
                 ContinentalKind = ContinentalKind.Craton,
                 // ShieldCrustThickness.Max = 45 km (thick cratonic crust)
-                CrustThickness = TectonicReference.ShieldCrustThickness.Max,
+                CrustThickness = Tectonics.ShieldCrustThickness.Max,
                 // CratonLithosphereThickness.Mid (200 km) - ShieldCrustThickness.Max (45 km) = 155 km
-                RigidUpperMantleThickness = TectonicReference.CratonLithosphereThickness.Mid - TectonicReference.ShieldCrustThickness.Max,
+                RigidUpperMantleThickness = Tectonics.CratonLithosphereThickness.Mid - Tectonics.ShieldCrustThickness.Max,
                 OceanAge = -1,
                 // Cold cratonic Moho ~400°C (mid-range of Archean craton)
-                Temperature = TectonicReference.CratonMohoTemperature.Mid,
+                Temperature = Tectonics.CratonMohoTemperature.Mid,
                 // Very dry cratonic mantle ~20 ppm H2O
-                Hydration = TectonicReference.CratonHydration,
+                Hydration = Tectonics.CratonHydration,
                 // Cold craton: low geothermal gradient (15-20 °C/km)
-                GeothermalGradient = TectonicReference.GeothermalGradientCraton.Mid,
+                GeothermalGradient = Tectonics.GeothermalGradientCraton.Mid,
                 // Dry craton: low pore pressure (below hydrostatic)
                 PorePressureRatio = 0.3f,
                 // Intact rock tensile strength for cold, stable cratons
-                OpeningTensileStrength = TectonicReference.TensileStrengthLabIntact,
+                OpeningTensileStrength = Tectonics.TensileStrengthLabIntact,
                 // Stagnant-lid threshold cohesion for stable cratons
-                Cohesion = TectonicReference.CohesionStagnantLidThreshold,
-                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                Cohesion = Tectonics.CohesionStagnantLidThreshold,
+                FrictionCoefficient = Tectonics.ByerleeFrictionCoefficient,
                 SedimentThickness = 0f,
                 // Cratons at top of stiffness range
-                NormalStiffness = TectonicReference.NormalStiffnessTypical,
-                TangentialStiffness = TectonicReference.NormalStiffnessTypical.Value * 0.7f
+                NormalStiffness = Tectonics.NormalStiffnessTypical,
+                TangentialStiffness = Tectonics.NormalStiffnessTypical.Value * 0.7f
             };
         }
         
@@ -200,27 +201,27 @@ namespace Basanos.Runtime.Planet {
                 CrustalBasement = CrustalBasementType.Continental,
                 ContinentalKind = ContinentalKind.Generic,
                 // ContinentalCrustAverage.Mid = 37.5 km
-                CrustThickness = TectonicReference.ContinentalCrustAverage.Mid,
+                CrustThickness = Tectonics.ContinentalCrustAverage.Mid,
                 // PhanerozoicLithosphereThickness.Mid (120 km) - ContinentalCrustAverage.Mid (37.5 km) = 82.5 km
-                RigidUpperMantleThickness = TectonicReference.PhanerozoicLithosphereThickness.Mid - TectonicReference.ContinentalCrustAverage.Mid,
+                RigidUpperMantleThickness = Tectonics.PhanerozoicLithosphereThickness.Mid - Tectonics.ContinentalCrustAverage.Mid,
                 OceanAge = -1,
                 // Continental Moho ~600°C (mid-range of Meso-Neoproterozoic)
-                Temperature = TectonicReference.ContinentalMohoTemperature.Mid,
+                Temperature = Tectonics.ContinentalMohoTemperature.Mid,
                 // Moderate continental hydration ~100 ppm H2O
-                Hydration = TectonicReference.ContinentalHydration,
+                Hydration = Tectonics.ContinentalHydration,
                 // Continental: moderate geothermal gradient (20-25 °C/km)
-                GeothermalGradient = TectonicReference.GeothermalGradientContinental.Mid,
+                GeothermalGradient = Tectonics.GeothermalGradientContinental.Mid,
                 // Hydrostatic pore pressure
-                PorePressureRatio = TectonicReference.PorePressureRatioHydrostatic,
+                PorePressureRatio = Tectonics.PorePressureRatioHydrostatic,
                 // Mid-range field tensile strength
-                OpeningTensileStrength = (TectonicReference.TensileStrengthField.Value + TectonicReference.TensileStrengthLabIntact.Value) * 0.5f,
+                OpeningTensileStrength = (Tectonics.TensileStrengthField.Value + Tectonics.TensileStrengthLabIntact.Value) * 0.5f,
                 // Model example cohesion for moderate lithosphere
-                Cohesion = TectonicReference.CohesionModelExample,
-                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                Cohesion = Tectonics.CohesionModelExample,
+                FrictionCoefficient = Tectonics.ByerleeFrictionCoefficient,
                 SedimentThickness = 0f,
                 // Continental at mid-range stiffness
-                NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid,
-                TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f
+                NormalStiffness = Tectonics.StiffnessOrderOfMagnitude.Mid,
+                TangentialStiffness = Tectonics.StiffnessOrderOfMagnitude.Mid * 0.7f
             };
         }
         
@@ -232,28 +233,28 @@ namespace Basanos.Runtime.Planet {
                 CrustalBasement = CrustalBasementType.Oceanic,
                 ContinentalKind = ContinentalKind.Generic, // Not applicable but needs a value
                 // OceanicCrustAverage = 7 km
-                CrustThickness = TectonicReference.OceanicCrustAverage,
+                CrustThickness = Tectonics.OceanicCrustAverage,
                 // OceanicLithosphereMaxThickness.Mid (110 km) - OceanicCrustAverage (7 km) = 103 km for mature oceanic
                 // But young oceanic is thinner; use ~73 km as typical (80 km lithosphere - 7 km crust)
                 RigidUpperMantleThickness = 73f,
                 OceanAge = -1,
                 // Young oceanic Moho ~600°C (moderately warm near ridge)
-                Temperature = TectonicReference.OceanicMohoTemperature,
+                Temperature = Tectonics.OceanicMohoTemperature,
                 // Oceanic hydration ~150 ppm H2O (MORB-source typical)
-                Hydration = TectonicReference.OceanicHydration,
+                Hydration = Tectonics.OceanicHydration,
                 // Oceanic: moderate-high geothermal gradient (20-30 °C/km)
-                GeothermalGradient = TectonicReference.GeothermalGradientOceanic.Mid,
+                GeothermalGradient = Tectonics.GeothermalGradientOceanic.Mid,
                 // Moderate pore pressure (slightly above hydrostatic)
                 PorePressureRatio = 0.45f,
                 // Field-scale tensile strength for fractured oceanic crust
-                OpeningTensileStrength = TectonicReference.TensileStrengthField,
+                OpeningTensileStrength = Tectonics.TensileStrengthField,
                 // Simulation range minimum cohesion
-                Cohesion = TectonicReference.CohesionSimulation.Min,
-                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                Cohesion = Tectonics.CohesionSimulation.Min,
+                FrictionCoefficient = Tectonics.ByerleeFrictionCoefficient,
                 SedimentThickness = 0f,
                 // Oceanic at lower end of stiffness range
-                NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Lerp(0.4f),
-                TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Lerp(0.3f)
+                NormalStiffness = Tectonics.StiffnessOrderOfMagnitude.Lerp(0.4f),
+                TangentialStiffness = Tectonics.StiffnessOrderOfMagnitude.Lerp(0.3f)
             };
         }
         
@@ -266,27 +267,27 @@ namespace Basanos.Runtime.Planet {
                 CrustalBasement = CrustalBasementType.Continental,
                 ContinentalKind = ContinentalKind.Orogen,
                 // ContinentalCrustMountainBelt = 70 km for collision zones, use ~50 km for typical orogens
-                CrustThickness = (TectonicReference.ContinentalCrustMountainBelt.Value + TectonicReference.ContinentalCrustAverage.Mid) * 0.5f,
+                CrustThickness = (Tectonics.ContinentalCrustMountainBelt.Value + Tectonics.ContinentalCrustAverage.Mid) * 0.5f,
                 // Thermally thinned lithosphere (~100 km) minus thickened crust (~50 km) = ~50 km
                 RigidUpperMantleThickness = 50f,
                 OceanAge = -1,
                 // Hot orogenic Moho ~750°C (thermally weakened)
-                Temperature = TectonicReference.OrogenMohoTemperature,
+                Temperature = Tectonics.OrogenMohoTemperature,
                 // Hydrated orogenic lithosphere ~400 ppm H2O (wedge influence)
-                Hydration = TectonicReference.OrogenHydration,
+                Hydration = Tectonics.OrogenHydration,
                 // Hot orogen: high geothermal gradient (25-35 °C/km)
-                GeothermalGradient = TectonicReference.GeothermalGradientOrogen.Mid,
+                GeothermalGradient = Tectonics.GeothermalGradientOrogen.Mid,
                 // High pore pressure in deformed/overpressured orogen
                 PorePressureRatio = 0.7f,
                 // Fractured/weak tensile strength for deformed orogens
-                OpeningTensileStrength = TectonicReference.TensileStrengthFractured.Value + 1f,
+                OpeningTensileStrength = Tectonics.TensileStrengthFractured.Value + 1f,
                 // Weak lithosphere threshold cohesion
-                Cohesion = TectonicReference.CohesionSimulation.Min,
-                FrictionCoefficient = TectonicReference.ByerleeFrictionCoefficient,
+                Cohesion = Tectonics.CohesionSimulation.Min,
+                FrictionCoefficient = Tectonics.ByerleeFrictionCoefficient,
                 SedimentThickness = 0f,
                 // Lower stiffness for thermally weakened lithosphere
-                NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Min * 3f,
-                TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Min * 2f
+                NormalStiffness = Tectonics.StiffnessOrderOfMagnitude.Min * 3f,
+                TangentialStiffness = Tectonics.StiffnessOrderOfMagnitude.Min * 2f
             };
         }
         
@@ -326,17 +327,17 @@ namespace Basanos.Runtime.Planet {
         /// <param name="hydration">Bulk water content in ppm H2O.</param>
         /// <returns>Computed mobility value, clamped to stable range.</returns>
         public static float ComputeMobility(float temperature, float hydration) {
-            float tRef = TectonicReference.MobilityReferenceTemperature;
-            float tScale = TectonicReference.MobilityTemperatureScale;
-            float hRef = TectonicReference.MobilityReferenceHydration;
-            float r = TectonicReference.MobilityHydrationExponent;
-            float m0 = TectonicReference.MobilityBaseFactor;
+            float tRef = Tectonics.MobilityReferenceTemperature;
+            float tScale = Tectonics.MobilityTemperatureScale;
+            float hRef = Tectonics.MobilityReferenceHydration;
+            float r = Tectonics.MobilityHydrationExponent;
+            float m0 = Tectonics.MobilityBaseFactor;
             
             float tempFactor = (float)Math.Exp((temperature - tRef) / tScale);
             float hydrationFactor = (float)Math.Pow(Math.Max(hydration, 1f) / hRef, r);
             float mobility = m0 * tempFactor * hydrationFactor;
             
-            return Math.Clamp(mobility, TectonicReference.MobilityClamp.Min, TectonicReference.MobilityClamp.Max);
+            return Math.Clamp(mobility, Tectonics.MobilityClamp.Min, Tectonics.MobilityClamp.Max);
         }
         
         /// <summary>
@@ -359,9 +360,9 @@ namespace Basanos.Runtime.Planet {
         /// <param name="frictionCoef">Friction coefficient μ.</param>
         /// <returns>Brittle strength in MPa.</returns>
         public static float ComputeBrittleStrength(float depthKm, float porePressureRatio, float frictionCoef) {
-            float density = TectonicReference.CrustalDensity.Mid; // kg/m³
+            float density = Tectonics.CrustalDensity.Mid; // kg/m³
             const float g = 9.81f; // m/s²
-            float K = TectonicReference.YSEGeometryFactor.Mid; // geometry factor
+            float K = Tectonics.YSEGeometryFactor.Mid; // geometry factor
             
             float depthM = depthKm * 1000f;
             float sigma_v = density * g * depthM; // Pa
@@ -377,7 +378,7 @@ namespace Basanos.Runtime.Planet {
         /// <param name="temperature">Moho/lithosphere temperature in °C.</param>
         /// <returns>Ductile strength in MPa.</returns>
         public static float ComputeDuctileStrength(float temperature) {
-            float ductileCap = TectonicReference.DuctileStrengthCap.Mid;
+            float ductileCap = Tectonics.DuctileStrengthCap.Mid;
             // Hotter = weaker ductile. Scale between 0.6-1.0 based on temperature.
             // Reference: 400°C (cool) → factor 1.0, 800°C (hot) → factor 0.6
             float tempFactor = 1f - 0.4f * Math.Clamp((temperature - 400f) / 400f, 0f, 1f);

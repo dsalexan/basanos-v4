@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using System.Collections.Generic;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 
 namespace Basanos.Editor {
     /// <summary>
@@ -61,7 +61,7 @@ namespace Basanos.Editor {
 
                 // Ensure resolution is built
                 int resolution = Mathf.Clamp(settings.Resolution, 0, 12);
-                Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+                Builder.GetOrBuild(resolution);
             } catch (System.Exception ex) {
                 Debug.LogWarning($"ICS Overlay error: {ex.Message}");
             }

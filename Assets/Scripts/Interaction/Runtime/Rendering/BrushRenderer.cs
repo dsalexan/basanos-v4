@@ -1,10 +1,10 @@
 ﻿using System;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
+using Builder = Basanos.Topology.Runtime.DualSubdividedIcosahedron.Builder;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -66,7 +66,7 @@ namespace Basanos.Interaction.Runtime.Rendering {
             if (interactionSettings == null) return;
             gameObject.SetActive(true);
 
-            var topology = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(interactionSettings.GetResolution());
+            var topology = Builder.GetOrBuild(interactionSettings.GetResolution());
             var cells = spec.BuildRegion(topology);
             var collection = new CellCollection(topology, cells);
 

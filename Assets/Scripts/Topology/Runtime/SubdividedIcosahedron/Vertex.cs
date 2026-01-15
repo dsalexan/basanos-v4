@@ -2,8 +2,7 @@
 using Basanos.Topology.Icosahedron;
 using Basanos.Utilities.Mathematics;
 using Unity.Mathematics;
-
-namespace Basanos.Topology.SubdividedIcosahedron {
+namespace Basanos.Topology.Runtime.SubdividedIcosahedron {
     public struct Vertex {
         public int Face;
         public Barycentric Coordinates;

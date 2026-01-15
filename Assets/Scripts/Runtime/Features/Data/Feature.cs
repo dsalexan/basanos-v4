@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Planet;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Data {
@@ -51,7 +51,32 @@ namespace Basanos.Runtime.Features.Data {
         /// Seed cell index used for initial plate growth (only for Plate features).
         /// </summary>
         public int SeedCell = -1;
-        
+
+        #endregion
+
+        #region Coloring Settings
+
+        /// <summary>
+        /// When enabled, uses the color mode from PlanetSettings instead of the local setting.
+        /// </summary>
+        public bool UsePlanetSettings = false;
+
+        /// <summary>
+        /// Method for determining cell colors when not using planet settings.
+        /// </summary>
+        public PlanetMeshSettings.CellColorMode CellColorMode = PlanetMeshSettings.CellColorMode.Features;
+
+        /// <summary>
+        /// Method for determining edge colors between cells.
+        /// </summary>
+        public PlanetMeshSettings.EdgeColorMode EdgeColorMode = PlanetMeshSettings.EdgeColorMode.SameAsCell;
+
+        /// <summary>
+        /// Inset distance for cell edge borders as percentage of cell radius (0-1).
+        /// </summary>
+        [Range(0.01f, 0.5f)]
+        public float EdgeInsetPercentage = 0.2f;
+
         #endregion
         
         #region Hierarchy
@@ -304,45 +329,40 @@ namespace Basanos.Runtime.Features.Data {
 
         #region Cells
 
-        public CellCollection BuildCellCollection(int resolution) {
-            if (!HasGeometry) return new CellCollection(resolution);
-            if (SphericalPolygons.Count == 0) return new CellCollection(resolution);
-            
-            var combined = new CellCollection(resolution);
-            foreach (var polygon in SphericalPolygons) {
-                var partial = CellCollection.FromPolygon(resolution, polygon);
-                if (partial != null) combined.Set.UnionWith(partial.Set);
-            }
-            combined.Boundary = combined.TraceBoundary();
-            return combined;
-        }
-        
-        public int GetCellCount(int resolution) => BuildCellCollection(resolution).Set.Count;
-        
-        /// <summary>
-        /// Calculates approximate area in km² assuming Earth radius.
-        /// </summary>
-        public double GetAreaKm2(int resolution) {
-            const double EarthSurfaceAreaKm2 = 510.1e6;
-            int totalCells = (10 * (1 << (2 * resolution))) + 2;
-            double cellAreaKm2 = EarthSurfaceAreaKm2 / totalCells;
-            return GetCellCount(resolution) * cellAreaKm2;
-        }
+        // public CellCollection BuildCellCollection(int resolution) {
+        //     if (!HasGeometry) return new CellCollection(resolution);
+        //     if (SphericalPolygons.Count == 0) return new CellCollection(resolution);
+        //     
+        //     var combined = new CellCollection(resolution);
+        //     foreach (var polygon in SphericalPolygons) {
+        //         var partial = CellCollection.FromPolygon(resolution, polygon);
+        //         if (partial != null) combined.Set.UnionWith(partial.Set);
+        //     }
+        //     combined.Boundary = combined.TraceBoundary();
+        //     return combined;
+        // }
+        //
+        // public int GetCellCount(int resolution) => BuildCellCollection(resolution).Set.Count;
+        //
+        // /// <summary>
+        // /// Calculates approximate area in km² assuming Earth radius.
+        // /// </summary>
+        // public double GetAreaKm2(int resolution) => GetCellCount(resolution) * (Earth.SurfaceAreaKm2 / Dual.NumberOfCells(resolution));
 
-        public Dictionary<int, MaterialData> BuildMaterialMap(CellCollection cellCollection) {
-            var map = new Dictionary<int, MaterialData>();
-
-            foreach (var cellIndex in cellCollection.Set) {
-                map[cellIndex] = Type switch {
-                    FeatureType.Craton => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Craton),
-                    FeatureType.ContinentalCrust => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Generic),
-                    FeatureType.OceanicCrust => MaterialData.CreateDefault(CrustalBasementType.Oceanic),
-                    _ => throw new Exception($"Cannot build material map for non-geometry feature type: {Type}")
-                };
-            }
-
-            return map;
-        }
+        // public Dictionary<int, MaterialData> BuildMaterialMap(CellCollection cellCollection) {
+        //     var map = new Dictionary<int, MaterialData>();
+        //
+        //     foreach (var cellIndex in cellCollection.Set) {
+        //         map[cellIndex] = Type switch {
+        //             FeatureType.Craton => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Craton),
+        //             FeatureType.ContinentalCrust => MaterialData.CreateDefault(CrustalBasementType.Continental, ContinentalKind.Generic),
+        //             FeatureType.OceanicCrust => MaterialData.CreateDefault(CrustalBasementType.Oceanic),
+        //             _ => throw new Exception($"Cannot build material map for non-geometry feature type: {Type}")
+        //         };
+        //     }
+        //
+        //     return map;
+        // }
         
         #endregion
         

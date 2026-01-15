@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
+using Basanos.Utilities.Planet;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Kinematics.Drivers {
@@ -104,7 +104,7 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                 if (driverFeature.DriverData is RotationalAxisDriverData rotational) {
                     // Direct conversion from cm/y to angular velocity
                     // omega = v / r, where r = Earth radius in cm (6371 * 100 = 637100 cm)
-                    double angularSpeed = rotational.Velocity / 637100.0;
+                    double angularSpeed = rotational.Velocity / (Earth.RadiusCm);
                     omega += rotational.Axis * angularSpeed;
                 }
                 // For Point and Trench drivers, they're position-dependent
@@ -126,7 +126,7 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                     if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return Double3.zero;
                     
                     // omega = v / r (convert cm/y to angular velocity)
-                    double angularVelocity = driver.Velocity / 637100.0;
+                    double angularVelocity = driver.Velocity / (Earth.RadiusCm);
                     return Double3.Cross(driver.Axis * angularVelocity, position);
                 }
                 
@@ -135,7 +135,7 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                     if (Math.Abs(driver.Velocity) < Double3.kEpsilon) return Double3.zero;
                     
                     Double3 axis = driver.GetRotationAxis(position);
-                    double angularVelocity = driver.Velocity / 637100.0;
+                    double angularVelocity = driver.Velocity / (Earth.RadiusCm);
                     return Double3.Cross(axis * angularVelocity, position);
                 }
                 
@@ -150,7 +150,14 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                     double weight = 1.0 / (1.0 + dist * dist * 10.0);
                     
                     // Scale from cm/y to consistent units
-                    return tractionDir * driver.Velocity * weight / 637100.0;
+                    return tractionDir * driver.Velocity * weight / (Earth.RadiusCm);
+                }
+                
+                case FeatureType.SubductionZoneDriver: {
+                    var driver = (SubductionZoneDriverData)driverData;
+                    Double3 velocity = driver.GetVelocityAtPoint(position);
+                    // Scale from cm/y to consistent units
+                    return velocity / (Earth.RadiusCm);
                 }
                 
                 default:
@@ -292,6 +299,9 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                 case FeatureType.TrenchVelocityDriver:
                     AccumulateTrenchDriverVelocity(cellCollection, velocities, (TrenchDriverData)driverData, scale);
                     break;
+                case FeatureType.SubductionZoneDriver:
+                    AccumulateSubductionZoneDriverVelocity(cellCollection, velocities, (SubductionZoneDriverData)driverData, scale);
+                    break;
             }
         }
         
@@ -341,6 +351,23 @@ namespace Basanos.Runtime.Features.Kinematics.Drivers {
                 
                 Double3 v_tangent = tractionDir * driver.Velocity * weight * scale;
                 velocities[cellIndex] += v_tangent;
+            }
+        }
+        
+        private void AccumulateSubductionZoneDriverVelocity(CellCollection cellCollection, Dictionary<int, Double3> velocities, SubductionZoneDriverData driver, double scale) {
+            if (Math.Abs(driver.ConvergenceRate) < Double3.kEpsilon && 
+                Math.Abs(driver.RollbackRate) < Double3.kEpsilon && 
+                Math.Abs(driver.TrenchParallelRate) < Double3.kEpsilon) return;
+
+            foreach (var cellIndex in cellCollection.Set) {
+                var cell = cellCollection.Dual.GetCell(cellIndex);
+                
+                Double3 velocity = driver.GetVelocityAtPoint(cell.Centre);
+                if (velocity.sqrMagnitude < Double3.kEpsilon) continue;
+                
+                // Ensure velocity is tangent to sphere
+                velocity -= cell.Centre * Double3.Dot(velocity, cell.Centre);
+                velocities[cellIndex] += velocity * scale;
             }
         }
         

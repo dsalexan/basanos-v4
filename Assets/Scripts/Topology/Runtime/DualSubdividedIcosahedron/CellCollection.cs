@@ -1,8 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.Topology.DualSubdividedIcosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Noise;
 using UnityEngine;
@@ -52,7 +51,7 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
         }
         
         public CellCollection(int resolution, IEnumerable<int> cells) {
-            Dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            Dual = Builder.GetOrBuild(resolution);
             Set = new HashSet<int>();
             Boundary = new List<int>();
             
@@ -60,7 +59,7 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
         }
         
         public CellCollection(int resolution, int cell) {
-            Dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            Dual = Builder.GetOrBuild(resolution);
             Set = new HashSet<int>();
             Boundary = new List<int>();
             
@@ -68,7 +67,7 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
         }
         
         public CellCollection(int resolution) {
-            Dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            Dual = Builder.GetOrBuild(resolution);
             Set = new HashSet<int>();
             Boundary = new List<int>();
         }

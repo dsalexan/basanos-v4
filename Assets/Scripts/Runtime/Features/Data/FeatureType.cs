@@ -43,7 +43,14 @@ namespace Basanos.Runtime.Planet {
         /// Kinematic driver that applies traction toward a trench polyline.
         /// Requires TrenchDriverData.
         /// </summary>
-        TrenchVelocityDriver
+        TrenchVelocityDriver,
+        
+        /// <summary>
+        /// Kinematic driver that models subduction zone velocity field with
+        /// two-sided convergence, rollback, and oblique shear components.
+        /// Requires SubductionZoneDriverData.
+        /// </summary>
+        SubductionZoneDriver
         
         #endregion
     }
@@ -58,7 +65,8 @@ namespace Basanos.Runtime.Planet {
         public static bool IsDriver(this FeatureType type) {
             return type == FeatureType.RotationalAxisDriver 
                 || type == FeatureType.PointVelocityDriver 
-                || type == FeatureType.TrenchVelocityDriver;
+                || type == FeatureType.TrenchVelocityDriver
+                || type == FeatureType.SubductionZoneDriver;
         }
         
         /// <summary>

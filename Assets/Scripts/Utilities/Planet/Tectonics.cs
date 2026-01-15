@@ -1,12 +1,12 @@
 using System.Collections.Generic;
 
-namespace Basanos.Runtime.Planet {
+namespace Basanos.Utilities.Planet {
     /// <summary>
     /// Static reference class containing scientific data about major tectonic features.
     /// All values are derived from geological and geophysical literature.
     /// Values are linked to their source references via ReferencedValue/ReferencedRange structs.
     /// </summary>
-    public static class TectonicReference {
+    public static class Tectonics {
         
         #region Lithosphere Thickness (km)
         

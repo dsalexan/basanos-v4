@@ -373,4 +373,264 @@ namespace Basanos.Runtime.Features.Data {
     }
     
     #endregion
+    
+    #region SubductionZoneDriverData
+    
+    /// <summary>
+    /// Driver data for subduction zone velocity fields.
+    /// Models two-sided convergence with slab-pull/suction partitioning,
+    /// rollback/back-arc extension, and oblique shear components.
+    /// </summary>
+    [Serializable]
+    public class SubductionZoneDriverData : DriverData {
+        /// <summary>
+        /// Ordered list of points defining the trench polyline (all normalized).
+        /// </summary>
+        public List<Double3> TrenchPoints = new();
+        
+        /// <summary>
+        /// If true, connects last point to first point forming a closed loop.
+        /// </summary>
+        public bool Closed;
+        
+        /// <summary>
+        /// If true, the left side (relative to trench direction) is the subducting plate.
+        /// If false, the right side subducts.
+        /// </summary>
+        public bool IsLeftSideSubducting;
+        
+        /// <summary>
+        /// Total trench-normal closure rate in cm/yr.
+        /// </summary>
+        public double ConvergenceRate;
+        
+        /// <summary>
+        /// Back-arc extension rate in cm/yr. Positive values push overriding plate away from trench.
+        /// </summary>
+        public double RollbackRate;
+        
+        /// <summary>
+        /// Trench-parallel shear velocity in cm/yr.
+        /// </summary>
+        public double TrenchParallelRate;
+        
+        /// <summary>
+        /// Fraction of convergence assigned to subducting plate (0..1).
+        /// 1.0 = slab-pull dominated (subducting plate does all motion).
+        /// 0.5 = symmetric convergence.
+        /// 0.0 = overriding plate bulldozes.
+        /// </summary>
+        public double SubductingShare;
+        
+        /// <summary>
+        /// Gaussian falloff width in radians from trench.
+        /// </summary>
+        public double InfluenceWidth;
+        
+        /// <summary>
+        /// Hard cutoff distance in radians. Cells beyond this are unaffected.
+        /// </summary>
+        public double MaxInfluence;
+        
+        /// <summary>
+        /// Default colors palette for visualization.
+        /// </summary>
+        public static readonly Color[] DefaultColors = {
+            new Color(0.8f, 0.2f, 0.4f, 1f),   // Deep red/magenta
+            new Color(0.6f, 0.1f, 0.5f, 1f),   // Purple
+            new Color(0.9f, 0.3f, 0.2f, 1f),   // Coral red
+            new Color(0.7f, 0.2f, 0.3f, 1f),   // Dark rose
+            new Color(0.5f, 0.1f, 0.4f, 1f),   // Plum
+        };
+        
+        public SubductionZoneDriverData(
+            List<Double3> trenchPoints,
+            bool isLeftSideSubducting = true,
+            double convergenceRate = 5.0,
+            double rollbackRate = 0.0,
+            double trenchParallelRate = 0.0,
+            double subductingShare = 0.7,
+            double influenceWidth = 0.15,
+            double maxInfluence = 0.5,
+            bool closed = false,
+            Color? color = null,
+            bool isPreviewVisible = true,
+            ForcePropagationDirection propagation = ForcePropagationDirection.Sideways)
+            : base(color ?? DefaultColors[0], isPreviewVisible, propagation) {
+            TrenchPoints = new List<Double3>();
+            foreach (var p in trenchPoints) TrenchPoints.Add(p.normalized);
+            Closed = closed;
+            IsLeftSideSubducting = isLeftSideSubducting;
+            ConvergenceRate = convergenceRate;
+            RollbackRate = rollbackRate;
+            TrenchParallelRate = trenchParallelRate;
+            SubductingShare = System.Math.Clamp(subductingShare, 0.0, 1.0);
+            InfluenceWidth = influenceWidth;
+            MaxInfluence = maxInfluence;
+        }
+        
+        public override double GetVelocity() => ConvergenceRate;
+        
+        #region Geometry
+        
+        public int SegmentCount => Closed ? TrenchPoints.Count : System.Math.Max(0, TrenchPoints.Count - 1);
+        
+        /// <summary>
+        /// Gets closest point on trench polyline to a given position.
+        /// </summary>
+        public Double3 GetClosestPointOnTrench(Double3 position) {
+            if (TrenchPoints.Count == 0) return Double3.forward;
+            if (TrenchPoints.Count == 1) return TrenchPoints[0];
+            
+            Double3 pos = position.normalized;
+            Double3 closestPoint = TrenchPoints[0];
+            double closestDistSq = double.MaxValue;
+            
+            int segCount = SegmentCount;
+            for (int i = 0; i < segCount; i++) {
+                Double3 segStart = TrenchPoints[i];
+                Double3 segEnd = TrenchPoints[(i + 1) % TrenchPoints.Count];
+                Double3 segmentClosest = GetClosestPointOnSegment(pos, segStart, segEnd);
+                double distSq = (segmentClosest - pos).sqrMagnitude;
+                if (distSq < closestDistSq) {
+                    closestDistSq = distSq;
+                    closestPoint = segmentClosest;
+                }
+            }
+            
+            return closestPoint;
+        }
+        
+        Double3 GetClosestPointOnSegment(Double3 pos, Double3 segStart, Double3 segEnd) {
+            Double3 arcNormal = Double3.Cross(segStart, segEnd);
+            if (arcNormal.sqrMagnitude < Double3.kEpsilon) return segStart;
+            arcNormal = arcNormal.normalized;
+            
+            Double3 projected = pos - arcNormal * Double3.Dot(pos, arcNormal);
+            if (projected.sqrMagnitude < Double3.kEpsilon) return segStart;
+            projected = projected.normalized;
+            
+            Double3 startToEnd = Double3.Cross(arcNormal, segStart);
+            double dotStart = Double3.Dot(projected, segStart);
+            double dotTangent = Double3.Dot(projected, startToEnd);
+            
+            double angleToProjected = System.Math.Atan2(dotTangent, dotStart);
+            double arcAngle = System.Math.Acos(System.Math.Clamp(Double3.Dot(segStart, segEnd), -1.0, 1.0));
+            
+            if (angleToProjected < 0) return segStart;
+            if (angleToProjected > arcAngle) return segEnd;
+            
+            return projected;
+        }
+        
+        /// <summary>
+        /// Gets the local trench frame at the closest point to the given position.
+        /// Returns (closestPoint, tangent, normal) where normal points "left" of the trench direction.
+        /// </summary>
+        public (Double3 point, Double3 tangent, Double3 normal) GetTrenchFrame(Double3 position) {
+            if (TrenchPoints.Count < 2) return (Double3.forward, Double3.right, Double3.up);
+            
+            Double3 pos = position.normalized;
+            Double3 closestPoint = Double3.forward;
+            int closestSegment = 0;
+            double closestDistSq = double.MaxValue;
+            
+            int segCount = SegmentCount;
+            for (int i = 0; i < segCount; i++) {
+                Double3 segStart = TrenchPoints[i];
+                Double3 segEnd = TrenchPoints[(i + 1) % TrenchPoints.Count];
+                Double3 segmentClosest = GetClosestPointOnSegment(pos, segStart, segEnd);
+                double distSq = (segmentClosest - pos).sqrMagnitude;
+                if (distSq < closestDistSq) {
+                    closestDistSq = distSq;
+                    closestPoint = segmentClosest;
+                    closestSegment = i;
+                }
+            }
+            
+            Double3 segA = TrenchPoints[closestSegment];
+            Double3 segB = TrenchPoints[(closestSegment + 1) % TrenchPoints.Count];
+            
+            // Tangent along the trench (direction from A to B in tangent plane at closestPoint)
+            Double3 toB = segB - closestPoint * Double3.Dot(segB, closestPoint);
+            Double3 tangent = toB.sqrMagnitude > Double3.kEpsilon ? toB.normalized : Double3.Cross(closestPoint, Double3.up).normalized;
+            
+            // Normal in tangent plane at closestPoint, pointing "left" of the trench direction
+            Double3 normal = Double3.Cross(closestPoint, tangent).normalized;
+            
+            return (closestPoint, tangent, normal);
+        }
+        
+        /// <summary>
+        /// Determines if a position is on the subducting side of the trench.
+        /// </summary>
+        public bool IsSubductingSide(Double3 position) {
+            var (point, _, normal) = GetTrenchFrame(position);
+            
+            // Project position into tangent plane at closest point
+            Double3 pos = position.normalized;
+            Double3 v = pos - point * Double3.Dot(pos, point);
+            double sideSign = Double3.Dot(v, normal);
+            
+            bool isLeft = sideSign > 0;
+            return IsLeftSideSubducting ? isLeft : !isLeft;
+        }
+        
+        /// <summary>
+        /// Computes the falloff weight for a given position.
+        /// </summary>
+        public double GetFalloffWeight(Double3 position) {
+            Double3 closest = GetClosestPointOnTrench(position);
+            double dot = Double3.Dot(position.normalized, closest);
+            double dist = System.Math.Acos(System.Math.Clamp(dot, -1.0, 1.0));
+            
+            if (dist > MaxInfluence) return 0.0;
+            
+            double sigma = InfluenceWidth + Double3.kEpsilon;
+            return System.Math.Exp(-(dist * dist) / (sigma * sigma));
+        }
+        
+        /// <summary>
+        /// Computes the velocity at a point, combining convergence, rollback, and shear.
+        /// </summary>
+        public Double3 GetVelocityAtPoint(Double3 position) {
+            Double3 pos = position.normalized;
+            double w = GetFalloffWeight(pos);
+            if (w < Double3.kEpsilon) return Double3.zero;
+            
+            var (closestPoint, trenchTangent, _) = GetTrenchFrame(pos);
+            bool isSubducting = IsSubductingSide(pos);
+            
+            // Direction toward trench in tangent plane at position
+            Double3 toTrench = closestPoint - pos * Double3.Dot(closestPoint, pos);
+            Double3 dirToTrench = toTrench.sqrMagnitude > Double3.kEpsilon ? toTrench.normalized : Double3.zero;
+            
+            // 1) Convergence component
+            double convMag = isSubducting ? ConvergenceRate * SubductingShare : ConvergenceRate * (1.0 - SubductingShare);
+            Double3 vConv = dirToTrench * convMag * w;
+            
+            // 2) Rollback component (overriding side only, pushes away from trench)
+            Double3 vRollback = Double3.zero;
+            if (!isSubducting && System.Math.Abs(RollbackRate) > Double3.kEpsilon) {
+                vRollback = -dirToTrench * RollbackRate * w;
+            }
+            
+            // 3) Shear component (trench-parallel)
+            Double3 tangentAtPos = trenchTangent - pos * Double3.Dot(trenchTangent, pos);
+            tangentAtPos = tangentAtPos.sqrMagnitude > Double3.kEpsilon ? tangentAtPos.normalized : Double3.zero;
+            Double3 vShear = tangentAtPos * TrenchParallelRate * w;
+            
+            return vConv + vRollback + vShear;
+        }
+        
+        #endregion
+        
+        public override Double3 GetRotationAxis(Double3 referencePoint) {
+            Double3 velocity = GetVelocityAtPoint(referencePoint);
+            if (velocity.sqrMagnitude < Double3.kEpsilon) return Double3.zero;
+            return Double3.Cross(referencePoint.normalized, velocity).normalized;
+        }
+    }
+    
+    #endregion
 }

@@ -1,12 +1,14 @@
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
+
 namespace Basanos.Topology.Editor.TopologyDebug {
     /// <summary>
-    /// Syncs Interaction selection to the topology debug overlay so Scene view redraws follow the current selection.
+    /// Syncs Interaction selection to the debug overlay so Scene view redraws follow the current selection.
     /// </summary>
     [InitializeOnLoad]
     public static class InteractionSelectionDebugSync {
@@ -57,7 +59,7 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         #region Sync
 
         static void UpdateDebugSettings(CellRegionSpec spec) {
-            var settings = TopologyDebugSettings.LoadOrCreate();
+            var settings = DebugSettings.LoadOrCreate();
             if (settings == null || !settings.AutoSyncFromInteraction) return;
             bool dirty = false;
 
@@ -88,4 +90,3 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         #endregion
     }
 }
-

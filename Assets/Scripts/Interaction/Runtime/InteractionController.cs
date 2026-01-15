@@ -2,11 +2,12 @@
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEngine;
 using UnityEngine.Events;
+using Builder = Basanos.Topology.Runtime.DualSubdividedIcosahedron.Builder;
 
 namespace Basanos.Interaction.Runtime {
     /// <summary>
@@ -23,6 +24,18 @@ namespace Basanos.Interaction.Runtime {
         /// </summary>
         [Serializable]
         public class RegionChangedEvent : UnityEvent<CellRegionSpec?, HashSet<int>, int, Double3> { }
+
+        /// <summary>
+        /// Defines the current interaction mode.
+        /// </summary>
+        public enum InteractionMode {
+            /// <summary>Brush-based cell region selection.</summary>
+            RegionSelection,
+            /// <summary>Click to select topmost feature (by layer order).</summary>
+            FeatureSelection,
+            /// <summary>Click to capture closest point on polygon edges.</summary>
+            PolygonPointCapture
+        }
 
         #endregion
 
@@ -83,6 +96,32 @@ namespace Basanos.Interaction.Runtime {
 
         /// <summary>Fired when the selected feature changes.</summary>
         public event Action<Feature> SelectedFeatureChanged;
+        
+        //
+        
+        /// <summary>Current interaction mode.</summary>
+        public InteractionMode Mode { get; private set; } = InteractionMode.RegionSelection;
+        
+        /// <summary>Target polygons for PolygonPointCapture mode (derived from SelectedFeature).</summary>
+        public List<List<Double3>> CaptureTargetPolygons => SelectedFeature?.SphericalPolygons;
+        
+        /// <summary>Last captured point on polygon edge.</summary>
+        public Double3? LastCapturedPolygonPoint { get; private set; }
+        
+        /// <summary>Fired BEFORE mode changes (allows cleanup).</summary>
+        public event Action<InteractionMode> OnModeExited;
+        
+        /// <summary>Fired AFTER mode changes (allows initialization).</summary>
+        public event Action<InteractionMode> OnModeEntered;
+        
+        /// <summary>Fired when a feature is clicked (FeatureSelection mode).</summary>
+        public event Action<Feature, Double3> OnFeatureClicked;
+        
+        /// <summary>Fired when a polygon point is captured (PolygonPointCapture mode).</summary>
+        public event Action<Double3> OnPolygonPointCaptured;
+        
+        /// <summary>Fired when a vertex is clicked (RegionSelection mode).</summary>
+        public event Action<Vertex, Double3> OnVertexClicked;
 
         #endregion
 
@@ -100,7 +139,7 @@ namespace Basanos.Interaction.Runtime {
         
         //
         
-        private Dual topology => selectionSettings == null ? null : Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(selectionSettings.GetResolution());
+        private Dual topology => selectionSettings == null ? null : Builder.GetOrBuild(selectionSettings.GetResolution());
 
         #endregion
 
@@ -202,6 +241,48 @@ namespace Basanos.Interaction.Runtime {
         /// </summary>
         public void ClearSelectedFeature() {
             SetSelectedFeature(null);
+        }
+        
+        /// <summary>
+        /// Sets the interaction mode, firing exit/enter events.
+        /// </summary>
+        public void SetMode(InteractionMode mode) {
+            if (Mode == mode) return;
+            OnModeExited?.Invoke(Mode);
+            Mode = mode;
+            OnModeEntered?.Invoke(mode);
+        }
+        
+        /// <summary>
+        /// Exits capture mode and returns to region selection.
+        /// </summary>
+        public void ExitCaptureMode() {
+            SetMode(InteractionMode.RegionSelection);
+        }
+        
+        /// <summary>
+        /// Called by InteractionManager when a polygon point is captured.
+        /// </summary>
+        internal void NotifyPolygonPointCaptured(Double3 point) {
+            LastCapturedPolygonPoint = point;
+            OnPolygonPointCaptured?.Invoke(point);
+        }
+        
+        /// <summary>
+        /// Called by InteractionManager when a feature is clicked.
+        /// </summary>
+        internal void NotifyFeatureClicked(Feature feature, Double3 clickPosition) {
+            SetSelectedFeature(feature);
+            OnFeatureClicked?.Invoke(feature, clickPosition);
+        }
+        
+        /// <summary>
+        /// Called by InteractionManager when a vertex is clicked.
+        /// </summary>
+        internal void NotifyVertexClicked(Vertex vertex, Double3 clickPosition) {
+            SetSelectedVertex(clickPosition, vertex, true);
+            SetHoveredVertex(clickPosition, vertex, true);
+            OnVertexClicked?.Invoke(vertex, clickPosition);
         }
 
         #endregion

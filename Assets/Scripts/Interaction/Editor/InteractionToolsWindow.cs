@@ -3,7 +3,10 @@ using System.Reflection;
 using Basanos.Interaction.Editor.UI;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 using UnityEditor;
 using UnityEngine;
 
@@ -46,6 +49,11 @@ namespace Basanos.Interaction.Editor {
         private void OnEnable() {
             AutoFindTargets();
             RefreshSerializedObjects();
+            SubscribeToEvents();
+        }
+
+        private void OnDisable() {
+            UnsubscribeFromEvents();
         }
 
         private void OnGUI() {
@@ -53,6 +61,8 @@ namespace Basanos.Interaction.Editor {
 
             DrawHeader();
             DrawTargetsSection();
+            DrawModeSection();
+            DrawSelectionInfoSection();
             DrawSettingsSection();
             DrawActionsSection();
             DrawStatusSection();
@@ -101,6 +111,45 @@ namespace Basanos.Interaction.Editor {
                 if (_settings == null)
                     InteractionToolsWindowUI.DrawStatus("Manager found but settings asset is missing.", MessageType.Warning);
             }
+        }
+        
+        /// <summary>
+        /// Draws the interaction mode selector and state.
+        /// </summary>
+        private void DrawModeSection() {
+            if (_controller == null) return;
+            
+            var (newMode, exitCaptureMode) = InteractionToolsWindowUI.DrawModeSettings(
+                _controller.Mode,
+                _controller.CaptureTargetPolygons,
+                _controller.LastCapturedPolygonPoint
+            );
+            
+            // Handle mode change
+            if (newMode != _controller.Mode) {
+                _controller.SetMode(newMode);
+            }
+            
+            // Handle exit capture mode button
+            if (exitCaptureMode) {
+                _controller.ExitCaptureMode();
+            }
+        }
+
+        /// <summary>
+        /// Draws selection information (selected cells, feature, captured point).
+        /// </summary>
+        private void DrawSelectionInfoSection() {
+            if (_controller == null) return;
+            
+            InteractionToolsWindowUI.DrawSelectionInfo(
+                _controller.Mode,
+                _controller.SelectedRegionCells?.Count ?? 0,
+                _controller.SelectedAnchorCell,
+                _controller.SelectedAnchorPosition,
+                _controller.SelectedFeature,
+                _controller.LastCapturedPolygonPoint
+            );
         }
 
         /// <summary>
@@ -365,6 +414,33 @@ namespace Basanos.Interaction.Editor {
         #endregion
 
         #region Utilities
+
+        /// <summary>
+        /// Subscribes to controller events for auto-repaint.
+        /// </summary>
+        private void SubscribeToEvents() {
+            if (_controller == null) return;
+            _controller.SelectedRegionChanged += OnSelectionChanged;
+            _controller.SelectedFeatureChanged += OnFeatureChanged;
+            _controller.OnModeEntered += OnModeChanged;
+            _controller.OnPolygonPointCaptured += OnPointCaptured;
+        }
+
+        /// <summary>
+        /// Unsubscribes from controller events.
+        /// </summary>
+        private void UnsubscribeFromEvents() {
+            if (_controller == null) return;
+            _controller.SelectedRegionChanged -= OnSelectionChanged;
+            _controller.SelectedFeatureChanged -= OnFeatureChanged;
+            _controller.OnModeEntered -= OnModeChanged;
+            _controller.OnPolygonPointCaptured -= OnPointCaptured;
+        }
+
+        private void OnSelectionChanged(CellRegionSpec? spec, System.Collections.Generic.HashSet<int> cells, int anchorCell, Double3 anchorPosition) => Repaint();
+        private void OnFeatureChanged(Basanos.Runtime.Features.Data.Feature feature) => Repaint();
+        private void OnModeChanged(InteractionController.InteractionMode mode) => Repaint();
+        private void OnPointCaptured(Double3 point) => Repaint();
 
         /// <summary>
         /// Refreshes serialized objects for manager and settings.

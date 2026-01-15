@@ -18,6 +18,10 @@ MonoBehaviour:
     VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
     Type: 0
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren: []
     _serializedPolygonVertices:
     - x: -0.8570736707035272
@@ -523,6 +527,10 @@ MonoBehaviour:
     VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
     Type: 0
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren: []
     _serializedPolygonVertices:
     - x: -0.345632405334989
@@ -863,6 +871,10 @@ MonoBehaviour:
     VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
     Type: 0
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren: []
     _serializedPolygonVertices:
     - x: 0.017088602578901584
@@ -1461,6 +1473,10 @@ MonoBehaviour:
     VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
     Type: 0
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren: []
     _serializedPolygonVertices:
     - x: -0.39814535697830505
@@ -1678,9 +1694,13 @@ MonoBehaviour:
       rid: -2
   - ID: 7517aea0-899a-48a1-a201-33664edd0260
     ParentID: 
-    VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
+    VisualColor: {r: 0.14481235, g: 1, b: 0, a: 1}
     Type: 0
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren: []
     _serializedPolygonVertices:
     - x: 0.5177766219621159
@@ -2240,9 +2260,13 @@ MonoBehaviour:
       rid: -2
   - ID: 627dcfb3-37b2-4517-a29e-72cb727613cc
     ParentID: 
-    VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
+    VisualColor: {r: 1, g: 0.04654569, b: 0, a: 1}
     Type: 0
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren: []
     _serializedPolygonVertices:
     - x: -0.38341922794125183
@@ -2421,23 +2445,35 @@ MonoBehaviour:
     VisualColor: {r: 0.4, g: 0.6, b: 0.3, a: 1}
     Type: 1
     SeedCell: -1
+    UsePlanetSettings: 0
+    CellColorMode: 3
+    EdgeColorMode: 1
+    EdgeInsetPercentage: 0.2
     _serializedChildren:
-    - ID: 787d88ee-1aa2-46db-afd1-016bb9d1ddfc
-      ParentID: c670ae08-d427-430e-bd8e-cf9f986edf20
-      VisualColor: {r: 1, g: 0.5, b: 0, a: 1}
-      Type: 6
-      SeedCell: -1
-      _serializedChildren: []
-      _serializedPolygonVertices: []
-      _serializedPolygonLengths: 
-      DriverData:
-        rid: 19751781731401787
     - ID: 6ebfb1fa-c2ab-451d-9091-345745cd55cf
       ParentID: c670ae08-d427-430e-bd8e-cf9f986edf20
-      VisualColor: {r: 0.6, g: 0.4, b: 0.2, a: 1}
+      VisualColor: {r: 0.027350426, g: 0, b: 1, a: 1}
       Type: 0
       SeedCell: -1
-      _serializedChildren: []
+      UsePlanetSettings: 0
+      CellColorMode: 3
+      EdgeColorMode: 1
+      EdgeInsetPercentage: 0.2
+      _serializedChildren:
+      - ID: 6e52ab45-d8dc-42b9-902b-f01722101345
+        ParentID: 6ebfb1fa-c2ab-451d-9091-345745cd55cf
+        VisualColor: {r: 0.8, g: 0.2, b: 0.4, a: 1}
+        Type: 7
+        SeedCell: -1
+        UsePlanetSettings: 0
+        CellColorMode: 3
+        EdgeColorMode: 1
+        EdgeInsetPercentage: 0.2
+        _serializedChildren: []
+        _serializedPolygonVertices: []
+        _serializedPolygonLengths: 
+        DriverData:
+          rid: 19751957247295547
       _serializedPolygonVertices:
       - x: -0.27659816251541086
         y: -0.6117553857379971
@@ -4467,26 +4503,24 @@ MonoBehaviour:
     RefIds:
     - rid: -2
       type: {class: , ns: , asm: }
-    - rid: 19751781731401787
-      type: {class: TrenchDriverData, ns: Basanos.Runtime.Features.Data, asm: Basanos.Runtime}
+    - rid: 19751957247295547
+      type: {class: SubductionZoneDriverData, ns: Basanos.Runtime.Features.Data, asm: Basanos.Runtime}
       data:
-        Color: {r: 1, g: 0.5, b: 0, a: 1}
+        Color: {r: 0.8, g: 0.2, b: 0.4, a: 1}
         IsPreviewVisible: 1
         PropagationDirection: 4
-        Points:
-        - x: 0.7028558861005493
-          y: -0.1489170210888288
-          z: -0.6955697838490694
-        - x: 0.6231087740091605
-          y: -0.097894129142923
-          z: -0.7759846617247983
-        - x: 0.6100606599935167
-          y: 0.15599353951742947
-          z: -0.7768474797262968
-        - x: 0.7700722837378458
-          y: 0.37034500327209047
-          z: -0.519454768358299
-        - x: 0.6955037834411594
-          y: 0.6170896176933367
-          z: -0.36806913882329834
-        Velocity: 1
+        TrenchPoints:
+        - x: 0.9805806756909202
+          y: 0
+          z: 0.19611613513818404
+        - x: 0.9805806756909202
+          y: 0
+          z: -0.19611613513818404
+        Closed: 0
+        IsLeftSideSubducting: 1
+        ConvergenceRate: 5
+        RollbackRate: 0
+        TrenchParallelRate: 0
+        SubductingShare: 0.7
+        InfluenceWidth: 0.15
+        MaxInfluence: 0.5

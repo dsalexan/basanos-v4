@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Utilities.Planet;
 using UnityEngine;
 
 namespace Basanos.Runtime.Planet {
@@ -204,21 +205,21 @@ namespace Basanos.Runtime.Planet {
                 // Geological properties
                 CrustalBasement = basement,
                 ContinentalKind = kind,
-                CrustThickness = TryParseFloat(parts, 3, TectonicReference.ContinentalCrustAverage.Mid),
+                CrustThickness = TryParseFloat(parts, 3, Tectonics.ContinentalCrustAverage.Mid),
                 RigidUpperMantleThickness = TryParseFloat(parts, 4, 80f),
                 OceanAge = TryParseFloat(parts, 5, -1f),
                 
                 // Material properties
-                Temperature = TryParseFloat(parts, 6, TectonicReference.ContinentalMohoTemperature.Mid),
-                Hydration = TryParseFloat(parts, 7, TectonicReference.ContinentalHydration),
-                GeothermalGradient = TryParseFloat(parts, 8, TectonicReference.GeothermalGradientContinental.Mid),
-                PorePressureRatio = TryParseFloat(parts, 9, TectonicReference.PorePressureRatioHydrostatic),
-                OpeningTensileStrength = TryParseFloat(parts, 10, TectonicReference.TensileStrengthField),
-                Cohesion = TryParseFloat(parts, 11, TectonicReference.CohesionSimulation.Min),
-                FrictionCoefficient = TryParseFloat(parts, 12, TectonicReference.ByerleeFrictionCoefficient),
+                Temperature = TryParseFloat(parts, 6, Tectonics.ContinentalMohoTemperature.Mid),
+                Hydration = TryParseFloat(parts, 7, Tectonics.ContinentalHydration),
+                GeothermalGradient = TryParseFloat(parts, 8, Tectonics.GeothermalGradientContinental.Mid),
+                PorePressureRatio = TryParseFloat(parts, 9, Tectonics.PorePressureRatioHydrostatic),
+                OpeningTensileStrength = TryParseFloat(parts, 10, Tectonics.TensileStrengthField),
+                Cohesion = TryParseFloat(parts, 11, Tectonics.CohesionSimulation.Min),
+                FrictionCoefficient = TryParseFloat(parts, 12, Tectonics.ByerleeFrictionCoefficient),
                 SedimentThickness = TryParseFloat(parts, 13, 0f),
-                NormalStiffness = TryParseFloat(parts, 14, TectonicReference.StiffnessOrderOfMagnitude.Mid),
-                TangentialStiffness = TryParseFloat(parts, 15, TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f)
+                NormalStiffness = TryParseFloat(parts, 14, Tectonics.StiffnessOrderOfMagnitude.Mid),
+                TangentialStiffness = TryParseFloat(parts, 15, Tectonics.StiffnessOrderOfMagnitude.Mid * 0.7f)
             };
             return true;
         }
@@ -228,30 +229,30 @@ namespace Basanos.Runtime.Planet {
         /// Legacy: CellIndex,Temperature,Hydration,TensileStrength,CompressYield(ignored),Cohesion,FrictionCoeff,SedimentThickness
         /// </summary>
         private static bool TryParseLegacyFormat(string[] parts, out MaterialData data) {
-            float temperature = TryParseFloat(parts, 1, TectonicReference.ContinentalMohoTemperature.Mid);
-            float hydration = TryParseFloat(parts, 2, TectonicReference.ContinentalHydration);
-            float tensileStrength = TryParseFloat(parts, 3, TectonicReference.TensileStrengthField);
+            float temperature = TryParseFloat(parts, 1, Tectonics.ContinentalMohoTemperature.Mid);
+            float hydration = TryParseFloat(parts, 2, Tectonics.ContinentalHydration);
+            float tensileStrength = TryParseFloat(parts, 3, Tectonics.TensileStrengthField);
             // parts[4] was CompressYield - now ignored (computed from geotherm + pore pressure)
-            float cohesion = TryParseFloat(parts, 5, TectonicReference.CohesionSimulation.Min);
-            float frictionCoeff = TryParseFloat(parts, 6, TectonicReference.ByerleeFrictionCoefficient);
+            float cohesion = TryParseFloat(parts, 5, Tectonics.CohesionSimulation.Min);
+            float frictionCoeff = TryParseFloat(parts, 6, Tectonics.ByerleeFrictionCoefficient);
             float sedimentThickness = TryParseFloat(parts, 7, 0f);
             
             data = new MaterialData {
                 CrustalBasement = CrustalBasementType.Continental, // Default for legacy
                 ContinentalKind = ContinentalKind.Generic,
-                CrustThickness = TectonicReference.ContinentalCrustAverage.Mid,
+                CrustThickness = Tectonics.ContinentalCrustAverage.Mid,
                 RigidUpperMantleThickness = 80f,
                 OceanAge = -1f,
                 Temperature = temperature,
                 Hydration = hydration,
-                GeothermalGradient = TectonicReference.GeothermalGradientContinental.Mid, // Default
-                PorePressureRatio = TectonicReference.PorePressureRatioHydrostatic, // Default hydrostatic
+                GeothermalGradient = Tectonics.GeothermalGradientContinental.Mid, // Default
+                PorePressureRatio = Tectonics.PorePressureRatioHydrostatic, // Default hydrostatic
                 OpeningTensileStrength = tensileStrength,
                 Cohesion = cohesion,
                 FrictionCoefficient = frictionCoeff,
                 SedimentThickness = sedimentThickness,
-                NormalStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid,
-                TangentialStiffness = TectonicReference.StiffnessOrderOfMagnitude.Mid * 0.7f
+                NormalStiffness = Tectonics.StiffnessOrderOfMagnitude.Mid,
+                TangentialStiffness = Tectonics.StiffnessOrderOfMagnitude.Mid * 0.7f
             };
             return true;
         }

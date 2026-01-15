@@ -66,8 +66,13 @@ namespace Basanos.Editor.Features {
                 
                 // Only show geometry operations for geometry features (not drivers)
                 bool isGeometry = IsGeometryFeature(SelectedFeature);
+                bool isDriver = IsDriverFeature(SelectedFeature);
                 
-                if (isGeometry) {
+                if (isDriver) {
+                    // Show driver-specific controls when a driver feature is selected
+                    EditorGUILayout.Space(10);
+                    DrawSelectedDriverControls();
+                } else if (isGeometry) {
                     // Growth controls
                     _growthRandomness = EditorGUILayout.Slider(new GUIContent("Growth Randomness", "0 = perfect circle, 1 = random walk up to radius"), _growthRandomness, 0f, 1f);
                     
@@ -122,12 +127,9 @@ namespace Basanos.Editor.Features {
                     }
                     
                     EditorGUILayout.Space(5);
-                }
-                
-                // Show kinematic drivers section for features that can have drivers
-                if (CanHaveDrivers(SelectedFeature)) {
-                    EditorGUILayout.Space(10);
-                    DrawDriversSection();
+                    
+                // Kinematic drivers section removed
+
                 }
                 
                 EditorGUILayout.Space();
@@ -138,19 +140,7 @@ namespace Basanos.Editor.Features {
                 
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("Apply Changes")) {
-                    Undo.RecordObject(featuresManager, "Apply Feature Changes");
-                    
-                    // Also record undo for the FeatureObject to capture visualization settings
-                    var featureObject = GetFeatureObject(SelectedFeature.ID);
-                    if (featureObject != null) {
-                        Undo.RecordObject(featureObject, "Apply Feature Changes");
-                        EditorUtility.SetDirty(featureObject);
-                    }
-                    
-                    featuresManager.UpdateFeatureVisualization(SelectedFeature.ID);
-                    EditorUtility.SetDirty(featuresManager);
-                    SceneView.RepaintAll();
-                    Debug.Log($"Applied changes to feature {SelectedFeature.ID}");
+                    ApplyChangesToFeature(SelectedFeature, "Apply Feature Changes");
                 }
                 if (GUILayout.Button("Delete Feature")) {
                     if (EditorUtility.DisplayDialog("Delete Feature", $"Are you sure you want to delete feature {SelectedFeature.ID}?", "Delete", "Cancel")) {
@@ -247,8 +237,8 @@ namespace Basanos.Editor.Features {
         void RefreshFeatureStats(Feature feature) {
             int resolution = _planetSettings?.GetResolution() ?? 4;
             _cachedFeatureId = feature.ID;
-            _cachedCellCount = feature.GetCellCount(resolution);
-            _cachedAreaKm2 = feature.GetAreaKm2(resolution);
+            _cachedCellCount = FeatureDataCache.GetCellCount(feature, resolution);
+            _cachedAreaKm2 = FeatureDataCache.GetAreaKm2(feature, resolution);
             _cachedPolygonCount = feature.SphericalPolygons.Count;
             _featureStatsDirty = false;
         }
@@ -266,32 +256,35 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(5);
             EditorGUILayout.LabelField("Visualization Settings", EditorStyles.boldLabel);
             
-            var serializedObject = new SerializedObject(featureObject);
-            serializedObject.Update();
-            
-            var usePlanetSettingsProp = serializedObject.FindProperty("_usePlanetSettings");
-            var meshModeProp = serializedObject.FindProperty("_meshMode");
-            var colorModeProp = serializedObject.FindProperty("_colorMode");
-            var edgeColorModeProp = serializedObject.FindProperty("_edgeColorMode");
-            var edgeInsetDistanceProp = serializedObject.FindProperty("_edgeInsetPercentage");
-            
             EditorGUI.BeginChangeCheck();
             
-            EditorGUILayout.PropertyField(usePlanetSettingsProp, new GUIContent("Use Planet Settings", "When enabled, uses the color mode from PlanetSettings instead of the local setting."));
+            feature.UsePlanetSettings = EditorGUILayout.Toggle(new GUIContent("Use Planet Settings", "When enabled, uses the color mode from PlanetSettings instead of the local setting."), feature.UsePlanetSettings);
             
-            // Mesh Mode - applies regardless of planet settings
+            // Mesh Mode - currently still on FeatureObject as it's a transient view setting? 
+            // Actually request said "UI and feature config/data", so maybe Mesh Mode should also be in Feature? 
+            // The user explicitly mentioned "Cell Coloring part". 
+            // MeshMode is about generation (Cells vs Raw). 
+            // Let's keep MeshMode on FeatureObject for now as it wasn't explicitly requested to be moved, 
+            // ONLY coloring was requested.
+            // BUT, looking at FeatureObject.cs, we didn't add MeshMode to Feature.cs.
+            // So we must continue to edit MeshMode on FeatureObject.
+            
+            var serializedObject = new SerializedObject(featureObject);
+            serializedObject.Update();
+            var meshModeProp = serializedObject.FindProperty("_meshMode");
             EditorGUILayout.PropertyField(meshModeProp, new GUIContent("Mesh Mode", "How the mesh is generated. Cells = cell grids with edges. RawPolygons = simple polygon triangulation."));
-            
+            serializedObject.ApplyModifiedProperties();
+
             // Only show color mode dropdown if not using planet settings
-            using (new EditorGUI.DisabledGroupScope(usePlanetSettingsProp.boolValue)) {
-                EditorGUILayout.PropertyField(colorModeProp, new GUIContent("Cell Color Mode", "Method for determining cell colors when not using planet settings."));
+            using (new EditorGUI.DisabledGroupScope(feature.UsePlanetSettings)) {
+                feature.CellColorMode = (PlanetMeshSettings.CellColorMode)EditorGUILayout.EnumPopup(new GUIContent("Cell Color Mode", "Method for determining cell colors when not using planet settings."), feature.CellColorMode);
             }
             
-            EditorGUILayout.PropertyField(edgeColorModeProp, new GUIContent("Edge Color Mode", "Method for determining edge colors between cells."));
-            EditorGUILayout.PropertyField(edgeInsetDistanceProp, new GUIContent("Edge Inset", "Inset distance for cell edge borders (in radians on unit sphere)."));
+            feature.EdgeColorMode = (PlanetMeshSettings.EdgeColorMode)EditorGUILayout.EnumPopup(new GUIContent("Edge Color Mode", "Method for determining edge colors between cells."), feature.EdgeColorMode);
+            feature.EdgeInsetPercentage = EditorGUILayout.Slider(new GUIContent("Edge Inset", "Inset distance for cell edge borders (in radians on unit sphere)."), feature.EdgeInsetPercentage, 0.01f, 0.5f);
             
             if (EditorGUI.EndChangeCheck()) {
-                serializedObject.ApplyModifiedProperties();
+                EditorUtility.SetDirty(FeaturesManager.Instance);
                 
                 // Regenerate mesh with new settings
                 if (_planetSettings != null) {
@@ -303,6 +296,39 @@ namespace Basanos.Editor.Features {
         
         #endregion
         
+        /// <summary>
+        /// Applies changes to the feature, handling undo, dirty flags, and visualization updates.
+        /// </summary>
+        void ApplyChangesToFeature(Feature feature, string undoName) {
+            if (feature == null) return;
+            
+            var featuresManager = FeaturesManager.Instance;
+            if (featuresManager == null) return;
+            
+            Undo.RecordObject(featuresManager, undoName);
+            
+            // Also record undo for the FeatureObject to capture visualization settings
+            var featureObject = GetFeatureObject(feature.ID);
+            if (featureObject != null) {
+                Undo.RecordObject(featureObject, undoName);
+                EditorUtility.SetDirty(featureObject);
+            }
+            
+            // IMPORTANT: Invalidate the static feature color cache so new colors are picked up
+            CellColor.InvalidateFeatureColorCache();
+            CellColor.InvalidatePlateColorCache();
+            
+            featuresManager.UpdateFeatureVisualization(feature.ID);
+            EditorUtility.SetDirty(featuresManager);
+            SceneView.RepaintAll();
+            
+            // Only log if explicit (not auto) - handled by caller context if really needed, 
+            // but for now let's keep it quiet for auto to avoid spam.
+            if (undoName == "Apply Feature Changes") {
+                 Debug.Log($"Applied changes to feature {feature.ID}");
+            }
+        }
+
         #region Apply Changes Helper
         
         /// <summary>
@@ -310,21 +336,7 @@ namespace Basanos.Editor.Features {
         /// </summary>
         void ApplyChangesIfAuto() {
             if (!_applyChangesAutomatically || SelectedFeature == null) return;
-            
-            var featuresManager = FeaturesManager.Instance;
-            if (featuresManager == null) return;
-            
-            Undo.RecordObject(featuresManager, "Auto Apply Feature Changes");
-            
-            var featureObject = GetFeatureObject(SelectedFeature.ID);
-            if (featureObject != null) {
-                Undo.RecordObject(featureObject, "Auto Apply Feature Changes");
-                EditorUtility.SetDirty(featureObject);
-            }
-            
-            featuresManager.UpdateFeatureVisualization(SelectedFeature.ID);
-            EditorUtility.SetDirty(featuresManager);
-            SceneView.RepaintAll();
+            ApplyChangesToFeature(SelectedFeature, "Auto Apply Feature Changes");
         }
         
         #endregion

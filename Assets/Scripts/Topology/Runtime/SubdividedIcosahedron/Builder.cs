@@ -1,10 +1,8 @@
 using System.Collections.Generic;
 using Basanos.Topology.Icosahedron;
 using Basanos.Utilities.Mathematics;
-using Unity.Mathematics;
 using UnityEngine;
-
-namespace Basanos.Topology.SubdividedIcosahedron {
+namespace Basanos.Topology.Runtime.SubdividedIcosahedron {
     public class Builder {
         #region Cache
         

@@ -5,12 +5,12 @@ using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
+using Builder = Basanos.Topology.Runtime.DualSubdividedIcosahedron.Builder;
 
 namespace Basanos.Editor.Features {
     /// <summary>
@@ -64,7 +64,7 @@ namespace Basanos.Editor.Features {
         /// </summary>
         static Cell GetCellFromSelectionOrDefault(InteractionController controller, PlanetSettings planetSettings) {
             int resolution = GetResolution(planetSettings);
-            var dualMesh = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var dualMesh = Builder.GetOrBuild(resolution);
 
             var candidateCell = TryGetSelectedCell(controller, dualMesh);
             if (candidateCell != null) return candidateCell;
@@ -130,7 +130,7 @@ namespace Basanos.Editor.Features {
             }
             
             int resolution = GetResolution(planetSettings);
-            var dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var dual = Builder.GetOrBuild(resolution);
             
             // Start from selected cells and grow outward
             var selectionCollection = new CellCollection(dual, selectedCells);
@@ -158,7 +158,7 @@ namespace Basanos.Editor.Features {
             }
             
             int resolution = GetResolution(planetSettings);
-            var dual = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var dual = Builder.GetOrBuild(resolution);
             
             // Start from selected cells and grow outward to find cells to remove
             var selectionCollection = new CellCollection(dual, selectedCells);
@@ -199,7 +199,8 @@ namespace Basanos.Editor.Features {
         static bool TryBuildCollection(Feature feature, PlanetSettings planetSettings, string context, out CellCollection collection) {
             collection = null;
             int resolution = GetResolution(planetSettings);
-            collection = feature.BuildCellCollection(resolution);
+            collection = FeatureDataCache.GetCellCollection(feature, resolution);
+            
             if (collection == null || collection.Set == null || collection.Set.Count == 0) {
                 EditorUtility.DisplayDialog("Error", $"Feature has no valid cells to {context}.", "OK");
                 return false;

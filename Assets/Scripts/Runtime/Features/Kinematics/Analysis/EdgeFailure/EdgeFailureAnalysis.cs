@@ -4,7 +4,6 @@ using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics.Analysis;
 using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.DataStructures;
@@ -35,8 +34,8 @@ namespace Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure {
         public EdgeFailureAnalysisResult AnalyzeInternal(Feature feature, EdgeFailureAnalysisSettings settings) {
             var velocityResolver = new VelocityResolver();
             
-            CellCollection cells = feature.BuildCellCollection(settings.Resolution);
-            Dictionary<int, MaterialData> materials = feature.BuildMaterialMap(cells);
+            CellCollection cells = FeatureDataCache.GetCellCollection(feature, settings.Resolution);
+            Dictionary<int, MaterialData> materials = FeatureDataCache.GetMaterialMap(feature, settings.Resolution);
             var velocities = velocityResolver.ComputeCellVelocities(feature, feature, cells, materials, settings.TimeScale);
 
             Dual dual = cells.Dual;

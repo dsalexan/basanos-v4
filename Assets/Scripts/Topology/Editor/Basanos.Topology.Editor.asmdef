@@ -6,7 +6,8 @@
         "Unity.Mathematics",
         "Basanos.Utilities",
         "Basanos.Runtime",
-        "Basanos.Interaction.Runtime"
+        "Basanos.Interaction.Runtime",
+        "Rendering"
     ],
     "includePlatforms": [
         "Editor"

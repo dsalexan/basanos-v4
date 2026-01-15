@@ -1,3 +1,4 @@
+using Basanos.Editor.Features.Utilities;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
@@ -62,7 +63,7 @@ namespace Basanos.Editor.Features {
             if (pointData == null) return;
             
             Double3 anchor = pointData.AnchorPoint;
-            if (DrawPositionInput("Anchor Point", ref anchor, ref _useGeographicInput, ref _anchorLatitude, ref _anchorLongitude)) {
+            if (DrawPositionInput("Anchor Point", ref anchor, ref _kinematicsUIState.UseGeographicInput, ref _kinematicsUIState.CachedLatitude, ref _kinematicsUIState.CachedLongitude)) {
                 pointData.AnchorPoint = anchor.normalized;
                 FeaturesManager.Instance.NotifyFeatureModified(_selectedFeature.ID);
                 EditorUtility.SetDirty(FeaturesManager.Instance);
@@ -134,7 +135,7 @@ namespace Basanos.Editor.Features {
         void SyncGeographicFromAnchor() {
             var data = GetSelectedPointDriverData();
             if (data == null) return;
-            SyncGeographicCache(data.AnchorPoint, ref _anchorLatitude, ref _anchorLongitude);
+            _kinematicsUIState.SyncFromPosition(data.AnchorPoint);
         }
         
         #endregion

@@ -559,6 +559,17 @@ namespace Basanos.Runtime.Planet {
         }
         
         /// <summary>
+        /// Gets all geometry features in layer order (topmost first).
+        /// </summary>
+        public List<Feature> GetFeaturesInLayerOrder() {
+            var result = new List<Feature>();
+            foreach (var root in _runtimeFeatures) {
+                CollectFeaturesInOrder(root, result);
+            }
+            return result;
+        }
+        
+        /// <summary>
         /// Collects geometry features in post-order (children before parents) for layer ordering.
         /// This ensures children render above their parents.
         /// </summary>
@@ -615,6 +626,7 @@ namespace Basanos.Runtime.Planet {
             }
             
             DestroyFeatureObject(featureID);
+            FeatureDataCache.Remove(featureID);
             MarkDirty();
             
             var kinematicsManager = KinematicsVisualization.Instance;
@@ -652,6 +664,7 @@ namespace Basanos.Runtime.Planet {
         public void ClearFeatures() {
             foreach (var id in _activeFeatureObjects.Keys.ToList()) DestroyFeatureObject(id);
             _runtimeFeatures.Clear();
+            FeatureDataCache.InvalidateAll();
             MarkDirty();
             
             var kinematicsManager = KinematicsVisualization.Instance;
@@ -681,7 +694,10 @@ namespace Basanos.Runtime.Planet {
             if (_activeFeatureObjects.TryGetValue(featureID, out var go)) {
                 var planetSettings = PlanetSettings.GetInstance();
                 var featureObject = go.GetComponent<FeatureObject>();
-                if (featureObject != null) featureObject.UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+                if (featureObject != null) {
+                    featureObject.UpdateFeatureReference(feature);
+                    featureObject.UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+                }
             } else {
                 CreateFeatureObject(feature);
             }
@@ -689,6 +705,7 @@ namespace Basanos.Runtime.Planet {
 
         public void NotifyFeatureModified(string featureID) {
             MarkDirty();
+            FeatureDataCache.MarkAllDirty(featureID);
             UpdateFeatureVisualization(featureID);
         }
         #endregion

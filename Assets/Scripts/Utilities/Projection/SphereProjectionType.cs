@@ -1,4 +1,4 @@
-namespace Basanos.Utilities.Mathematics.Projection {
+namespace Basanos.Utilities.Projection {
     /// <summary>
     /// Projection type for visualization rendering.
     /// </summary>

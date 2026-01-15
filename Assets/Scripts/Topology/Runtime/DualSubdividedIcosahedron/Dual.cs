@@ -1,10 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-
-namespace Basanos.Topology.DualSubdividedIcosahedron {
+namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
     public class Dual {
         #region Properties
         
@@ -26,7 +25,7 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
 
         #region Constructor
         
-        public Dual(SubdividedIcosahedron.Primal primal) {
+        public Dual(Primal primal) {
             Primal = primal;
             Cells = new Cell[primal.Vertices.Length];
             Neighbourhood = new int[primal.Vertices.Length][];
@@ -35,7 +34,37 @@ namespace Basanos.Topology.DualSubdividedIcosahedron {
         
         #endregion
 
-        #region Cell Getters
+        #region ????
+
+        public static int NumberOfCells(int resolution) => Primal.NumberOfVertices(resolution);
+        public static int NumberOfVertices(int resolution) => Primal.NumberOfTriangles(resolution);
+        public static int NumberOfEdges(int resolution) => Primal.NumberOfEdges(resolution);
+        
+        /// <summary>
+        /// Approximate average edge length for dual cells on a unit sphere.
+        /// Multiply by planet radius to get actual length.
+        /// </summary>
+        public static double ApproximateEdgeLength(int resolution) {
+            // Surface area of sphere = 4πR², divided by cell count gives avg cell area
+            // For hex cells, edge ~ sqrt(area * 2 / (3 * sqrt(3))) ≈ sqrt(area) * 0.62
+            
+            // double sphereAreaKm2 = 4.0 * System.Math.PI * 1d * 1d;
+            // double avgCellAreaKm2 = sphereAreaKm2 / NumberOfCells(resolution);
+            // return System.Math.Sqrt(avgCellAreaKm2) * 0.62;
+            
+            // just multiply by the radius for the final length
+            return Math.Sqrt((4 * Math.PI) / NumberOfCells(resolution)) * 0.62; 
+        }
+        
+        /// <summary>
+        /// Approximate average cell area for dual cells on a unit sphere.
+        /// Multiply by planet radius squared to get actual area.
+        /// </summary>
+        public static double ApproximateCellArea(int resolution) => 4.0 * Math.PI / NumberOfCells(resolution);
+
+        #endregion
+
+        #region Cell
         
         /// <summary>
         /// Gets the cell corresponding to the specified primal vertex index.

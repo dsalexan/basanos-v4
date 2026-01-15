@@ -3,9 +3,10 @@ using System.Collections.Generic;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics.Analysis.EdgeFailure;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 using Basanos.Utilities.Unity;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -99,7 +100,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 Radius = sphereRadius
             };
             
-            var cellCollection = feature.BuildCellCollection(resolution);
+            var cellCollection = FeatureDataCache.GetCellCollection(feature, resolution);
             var dual = cellCollection.Dual;
             
             // Calculate cell diameter for fixed scaling
@@ -260,7 +261,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             float circleMarkerRadius = 0.002f * sphereRadius;
             
             // Get topology for computing tangent direction
-            var topology = Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var topology = Builder.GetOrBuild(resolution);
             
             // 1. Build Edge Normal visualizations
             if (showEdgeNormal) {

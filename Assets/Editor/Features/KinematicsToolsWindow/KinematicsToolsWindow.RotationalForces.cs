@@ -1,3 +1,4 @@
+using Basanos.Editor.Features.Utilities;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
@@ -16,9 +17,7 @@ namespace Basanos.Editor.Features {
         private readonly RotationalDriverEditorConfig _rotationalDriverConfig = new();
         private readonly DriverEditorState _rotationalDriverState = new();
         
-        // Cached geographic values for axis input
-        private double _axisLatitude = 90.0;
-        private double _axisLongitude = 0.0;
+        // Note: Uses shared _kinematicsUIState from main KinematicsToolsWindow.cs
         
         #endregion
         
@@ -67,7 +66,7 @@ namespace Basanos.Editor.Features {
             if (rotational == null) return;
             
             Double3 axis = rotational.Axis;
-            if (DrawPositionInput("Euler Pole (Rotation Axis)", ref axis, ref _useGeographicInput, ref _axisLatitude, ref _axisLongitude)) {
+            if (DrawPositionInput("Euler Pole (Rotation Axis)", ref axis, ref _kinematicsUIState.UseGeographicInput, ref _kinematicsUIState.CachedLatitude, ref _kinematicsUIState.CachedLongitude)) {
                 rotational.Axis = axis.normalized;
                 FeaturesManager.Instance.NotifyFeatureModified(_selectedFeature.ID);
                 EditorUtility.SetDirty(FeaturesManager.Instance);
@@ -139,7 +138,7 @@ namespace Basanos.Editor.Features {
         void SyncGeographicFromAxis() {
             var data = GetSelectedRotationalDriverData();
             if (data == null) return;
-            SyncGeographicCache(data.Axis, ref _axisLatitude, ref _axisLongitude);
+            _kinematicsUIState.SyncFromPosition(data.Axis);
         }
         
         #endregion

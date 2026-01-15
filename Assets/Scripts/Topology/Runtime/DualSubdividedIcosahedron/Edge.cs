@@ -1,5 +1,4 @@
 ﻿using System;
-using Basanos.Topology.DualSubdividedIcosahedron;
 
 namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
     /// <summary>

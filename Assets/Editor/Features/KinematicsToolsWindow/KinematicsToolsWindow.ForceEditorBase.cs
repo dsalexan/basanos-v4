@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Editor.Features.Utilities;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using UnityEditor;
@@ -61,10 +62,6 @@ namespace Basanos.Editor.Features {
             return DriverEditorUtils.DrawPositionInput(label, ref position, ref useGeographic, ref cachedLat, ref cachedLon);
         }
         
-        void SyncGeographicCache(Double3 position, ref double cachedLat, ref double cachedLon) {
-            DriverEditorUtils.SyncGeographicCache(position, ref cachedLat, ref cachedLon);
-        }
-        
         #endregion
         
         #region Velocity Input Helper
@@ -73,10 +70,7 @@ namespace Basanos.Editor.Features {
         /// Draws a velocity input field for DriverData.
         /// </summary>
         bool DrawVelocityInputWithUnits(string label, DriverData driverData, string helpText) {
-            var unit = (DriverEditorUtils.VelocityUnit)_selectedVelocityUnit;
-            bool result = DriverEditorUtils.DrawVelocityInputWithUnits(label, driverData, helpText, ref unit);
-            _selectedVelocityUnit = (VelocityUnit)unit;
-            return result;
+            return DriverEditorUtils.DrawVelocityInputWithUnits(label, driverData, helpText, ref _kinematicsUIState.VelocityUnit);
         }
 
         void SetDriverVelocity(DriverData data, double velocity) {

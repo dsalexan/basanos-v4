@@ -1,6 +1,11 @@
+using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 using UnityEditor;
 using UnityEngine;
 
@@ -176,6 +181,101 @@ namespace Basanos.Interaction.Editor.UI {
             if (string.IsNullOrEmpty(message)) return;
             EditorGUILayout.HelpBox(message, type);
             EditorGUILayout.Space(3);
+        }
+
+        /// <summary>
+        /// Draws selection info section showing current selection state based on interaction mode.
+        /// </summary>
+        public static void DrawSelectionInfo(
+            InteractionController.InteractionMode mode,
+            int selectedCellCount,
+            int anchorCell,
+            Double3 anchorPosition,
+            Feature selectedFeature,
+            Double3? lastCapturedPoint) {
+            
+            EditorGUILayout.LabelField("Selection Info", EditorStyles.boldLabel);
+            
+            // 1. Region Selection Info (always show if selected)
+            if (selectedCellCount > 0) {
+                EditorGUILayout.LabelField("Selected Region", EditorStyles.boldLabel);
+                EditorGUI.indentLevel++;
+                EditorGUILayout.LabelField("Selected Cells:", selectedCellCount.ToString());
+                EditorGUILayout.LabelField("Anchor Cell:", anchorCell.ToString());
+                var geo = Basanos.Utilities.Spherical.Sphere.ToGeographic(anchorPosition);
+                EditorGUILayout.LabelField("Anchor Position:", $"({geo.latitude:F4}°, {geo.longitude:F4}°)");
+                EditorGUI.indentLevel--;
+                EditorGUILayout.Space(2);
+            }
+
+            // 2. Feature Selection Info (always show if selected)
+            if (selectedFeature != null) {
+                EditorGUILayout.LabelField("Selected Feature", EditorStyles.boldLabel);
+                EditorGUI.indentLevel++;
+                EditorGUILayout.LabelField("ID:", selectedFeature.ID);
+                EditorGUILayout.LabelField("Type:", selectedFeature.Type.ToString());
+                int polygonCount = selectedFeature.SphericalPolygons?.Count ?? 0;
+                EditorGUILayout.LabelField("Polygons:", polygonCount.ToString());
+                EditorGUI.indentLevel--;
+                EditorGUILayout.Space(2);
+            }
+
+            // 3. Capture Point Info (always show if captured)
+            if (lastCapturedPoint.HasValue) {
+                EditorGUILayout.LabelField("Captured Point", EditorStyles.boldLabel);
+                EditorGUI.indentLevel++;
+                var capturedGeo = Basanos.Utilities.Spherical.Sphere.ToGeographic(lastCapturedPoint.Value);
+                EditorGUILayout.LabelField("Position:", $"({capturedGeo.latitude:F4}°, {capturedGeo.longitude:F4}°)");
+                EditorGUI.indentLevel--;
+                EditorGUILayout.Space(2);
+            }
+            
+            // If nothing is selected at all
+            if (selectedCellCount == 0 && selectedFeature == null && !lastCapturedPoint.HasValue) {
+                EditorGUILayout.HelpBox("No selection active.", MessageType.Info);
+            }
+            
+            EditorGUILayout.Space(5);
+        }
+
+        /// <summary>
+        /// Draws the interaction mode selector and mode-specific info.
+        /// </summary>
+        public static (InteractionController.InteractionMode mode, bool exitCaptureMode) DrawModeSettings(
+            InteractionController.InteractionMode currentMode,
+            List<List<Double3>> captureTargetPolygons,
+            Double3? lastCapturedPoint) {
+            
+            EditorGUILayout.LabelField("Interaction Mode", EditorStyles.boldLabel);
+            
+            bool exitCaptureMode = false;
+            var newMode = (InteractionController.InteractionMode)EditorGUILayout.EnumPopup("Mode", currentMode);
+            
+            // Show capture-specific info if active
+            if (currentMode == InteractionController.InteractionMode.PolygonPointCapture) {
+                EditorGUI.indentLevel++;
+                int polygonCount = captureTargetPolygons?.Count ?? 0;
+                int pointCount = 0;
+                if (captureTargetPolygons != null) {
+                    foreach (var p in captureTargetPolygons) 
+                        if (p != null) pointCount += p.Count;
+                }
+                EditorGUILayout.LabelField("Target Polygons:", $"{polygonCount} polygons, {pointCount} points");
+                
+                if (lastCapturedPoint.HasValue) {
+                    var geo = Basanos.Utilities.Spherical.Sphere.ToGeographic(lastCapturedPoint.Value);
+                    EditorGUILayout.LabelField("Last Captured:", $"({geo.latitude:F2}°, {geo.longitude:F2}°)");
+                }
+                
+                if (captureTargetPolygons == null || captureTargetPolygons.Count == 0) {
+                     EditorGUILayout.HelpBox("No valid polygons found on Selected Feature. Please select a feature with geometry.", MessageType.Warning);
+                }
+                
+                EditorGUI.indentLevel--;
+            }
+            
+            EditorGUILayout.Space(5);
+            return (newMode, exitCaptureMode);
         }
     }
 }

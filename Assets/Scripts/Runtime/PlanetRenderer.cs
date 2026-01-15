@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using UnityEngine;
 
 namespace Basanos.Runtime.Planet {
@@ -86,7 +86,7 @@ namespace Basanos.Runtime.Planet {
         /// <param name="selectedRegion">Optional set of selected cell indices (used for SelectedRegion mode).</param>
         /// <returns>Array of colors indexed by cell index.</returns>
         public Color[] ComputeCellsColors(int resolution, PlanetMeshSettings.CellColorMode colorMode, HashSet<int> selectedRegion = null) {
-            var dualMesh = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(resolution);
+            var dualMesh = Builder.GetOrBuild(resolution);
                 
             // Build cell color array based on mode
             var colors = new Color[dualMesh.Cells.Length];

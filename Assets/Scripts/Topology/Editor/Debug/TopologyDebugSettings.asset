@@ -9,25 +9,25 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2561cab720cbe114d862675b6390b6a5, type: 3}
+  m_Script: {fileID: 0}
   m_Name: TopologyDebugSettings
-  m_EditorClassIdentifier: 
+  m_EditorClassIdentifier: Basanos.Topology.Editor:Basanos.Topology.Editor.TopologyDebug:TopologyDebugSettings
   _enabled: 1
   _usePlanetSettings: 1
-  _autoSyncFromInteraction: 1
-  _resolution: 3
-  _radius: 100
-  _gridMode: 1
+  _autoSyncFromInteraction: 0
+  _resolution: 5
+  _radius: 1
+  _gridMode: 0
   _seed: -1
-  _faceID: 16
-  _i: 11
-  _j: 4
-  _growthRadius: 1
+  _faceID: 0
+  _i: 0
+  _j: 0
+  _growthRadius: 0
   _growthRandomness: 0
-  _drawVertex: 0
-  _drawFace: 0
-  _drawDualCell: 0
-  _drawCellVertices: 0
+  _drawVertex: 1
+  _drawFace: 1
+  _drawDualCell: 1
+  _drawCellVertices: 1
   _drawNeighbourhood: 0
   _drawRegionBoundary: 0
   _drawRegionCellsContour: 0

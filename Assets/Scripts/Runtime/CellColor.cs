@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Timeline;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Utilities.Planet;
 using JetBrains.Annotations;
 using UnityEngine;
 
@@ -13,6 +14,7 @@ namespace Basanos.Runtime.Planet {
             [CanBeNull] public Func<int, bool> IsSelected;
             public PlanetMeshSettings.CellColorMode ColorMode;
             public int Resolution;
+            [CanBeNull] public Feature PriorityFeature;
         }
         #endregion
 
@@ -35,66 +37,66 @@ namespace Basanos.Runtime.Planet {
         const float CompressYieldMax = 1200f;
         
         /// <summary>Minimum geothermal gradient for color mapping (°C/km). Cold craton.</summary>
-        static readonly float GeothermalGradientMin = TectonicReference.GeothermalGradientCraton.Min;
+        static readonly float GeothermalGradientMin = Tectonics.GeothermalGradientCraton.Min;
         
         /// <summary>Maximum geothermal gradient for color mapping (°C/km). Hot orogen.</summary>
-        static readonly float GeothermalGradientMax = TectonicReference.GeothermalGradientOrogen.Max;
+        static readonly float GeothermalGradientMax = Tectonics.GeothermalGradientOrogen.Max;
         
         /// <summary>Minimum pore pressure ratio for color mapping. Dry.</summary>
         const float PorePressureMin = 0f;
         
         /// <summary>Maximum pore pressure ratio for color mapping. Near-lithostatic.</summary>
-        static readonly float PorePressureMax = TectonicReference.PorePressureRatioLithostatic;
+        static readonly float PorePressureMax = Tectonics.PorePressureRatioLithostatic;
         
         // ─────────────────────────────────────────────────────────────────────────────────
         // Ranges derived from TectonicReference (synchronized with scientific data)
         // ─────────────────────────────────────────────────────────────────────────────────
         
         /// <summary>Minimum thickness value for color mapping (km). Thinnest oceanic crust.</summary>
-        static readonly double ThicknessMin = TectonicReference.OceanicCrustRange.Min;
+        static readonly double ThicknessMin = Tectonics.OceanicCrustRange.Min;
         
         /// <summary>Maximum thickness value for color mapping (km). Himalayan collision zone.</summary>
-        static readonly double ThicknessMax = TectonicReference.HimalayanCrustThickness.Max * 1.5;
+        static readonly double ThicknessMax = Tectonics.HimalayanCrustThickness.Max * 1.5;
         
         /// <summary>Minimum friction coefficient for color mapping. Ductile/weakened zones.</summary>
-        static readonly float FrictionMin = TectonicReference.EffectiveFrictionDuctile.Mid;
+        static readonly float FrictionMin = Tectonics.EffectiveFrictionDuctile.Mid;
         
         /// <summary>Maximum friction coefficient for color mapping. Byerlee's law + margin for visualization.</summary>
-        static readonly float FrictionMax = TectonicReference.ByerleeFrictionCoefficient.Value + 0.3f;
+        static readonly float FrictionMax = Tectonics.ByerleeFrictionCoefficient.Value + 0.3f;
         
         // ─────────────────────────────────────────────────────────────────────────────────
         // Ranges derived from TectonicReference (synchronized with scientific data)
         // ─────────────────────────────────────────────────────────────────────────────────
         
         /// <summary>Minimum tensile strength for color mapping (MPa). Near-zero for fractured rock.</summary>
-        static readonly float TensileStrengthMin = TectonicReference.TensileStrengthFractured.Value + 1f;
+        static readonly float TensileStrengthMin = Tectonics.TensileStrengthFractured.Value + 1f;
         
         /// <summary>Maximum tensile strength for color mapping (MPa). Intact lab-scale rock.</summary>
-        static readonly float TensileStrengthMax = TectonicReference.TensileStrengthLabIntact.Value;
+        static readonly float TensileStrengthMax = Tectonics.TensileStrengthLabIntact.Value;
         
         /// <summary>Minimum cohesion for color mapping (MPa). Simulation range minimum.</summary>
-        static readonly float CohesionMin = TectonicReference.CohesionSimulation.Min;
+        static readonly float CohesionMin = Tectonics.CohesionSimulation.Min;
         
         /// <summary>Maximum cohesion for color mapping (MPa). Stagnant-lid threshold.</summary>
-        static readonly float CohesionMax = TectonicReference.CohesionStagnantLidThreshold.Value;
+        static readonly float CohesionMax = Tectonics.CohesionStagnantLidThreshold.Value;
         
         /// <summary>Minimum temperature for color mapping (°C). Cold cratonic Moho.</summary>
-        static readonly float TemperatureMin = TectonicReference.CratonMohoTemperature.Min;
+        static readonly float TemperatureMin = Tectonics.CratonMohoTemperature.Min;
         
         /// <summary>Maximum temperature for color mapping (°C). Hot rift Moho.</summary>
-        static readonly float TemperatureMax = TectonicReference.RiftMohoTemperature.Max;
+        static readonly float TemperatureMax = Tectonics.RiftMohoTemperature.Max;
         
         /// <summary>Minimum hydration for color mapping (ppm H2O). Dry lithosphere.</summary>
-        static readonly float HydrationMin = TectonicReference.DryLithosphereHydration.Min;
+        static readonly float HydrationMin = Tectonics.DryLithosphereHydration.Min;
         
         /// <summary>Maximum hydration for color mapping (ppm H2O). Upper mantle capacity.</summary>
-        static readonly float HydrationMax = TectonicReference.HydrationCapacity.Value;
+        static readonly float HydrationMax = Tectonics.HydrationCapacity.Value;
         
         /// <summary>Minimum stiffness for color mapping (Pa/m). Lower bound of typical range.</summary>
-        static readonly float StiffnessMin = TectonicReference.StiffnessOrderOfMagnitude.Min;
+        static readonly float StiffnessMin = Tectonics.StiffnessOrderOfMagnitude.Min;
         
         /// <summary>Maximum stiffness for color mapping (Pa/m). Upper bound of typical range.</summary>
-        static readonly float StiffnessMax = TectonicReference.StiffnessOrderOfMagnitude.Max;
+        static readonly float StiffnessMax = Tectonics.StiffnessOrderOfMagnitude.Max;
 
         /// <summary>Light grey color for cells not part of any feature.</summary>
         static readonly Color NoFeatureColor = new Color(0.85f, 0.85f, 0.85f);
@@ -151,13 +153,14 @@ namespace Basanos.Runtime.Planet {
             var featuresManager = FeaturesManager.Instance;
             if (featuresManager == null) return;
 
-            // Iterate through all active features and map their cells to colors
-            foreach (var feature in featuresManager.Features) {
+            // Iterate through all active features in layer order (children first, so they overlay parents)
+            // Note: GetFeaturesInLayerOrder returns children BEFORE parents, which matches "first feature wins" logic below.
+            foreach (var feature in featuresManager.GetFeaturesInLayerOrder()) {
                 // Check if feature is currently active
                 if (Timeline.Instance != null && !Timeline.Instance.IsFeatureActive(feature)) continue;
 
-                // Get cell collection for this feature
-                var cellCollection = feature.BuildCellCollection(resolution);
+                // Get cell collection for this feature (via cache)
+                var cellCollection = FeatureDataCache.GetCellCollection(feature, resolution);
                 if (cellCollection == null) continue;
 
                 // Map each cell in the feature to its visual color
@@ -338,7 +341,7 @@ namespace Basanos.Runtime.Planet {
                     return ComputeCellIndex(cellIndex, options.IsSelected);
 
                 case PlanetMeshSettings.CellColorMode.Features:
-                    return ComputeFeatures(cellIndex, options.Resolution);
+                    return ComputeFeatures(cellIndex, options.Resolution, options.PriorityFeature);
                 
                 case PlanetMeshSettings.CellColorMode.SedimentThickness:
                     return ComputeSedimentThickness(cellIndex, options.Resolution);
@@ -426,7 +429,15 @@ namespace Basanos.Runtime.Planet {
             return GenerateFromIndex(cellIndex); // Otherwise use rainbow distribution
         }
 
-        static Color ComputeFeatures(int cellIndex, int resolution) {
+        static Color ComputeFeatures(int cellIndex, int resolution, Feature priorityFeature) {
+            // Priority check: if this cell belongs to the priority feature, use its color directly
+            if (priorityFeature != null && priorityFeature.HasGeometry) {
+                var cellCollection = FeatureDataCache.GetCellCollection(priorityFeature, resolution);
+                if (cellCollection != null && cellCollection.Set.Contains(cellIndex)) {
+                     return priorityFeature.VisualColor;
+                }
+            }
+
             var featureColorMap = GetFeatureColorMap(resolution);
             if (featureColorMap.TryGetValue(cellIndex, out Color featureColor)) return featureColor;
             
@@ -596,7 +607,7 @@ namespace Basanos.Runtime.Planet {
                 if (!Timeline.Instance.IsFeatureActive(feature)) continue;
                 if (feature.Type != FeatureType.Plate) continue;
 
-                var cellCollection = feature.BuildCellCollection(resolution);
+                var cellCollection = FeatureDataCache.GetCellCollection(feature, resolution);
                 if (cellCollection == null) continue;
 
                 foreach (int cellIndex in cellCollection.Set) {

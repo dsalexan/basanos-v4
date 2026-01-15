@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Basanos.Utilities.Mathematics;
 using Unity.Mathematics;
 
-namespace Basanos.Topology.SubdividedIcosahedron {
+namespace Basanos.Topology.Runtime.SubdividedIcosahedron {
     /// <summary>
     /// Identifies a unit triangle on a subdivided icosahedron face using integer barycentric coordinates.
     /// Each face at frequency N contains exactly N² unit triangles.

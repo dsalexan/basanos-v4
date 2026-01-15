@@ -1,7 +1,8 @@
 using System.Collections.Generic;
+using Basanos.Editor.Features.Utilities;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using UnityEditor;

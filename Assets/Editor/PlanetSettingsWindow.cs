@@ -8,7 +8,8 @@ using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Features.Tectonics;
 using Basanos.Runtime.Planet.Generation;
 using Basanos.Utilities.Mathematics;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Utilities.Planet;
 using Unity.Mathematics;
 
 namespace Basanos.Editor {
@@ -1157,7 +1158,7 @@ namespace Basanos.Editor {
             EditorGUI.BeginDisabledGroup(!_supercontinentConfig.GenerateCratons);
             _supercontinentConfig.CratonCount = EditorGUILayout.IntSlider(
                 new GUIContent("Craton Count", "Number of craton seeds to place. Range: 1-30"),
-                _supercontinentConfig.CratonCount, 1, Mathf.CeilToInt(TectonicReference.MajorCratonCount.Max * 1.5f));
+                _supercontinentConfig.CratonCount, 1, Mathf.CeilToInt(Tectonics.MajorCratonCount.Max * 1.5f));
             _supercontinentConfig.CratonCoverageTarget = EditorGUILayout.Slider(
                 new GUIContent("Coverage Target", "Target fraction of land covered by cratons (~60% on Earth). Range: 0.1-0.9"),
                 _supercontinentConfig.CratonCoverageTarget, 0.1f, 0.9f);

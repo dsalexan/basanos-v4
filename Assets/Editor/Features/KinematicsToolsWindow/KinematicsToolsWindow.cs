@@ -1,11 +1,12 @@
 using System.Collections.Generic;
 using System.Linq;
+using Basanos.Editor.Features.Utilities;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Timeline;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
 using UnityEditor;
@@ -14,14 +15,6 @@ using UnityEngine;
 namespace Basanos.Editor.Features {
     #region KinematicsToolsWindow
     
-    /// <summary>
-    /// Units for velocity input.
-    /// </summary>
-    public enum VelocityUnit {
-        CmPerYear,
-        DegPerMillionYears
-    }
-
     /// <summary>
     /// Editor window for managing feature kinematics (rotation parameters).
     /// Provides tools for setting rotation axis, angular velocity, and visualizing rotation state.
@@ -45,10 +38,8 @@ namespace Basanos.Editor.Features {
         // Trench force endpoint setting mode (0 = none, 1 = setting start, 2 = setting end)
         private int _trenchEndpointMode = 0;
         
-        // Kinematics input mode
-        private bool _useGeographicInput = false;
-        private double _anchorLatitude = 0.0;
-        private double _anchorLongitude = 0.0;
+        // Kinematics UI state (shared coordinate/velocity state)
+        private readonly DriverEditorUIState _kinematicsUIState = new();
         
         // Interaction references for "From Selection" feature
         private InteractionManager _interactionManager;
@@ -58,10 +49,6 @@ namespace Basanos.Editor.Features {
         private int CurrentSelectionAnchorCell => _interactionController.SelectedAnchorCell;
         private Double3 CurrentSelectionAnchorPosition => _interactionController.SelectedAnchorPosition;
         private bool HasSelection => CurrentSelection != null && CurrentSelectionCells != null && CurrentSelectionCells.Count > 0;
-
-        // Velocity unit state
-        private VelocityUnit _selectedVelocityUnit = VelocityUnit.CmPerYear;
-        private static readonly string[] _velocityUnitNames = { "cm/y", "°/My" };
 
         #endregion
 

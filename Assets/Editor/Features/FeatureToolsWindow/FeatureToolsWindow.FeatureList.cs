@@ -22,7 +22,7 @@ namespace Basanos.Editor.Features {
         /// Draws the features-by-type list section.
         /// </summary>
         void DrawFeaturesByTypeSection() {
-            _featuresByTypeFoldout = EditorGUILayout.Foldout(_featuresByTypeFoldout, "Features", true, EditorStyles.foldoutHeader);
+            _featuresByTypeFoldout = EditorGUILayout.Foldout(_featuresByTypeFoldout, "Hierarchy", true, EditorStyles.foldoutHeader);
             if (!_featuresByTypeFoldout) return;
 
             EditorGUI.indentLevel++;
@@ -437,6 +437,18 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.EndHorizontal();
             
             EditorGUILayout.Space(5);
+
+            // New Child Feature Creation Section
+            if (IsGeometryFeature(feature)) {
+                EditorGUILayout.LabelField("Create Child Feature", EditorStyles.boldLabel);
+                if (GUILayout.Button("Create Subduction Zone")) {
+                    StartSubductionCapture(feature);
+                }
+                EditorGUILayout.Space(5);
+            }
+            
+            EditorGUILayout.Space(5);
+
             
             // Sibling Order controls
             EditorGUILayout.LabelField("Order", EditorStyles.boldLabel);

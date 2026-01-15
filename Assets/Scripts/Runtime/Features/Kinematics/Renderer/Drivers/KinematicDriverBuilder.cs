@@ -3,6 +3,7 @@ using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 using Basanos.Utilities.Spherical;
 using Basanos.Utilities.Unity;
 using Basanos.Utilities.Utilities.Unity;
@@ -63,6 +64,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
             RenderVelocityArrows();
             RenderMarker();
             RenderTrench();
+            RenderSubductionZone();
         }
 
         public void RenderRotationAxis() {
@@ -73,7 +75,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
                 _rotationAxisBuilder = rotationAxis.AddComponent<RotationAxisBuilder>();
             }
 
-            var cellCollection = ParentFeature.BuildCellCollection(Resolution);
+            var cellCollection = FeatureDataCache.GetCellCollection(ParentFeature, Resolution);
             var centre = cellCollection.GetCentre();
             
             Double3 normalizedAxis = DriverFeature.DriverData.GetRotationAxis(centre);
@@ -99,7 +101,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
                 _rotationCircleBuilder = rotationCircle.AddComponent<RotationCircleBuilder>();
             }
         
-            var cellCollection = ParentFeature.BuildCellCollection(Resolution);
+            var cellCollection = FeatureDataCache.GetCellCollection(ParentFeature, Resolution);
             var centre = cellCollection.GetCentre();
             
             Double3 normalizedAxis = DriverFeature.DriverData.GetRotationAxis(centre);
@@ -122,7 +124,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
                 _velocityArrowsBuilder = velocityArrows.AddComponent<VelocityArrowsBuilder>();
             }
             
-            var cellCollection = ParentFeature.BuildCellCollection(Resolution);
+            var cellCollection = FeatureDataCache.GetCellCollection(ParentFeature, Resolution);
             var centre = cellCollection.GetCentre();
             
             double velocity = DriverFeature.DriverData.GetVelocity();
@@ -201,6 +203,26 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer.Drivers {
                 Points = trenchData.Points,
                 LineWidth = 0.012f * SphereRadius,
                 MarkerRadius = 0.024f * SphereRadius,
+                Segments = Segments
+            };
+            
+            _trenchBuilder.Build(PlanetProjectionDefinition, trenchDefinition, DriverFeature.DriverData.Color);
+        }
+        
+        public void RenderSubductionZone() {
+            if (DriverFeature.DriverData is not SubductionZoneDriverData subductionData) return;
+
+            if (!_trenchBuilder) {
+                var trench = GameObjectUtils.CreateChild(transform, "SubductionTrenchLine");
+                _trenchBuilder = trench.AddComponent<TrenchBuilder>();
+            }
+
+            // Render the trench line with thicker styling to distinguish from regular trenches
+            TrenchDefinition trenchDefinition = new TrenchDefinition() {
+                Radius = SphereRadius * 1.006f,
+                Points = subductionData.TrenchPoints,
+                LineWidth = 0.018f * SphereRadius,
+                MarkerRadius = 0.030f * SphereRadius,
                 Segments = Segments
             };
             

@@ -1,11 +1,11 @@
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Tectonics;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
 using Random = UnityEngine.Random;
 using Basanos.Runtime.Features.Data;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 
 namespace Basanos.Editor.Features {
     /// <summary>

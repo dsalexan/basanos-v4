@@ -1,5 +1,5 @@
 using System;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Unity.Mathematics;
 
 namespace Basanos.Topology.Icosahedron {

@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9d1c13019eba5c469e382d480e23d2c, type: 3}
+  m_Name: DebugSettings
+  m_EditorClassIdentifier: 
+  Enabled: 1
+  UsePlanetSettings: 1
+  AutoSyncFromInteraction: 1
+  _resolution: 5
+  _radius: 1
+  _gridMode: 0
+  Seed: -1
+  FaceID: 16
+  I: 11
+  J: 2
+  _growthRadius: 0
+  _growthRandomness: 0
+  DrawVertex: 0
+  DrawFace: 0
+  DrawDualCell: 0
+  DrawCellVertices: 0
+  DrawNeighbourhood: 0
+  DrawRegionBoundary: 0
+  DrawRegionCellsContour: 0
+  DrawGrowthLabels: 0
+  DrawGrowthNeighbours: 0
+  DrawFeatureVertices: 0
+  DrawFeatureCells: 0
+  DrawFeatureHighlight: 1
+  DrawCapturePolygons: 1
+  DrawCapturedPoint: 1

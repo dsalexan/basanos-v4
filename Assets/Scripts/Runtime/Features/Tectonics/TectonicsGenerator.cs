@@ -4,8 +4,9 @@ using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Planet;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Tectonics {
@@ -240,9 +241,9 @@ namespace Basanos.Runtime.Features.Tectonics {
                 cellData[cellId].ContinentalKind = ContinentalKind.Generic;
                 // Gradient from craton (thick) to margin (thinner, approaching oceanic x2)
                 cellData[cellId].CrustThickness = Mathf.Lerp(
-                    TectonicReference.ShieldCrustThickness.Max, TectonicReference.OceanicCrustAverage.Value * 2f, t);
+                    Utilities.Planet.Tectonics.ShieldCrustThickness.Max, Utilities.Planet.Tectonics.OceanicCrustAverage.Value * 2f, t);
                 // Gradient from craton (thick mantle root) to margin (thinner)
-                float cratonRigidMantle = TectonicReference.CratonLithosphereThickness.Mid - TectonicReference.ShieldCrustThickness.Max;
+                float cratonRigidMantle = Utilities.Planet.Tectonics.CratonLithosphereThickness.Mid - Utilities.Planet.Tectonics.ShieldCrustThickness.Max;
                 float oceanicRigidMantle = 73f; // Typical mature oceanic: 80 km lithosphere - 7 km crust
                 cellData[cellId].RigidUpperMantleThickness = Mathf.Lerp(cratonRigidMantle, oceanicRigidMantle, t);
                 cellData[cellId].OceanAge = -1;
@@ -491,7 +492,7 @@ namespace Basanos.Runtime.Features.Tectonics {
                 // Random magnitude in configured range (convert from rad/unit to cm/y for driver)
                 float speed = Mathf.Lerp(config.AngularSpeedMin, config.AngularSpeedMax, 
                     (float)rng.NextDouble());
-                double velocityCmY = speed * 6371.0 * 100.0;
+                double velocityCmY = speed * Earth.RadiusCm;
                 
                 // Create driver data
                 var driverData = new RotationalAxisDriverData(

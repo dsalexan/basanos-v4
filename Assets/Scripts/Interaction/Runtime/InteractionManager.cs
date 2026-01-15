@@ -1,14 +1,19 @@
 using System;
+using System.Collections.Generic;
 using Basanos.Interaction.Runtime.Rendering;
+using Basanos.Runtime;
+using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Icosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 using Basanos.Utilities.Spherical;
 using Unity.Mathematics;
 using UnityEngine;
+using Builder = Basanos.Topology.Runtime.SubdividedIcosahedron.Builder;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -127,22 +132,27 @@ namespace Basanos.Interaction.Runtime {
                 return;
             }
 
-            Vertex? vertex = RaycastToVertex(ray, out Double3 sphereSurfacePos);
-            
-            if (vertex.HasValue) {
-                hasHover = true;
-                hoveredVertex = vertex.Value;
-                hoveredPosition = sphereSurfacePos;
+            if (SphereProjection.RaycastToSurface(settings.ProjectionType, settings.GetRadius(), ray, out Double3 sphereSurfacePos)) {
+                var topology = Builder.GetOrBuild(settings.GetResolution()); // primal vertex is dual's cell centre
+                Vertex? vertex = ProjectedTopology.ProjectedPositionToVertex(topology, settings.ProjectionType, settings.GetRadius(), sphereSurfacePos);
                 
-                controller.SetHoveredVertex(sphereSurfacePos, hoveredVertex, true);
-                OnHoverChanged?.Invoke(hoveredVertex);
+                if (vertex.HasValue) {
+                    hasHover = true;
+                    hoveredVertex = vertex.Value;
+                    hoveredPosition = sphereSurfacePos;
                 
-                EnsureBrushRenderer();
-                var spec = settings.BuildSpec(hoveredVertex);
-                _brushRenderer.Show(hoveredVertex, spec);
-            } else {
-                ClearHover();
+                    controller.SetHoveredVertex(sphereSurfacePos, hoveredVertex, true);
+                    OnHoverChanged?.Invoke(hoveredVertex);
+                
+                    EnsureBrushRenderer();
+                    var spec = settings.BuildSpec(hoveredVertex);
+                    _brushRenderer.Show(hoveredVertex, spec);
+
+                    return;
+                }
             }
+            
+            ClearHover();
         }
 
         /// <summary>
@@ -153,18 +163,51 @@ namespace Basanos.Interaction.Runtime {
             if (settings == null || controller == null) return;
             if (!controller.IsEnabled) return;
 
-            Vertex? clickedVertex = RaycastToVertex(ray, out Double3 sphereSurfacePos);
+            // First, get sphere surface position (needed for all modes)
+            if (!SphereProjection.RaycastToSurface(settings.ProjectionType, settings.GetRadius(), ray, out Double3 sphereSurfacePos)) return;
             
-            if (clickedVertex.HasValue) {
-                // Fire events based on projection type
-                Double3 center = sphereTransform != null ? (Double3)sphereTransform.position : Double3.zero;
-                if (settings.ProjectionType == SphereProjectionType.Mollweide) {
-                    OnPlaneClicked?.Invoke(sphereSurfacePos);
-                } else {
-                    OnSphereClicked?.Invoke(sphereSurfacePos);
-                }
-                
-                ApplySelectionFromClick(sphereSurfacePos, clickedVertex.Value);
+            // Fire generic click events based on projection type
+            if (settings.ProjectionType == SphereProjectionType.Mollweide) OnPlaneClicked?.Invoke(sphereSurfacePos);
+            else OnSphereClicked?.Invoke(sphereSurfacePos);
+            
+            // Handle based on current mode
+            switch (controller.Mode) {
+                case InteractionController.InteractionMode.RegionSelection:
+                    // Only RegionSelection needs the vertex
+                    var topology = Builder.GetOrBuild(settings.GetResolution()); // primal vertex is dual's cell centre
+                    Vertex? clickedVertex = ProjectedTopology.ProjectedPositionToVertex(topology, settings.ProjectionType, settings.GetRadius(), sphereSurfacePos);
+                    
+                    if (clickedVertex.HasValue) {
+                        controller.NotifyVertexClicked(clickedVertex.Value, sphereSurfacePos);
+                        
+                        // Sync local hover state
+                        hasHover = true;
+                        hoveredVertex = clickedVertex.Value;
+                        hoveredPosition = sphereSurfacePos;
+                        
+                        // Update brush if enabled
+                        if (controller.IsBrushEnabled) {
+                            EnsureBrushRenderer();
+                            var spec = settings.BuildSpec(clickedVertex.Value);
+                            _brushRenderer.Show(clickedVertex.Value, spec);
+                        }
+                    }
+                    break;
+                    
+                case InteractionController.InteractionMode.FeatureSelection:
+                    var feature = FindTopmostFeatureAtPoint(sphereSurfacePos);
+                    if (feature != null) Debug.Log($"[InteractionManager] Feature clicked: {feature.ID} ({feature.Type})");
+                    else Debug.Log("[InteractionManager] Feature clicked: (none)");
+                    controller.NotifyFeatureClicked(feature, sphereSurfacePos);
+                    break;
+                    
+                case InteractionController.InteractionMode.PolygonPointCapture:
+                    if (controller.CaptureTargetPolygons != null) {
+                        var capturedPoint = GetClosestPolygonEdgePoint(sphereSurfacePos, controller.CaptureTargetPolygons);
+                        Debug.Log($"[InteractionManager] Polygon point captured: {capturedPoint}");
+                        controller.NotifyPolygonPointCaptured(capturedPoint);
+                    }
+                    break;
             }
         }
 
@@ -238,113 +281,6 @@ namespace Basanos.Interaction.Runtime {
         }
 
         /// <summary>
-        /// Raycasts to find the vertex under the given ray.
-        /// Also outputs the normalized sphere surface position (regardless of projection).
-        /// </summary>
-        private Vertex? RaycastToVertex(Ray ray, out Double3 sphereSurfacePos) {
-            sphereSurfacePos = Double3.zero;
-            Double3 center = sphereTransform != null ? (Double3)sphereTransform.position : Double3.zero;
-            float radius = settings.GetRadius();
-            
-            if (settings.ProjectionType == SphereProjectionType.Mollweide) {
-                if (Double3.RayPlaneIntersection(ray, center, Double3.forward, out Double3 planeHitPoint)) {
-                    Double3 localHit = planeHitPoint - center;
-                    
-                    // Check if point is inside the Mollweide ellipse boundary
-                    // Ellipse: semi-major axis = 2√2, semi-minor axis = √2
-                    const double semiMajor = 2.8284271247461903; // 2√2
-                    const double semiMinor = 1.4142135623730951; // √2
-                    double nx = localHit.x / (semiMajor * radius);
-                    double ny = localHit.y / (semiMinor * radius);
-                    if (nx * nx + ny * ny > 1.0) return null;
-                    
-                    // Get sphere surface position from Mollweide unprojection
-                    var sphereDir = Mollweide.UnprojectScaled(localHit.x, localHit.y, radius);
-                    sphereSurfacePos = sphereDir ?? localHit.normalized;
-                    
-                    return UnprojectMollweideToVertex(localHit);
-                }
-            } else {
-                if (Double3.RaySphereIntersection(ray, center, radius, out Double3 hitPoint)) {
-                    hoveredPosition = hitPoint;
-                    sphereSurfacePos = (hitPoint - center).normalized;
-                    return WorldPositionToVertex(hitPoint, center);
-                }
-            }
-            
-            return null;
-        }
-
-        /// <summary>
-        /// Converts a world position on the sphere to a vertex.
-        /// </summary>
-        private Vertex? WorldPositionToVertex(Double3 worldPos, Double3 center) {
-            try {
-                Double3 direction = (worldPos - center).normalized;
-                var geographic = Sphere.ToGeographic(direction);
-                return LatLonToVertex(geographic.latitude, geographic.longitude);
-            } catch (Exception e) {
-                Debug.LogWarning($"[InteractionManager] Failed to convert position to vertex: {e.Message}");
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// Converts lat/lon to a vertex at the current resolution.
-        /// </summary>
-        private Vertex? LatLonToVertex(double lat, double lon) {
-            try {
-                int resolution = settings.GetResolution();
-                var primal = Basanos.Topology.SubdividedIcosahedron.Builder.GetOrBuild(resolution);
-                Double3 direction = Sphere.FromGeographic(lat, lon);
-                
-                Face face = Basanos.Topology.Icosahedron.Icosahedron.PickFace(direction);
-                var barycentric = face.ToBarycentric(direction);
-                
-                int frequency = 1 << resolution;
-                double uf = barycentric.x * frequency;
-                double vf = barycentric.y * frequency;
-                
-                int i = (int)Math.Round(uf);
-                int j = (int)Math.Round(vf);
-                
-                var vertex = new Vertex(resolution, face.ID, new int2(i, j));
-                return vertex.GetSafe();
-            } catch (Exception e) {
-                Debug.LogWarning($"[InteractionManager] Failed to convert lat/lon to vertex: {e.Message}");
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// Converts a Mollweide plane position to a vertex.
-        /// </summary>
-        private Vertex? UnprojectMollweideToVertex(Double3 planePosition) {
-            var direction = Mollweide.UnprojectScaled(planePosition.x, planePosition.y, settings.GetRadius());
-            if (!direction.HasValue) return null;
-            
-            var geographic = Sphere.ToGeographic(direction.Value);
-            return LatLonToVertex(geographic.latitude, geographic.longitude);
-        }
-
-        /// <summary>
-        /// Applies selection from a clicked vertex and keeps hover/brush in sync.
-        /// </summary>
-        private void ApplySelectionFromClick(Double3 sphereSurfacePosition, Vertex vertex) {
-            controller.SetSelectedVertex(sphereSurfacePosition, vertex, true);
-
-            hasHover = true;
-            hoveredVertex = vertex;
-            controller.SetHoveredVertex(sphereSurfacePosition, vertex, true);
-
-            if (controller.IsBrushEnabled) {
-                EnsureBrushRenderer();
-                var spec = settings.BuildSpec(vertex);
-                _brushRenderer.Show(vertex, spec);
-            }
-        }
-
-        /// <summary>
         /// Creates the brush renderer if it doesn't exist.
         /// </summary>
         private void EnsureBrushRenderer() {
@@ -373,6 +309,103 @@ namespace Basanos.Interaction.Runtime {
             }
 #endif
             Destroy(obj);
+        }
+        
+        /// <summary>
+        /// Finds the topmost feature at the given point, based on layer order.
+        /// Uses direct spherical polygon containment check instead of cell-based approach.
+        /// </summary>
+        private Feature FindTopmostFeatureAtPoint(Double3 point) {
+            var featuresManager = FindFirstObjectByType<FeaturesManager>();
+            if (featuresManager == null) return null;
+            
+            var normalizedPoint = point.normalized;
+            
+            // Iterate features in layer order (first = topmost)
+            foreach (var feature in featuresManager.GetFeaturesInLayerOrder()) {
+                if (!feature.HasGeometry) continue;
+                if (feature.SphericalPolygons == null || feature.SphericalPolygons.Count == 0) continue;
+                
+                // Check if point is inside any of this feature's polygons
+                foreach (var polygon in feature.SphericalPolygons) {
+                    if (Double3.IsInsideSphericalPolygon(normalizedPoint, polygon)) {
+                        return feature;
+                    }
+                }
+            }
+            
+            return null;
+        }
+        
+        /// <summary>
+        /// Finds the closest point on polygon edges to the given point.
+        /// Returns a point ON the polygon edges (great-circle arcs), not vertices only.
+        /// </summary>
+        private Double3 GetClosestPolygonEdgePoint(Double3 point, List<List<Double3>> polygons) {
+            Double3 closest = point;
+            double minDist = double.MaxValue;
+            
+            foreach (var polygon in polygons) {
+                if (polygon == null || polygon.Count < 2) continue;
+                
+                for (int i = 0; i < polygon.Count; i++) {
+                    var a = polygon[i];
+                    var b = polygon[(i + 1) % polygon.Count];
+                    
+                    var candidate = ClosestPointOnGreatCircleArc(point, a, b);
+                    double dist = Double3.Angle(point, candidate);
+                    
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closest = candidate;
+                    }
+                }
+            }
+            
+            return closest.normalized;
+        }
+        
+        /// <summary>
+        /// Finds the closest point on a great-circle arc from A to B.
+        /// </summary>
+        private Double3 ClosestPointOnGreatCircleArc(Double3 point, Double3 a, Double3 b) {
+            // Normalize inputs
+            point = point.normalized;
+            a = a.normalized;
+            b = b.normalized;
+            
+            // Get the normal of the great circle containing A and B
+            Double3 arcNormal = Double3.Cross(a, b);
+            if (arcNormal.sqrMagnitude < Double3.kEpsilon) {
+                // A and B are the same or antipodal - return closest endpoint
+                return Double3.Dot(point, a) > Double3.Dot(point, b) ? a : b;
+            }
+            arcNormal = arcNormal.normalized;
+            
+            // Project point onto the great circle plane
+            Double3 projected = point - arcNormal * Double3.Dot(point, arcNormal);
+            if (projected.sqrMagnitude < Double3.kEpsilon) {
+                // Point is at a pole of the great circle - return closest endpoint
+                return Double3.Dot(point, a) > Double3.Dot(point, b) ? a : b;
+            }
+            projected = projected.normalized;
+            
+            // Check if projected point is within the arc
+            // The point is in the arc if it's on the same side of both endpoints
+            Double3 crossA = Double3.Cross(a, projected);
+            Double3 crossB = Double3.Cross(projected, b);
+            Double3 crossAB = Double3.Cross(a, b);
+            
+            bool withinArc = Double3.Dot(crossA, crossAB) >= 0 && Double3.Dot(crossB, crossAB) >= 0;
+            
+            if (withinArc) {
+                return projected;
+            }
+            
+            // Point is outside the arc - return closest endpoint
+            double distA = Double3.Angle(point, a);
+            double distB = Double3.Angle(point, b);
+            return distA < distB ? a : b;
         }
 
         #endregion

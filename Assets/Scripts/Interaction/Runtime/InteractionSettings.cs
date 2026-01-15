@@ -1,7 +1,9 @@
 
 using Basanos.Runtime.Planet;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Projection;
 using UnityEngine;
 
 namespace Basanos.Interaction.Runtime {

@@ -23,6 +23,12 @@ namespace Basanos.Runtime.Planet {
         public static event Action<PlanetMeshSettings.CellColorMode> OnColorModeChanged;
         
         /// <summary>
+        /// Fired when the resolution changes.
+        /// Subscribers should invalidate resolution-dependent caches.
+        /// </summary>
+        public static event Action<int> OnResolutionChanged;
+        
+        /// <summary>
         /// Invokes the projection changed event.
         /// Called by PlanetSettingsWindow when the grid mode is modified.
         /// </summary>
@@ -36,6 +42,14 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public static void NotifyColorModeChanged(PlanetMeshSettings.CellColorMode newMode) {
             OnColorModeChanged?.Invoke(newMode);
+        }
+        
+        /// <summary>
+        /// Invokes the resolution changed event.
+        /// Called by PlanetSettingsWindow when the resolution is modified.
+        /// </summary>
+        public static void NotifyResolutionChanged(int newResolution) {
+            OnResolutionChanged?.Invoke(newResolution);
         }
         
         #endregion
@@ -68,6 +82,32 @@ namespace Basanos.Runtime.Planet {
         [Header("Cell Coloring")]
         [Tooltip("Method for determining cell colors.")]
         public PlanetMeshSettings.CellColorMode ColorMode = PlanetMeshSettings.CellColorMode.CellIndex;
+        
+        // Cached values to detect changes in OnValidate
+        [NonSerialized] private int _previousResolution = -1;
+        [NonSerialized] private PlanetMeshSettings.GridMode _previousGridMode = (PlanetMeshSettings.GridMode)(-1);
+        [NonSerialized] private PlanetMeshSettings.CellColorMode _previousColorMode = (PlanetMeshSettings.CellColorMode)(-1);
+        #endregion
+        
+        #region Unity Callbacks
+        
+        void OnValidate() {
+            // Fire events when values change in the Inspector
+            if (_previousResolution >= 0 && Resolution != _previousResolution) {
+                NotifyResolutionChanged(Resolution);
+            }
+            if ((int)_previousGridMode >= 0 && GridMode != _previousGridMode) {
+                NotifyProjectionChanged(GridMode);
+            }
+            if ((int)_previousColorMode >= 0 && ColorMode != _previousColorMode) {
+                NotifyColorModeChanged(ColorMode);
+            }
+            
+            _previousResolution = Resolution;
+            _previousGridMode = GridMode;
+            _previousColorMode = ColorMode;
+        }
+        
         #endregion
 
         #region Accessors

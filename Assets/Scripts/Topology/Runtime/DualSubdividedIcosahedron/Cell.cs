@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-
-namespace Basanos.Topology.DualSubdividedIcosahedron {
+namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
     #region Cell
     
     /// <summary>

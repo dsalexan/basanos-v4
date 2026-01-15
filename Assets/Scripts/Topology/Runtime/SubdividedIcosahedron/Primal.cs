@@ -4,10 +4,9 @@ using System.Linq;
 using Basanos.Topology.Icosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
-using UnityEngine;
 using Unity.Mathematics;
-
-namespace Basanos.Topology.SubdividedIcosahedron {
+using UnityEngine;
+namespace Basanos.Topology.Runtime.SubdividedIcosahedron {
     public sealed class Primal {
         #region Properties
         
@@ -38,6 +37,16 @@ namespace Basanos.Topology.SubdividedIcosahedron {
         }
         
         #endregion
+
+
+        #region Counts
+
+        public static int NumberOfVertices(int resolution) => (10 * (1 << (2 * resolution))) + 2;
+        public static int NumberOfEdges(int resolution) => 30 * (1 << (2 * resolution));
+        public static int NumberOfTriangles(int resolution) => 20 * (1 << (2 * resolution));
+
+        #endregion
+
         
         #region Mesh
         

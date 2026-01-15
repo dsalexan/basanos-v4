@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using UnityEngine;
 
 namespace Basanos.Runtime.Features.Tectonics {

@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.Topology.DualSubdividedIcosahedron;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
+using Basanos.Utilities.Planet;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -34,7 +35,7 @@ namespace Basanos.Runtime.Planet.Generation {
         /// <summary>
         /// Generates a supercontinent with custom configuration.
         /// </summary>
-        public static void Generate(Dual dual, PlanetDataStore dataStore, SupercontinentConfig config, float planetRadiusKm = 6371f) {
+        public static void Generate(Dual dual, PlanetDataStore dataStore, SupercontinentConfig config) {
             int cellCount = dual.Cells.Length;
 
             if (!dataStore.HasData || dataStore.CellCount != cellCount) dataStore.Initialize(dual.Resolution); // Initialize data store if needed
@@ -42,11 +43,11 @@ namespace Basanos.Runtime.Planet.Generation {
             var neighbors = dual.Neighbourhood;
             
             // Generate land mask using the pipeline
-            bool[] land = GenerateSupercontinentMask(dual, config, planetRadiusKm, out Color[] debugColors);
+            bool[] land = GenerateSupercontinentMask(dual, config, out Color[] debugColors);
 
             // Generate cratons within the landmass
             int[] cratonId = new int[cellCount]; // 0 = not craton, >0 = craton seed index
-            if (config.GenerateCratons) GenerateCratons(dual, land, cratonId, ref debugColors, config, planetRadiusKm);
+            if (config.GenerateCratons) GenerateCratons(dual, land, cratonId, ref debugColors, config);
             
             // Apply mask, material properties, and debug colors to data store
             for (int i = 0; i < cellCount; i++) {
@@ -67,7 +68,7 @@ namespace Basanos.Runtime.Planet.Generation {
         /// <summary>
         /// Main pipeline: Voronoi → Merge → CA → DLA → Cleanup
         /// </summary>
-        static bool[] GenerateSupercontinentMask(Dual dual, SupercontinentConfig config, float planetRadiusKm, out Color[] debugColors) {
+        static bool[] GenerateSupercontinentMask(Dual dual, SupercontinentConfig config, out Color[] debugColors) {
             debugColors = new Color[dual.Cells.Length];
             int regionCount = config.RegionSeedCount;
             
@@ -105,7 +106,7 @@ namespace Basanos.Runtime.Planet.Generation {
             KeepLargestLandComponent(dual, land);
             
             // 7) Fill small inner seas (lakes)
-            if (config.MinimumInnerSeaArea > 0) FillSmallInnerSeas(dual, land, config.MinimumInnerSeaArea, planetRadiusKm);
+            if (config.MinimumInnerSeaArea > 0) FillSmallInnerSeas(dual, land, config.MinimumInnerSeaArea);
             
             // 8) Quota correction: adjust land to match target percentage
             if (config.AdjustToQuota) AdjustLandToQuota(dual, land, config.LandSurface);
@@ -154,37 +155,37 @@ namespace Basanos.Runtime.Planet.Generation {
             if (basement == CrustalBasementType.Continental && kind == ContinentalKind.Craton) {
                 // Craton thickness: ShieldCrustThickness 30-45 km
                 data.CrustThickness = math.lerp(
-                        TectonicReference.ShieldCrustThickness.Min,
-                        TectonicReference.ShieldCrustThickness.Max,
+                        Tectonics.ShieldCrustThickness.Min,
+                        Tectonics.ShieldCrustThickness.Max,
                         noiseThickness
                     );
                     
                     // Craton lithosphere: 150-250 km total
                     float cratonLithoTotal = math.lerp(
-                        TectonicReference.CratonLithosphereThickness.Min,
-                        TectonicReference.CratonLithosphereThickness.Max,
+                        Tectonics.CratonLithosphereThickness.Min,
+                        Tectonics.CratonLithosphereThickness.Max,
                         noiseThickness
                     );
                     data.RigidUpperMantleThickness = cratonLithoTotal - data.CrustThickness;
                     
                     // Craton Moho temperature: 300-500°C (cold, stable)
                     data.Temperature = math.lerp(
-                        TectonicReference.CratonMohoTemperature.Min,
-                        TectonicReference.CratonMohoTemperature.Max,
+                        Tectonics.CratonMohoTemperature.Min,
+                        Tectonics.CratonMohoTemperature.Max,
                         noiseThermal
                     );
                     
                     // Craton hydration: very dry, minimal variance (10-30 ppm)
                     data.Hydration = math.lerp(
-                        TectonicReference.DryLithosphereHydration.Min + 10f,
-                        TectonicReference.DryLithosphereHydration.Max,
+                        Tectonics.DryLithosphereHydration.Min + 10f,
+                        Tectonics.DryLithosphereHydration.Max,
                         noiseHydration
                     );
                     
                     // Craton geothermal gradient: 15-20 °C/km
                     data.GeothermalGradient = math.lerp(
-                        TectonicReference.GeothermalGradientCraton.Min,
-                        TectonicReference.GeothermalGradientCraton.Max,
+                        Tectonics.GeothermalGradientCraton.Min,
+                        Tectonics.GeothermalGradientCraton.Max,
                         noiseThermal
                     );
                     
@@ -197,30 +198,30 @@ namespace Basanos.Runtime.Planet.Generation {
                     
                     // Continental lithosphere: 100-140 km (Phanerozoic)
                     float contLithoTotal = math.lerp(
-                        TectonicReference.PhanerozoicLithosphereThickness.Min,
-                        TectonicReference.PhanerozoicLithosphereThickness.Max,
+                        Tectonics.PhanerozoicLithosphereThickness.Min,
+                        Tectonics.PhanerozoicLithosphereThickness.Max,
                         noiseThickness
                     );
                     data.RigidUpperMantleThickness = contLithoTotal - data.CrustThickness;
                     
                     // Continental Moho temperature: 500-700°C
                     data.Temperature = math.lerp(
-                        TectonicReference.ContinentalMohoTemperature.Min,
-                        TectonicReference.ContinentalMohoTemperature.Max,
+                        Tectonics.ContinentalMohoTemperature.Min,
+                        Tectonics.ContinentalMohoTemperature.Max,
                         noiseThermal
                     );
                     
                     // Continental hydration: 50-200 ppm (MORB-source typical)
                     data.Hydration = math.lerp(
-                        TectonicReference.MORBSourceHydration.Min,
-                        TectonicReference.MORBSourceHydration.Max,
+                        Tectonics.MORBSourceHydration.Min,
+                        Tectonics.MORBSourceHydration.Max,
                         noiseHydration
                     );
                     
                     // Continental geothermal gradient: 20-25 °C/km
                     data.GeothermalGradient = math.lerp(
-                        TectonicReference.GeothermalGradientContinental.Min,
-                        TectonicReference.GeothermalGradientContinental.Max,
+                        Tectonics.GeothermalGradientContinental.Min,
+                        Tectonics.GeothermalGradientContinental.Max,
                         noiseThermal
                     );
                     
@@ -230,8 +231,8 @@ namespace Basanos.Runtime.Planet.Generation {
                 // Oceanic
                 // Oceanic crust thickness: 5-10 km
                     data.CrustThickness = math.lerp(
-                        TectonicReference.OceanicCrustRange.Min,
-                        TectonicReference.OceanicCrustRange.Max,
+                        Tectonics.OceanicCrustRange.Min,
+                        Tectonics.OceanicCrustRange.Max,
                         noiseThickness
                     );
                     
@@ -248,8 +249,8 @@ namespace Basanos.Runtime.Planet.Generation {
                     
                     // Oceanic geothermal gradient: 20-30 °C/km
                     data.GeothermalGradient = math.lerp(
-                        TectonicReference.GeothermalGradientOceanic.Min,
-                        TectonicReference.GeothermalGradientOceanic.Max,
+                        Tectonics.GeothermalGradientOceanic.Min,
+                        Tectonics.GeothermalGradientOceanic.Max,
                         noiseThermal
                     );
                     
@@ -714,10 +715,10 @@ namespace Basanos.Runtime.Planet.Generation {
         /// Fills inland seas (lakes) smaller than the given area threshold.
         /// Preserves the largest ocean component (Main Ocean).
         /// </summary>
-        static void FillSmallInnerSeas(Dual dual, bool[] land, float minAreaKm2, float planetRadiusKm) {
+        static void FillSmallInnerSeas(Dual dual, bool[] land, float minAreaKm2) {
             int n = land.Length;
-            double sphereArea = 4.0 * System.Math.PI * planetRadiusKm * planetRadiusKm;
-            double avgCellArea = sphereArea / n;
+            double avgCellArea = Dual.ApproximateCellArea(dual.Resolution) * Earth.RadiusKm2;
+            Debug.Assert(n == Dual.NumberOfCells(dual.Resolution), "Mistmatch on number of cells computed by topology");
             double minCells = minAreaKm2 / avgCellArea;
             
             if (minCells <= 0.5) return; // Threshold too small to affect any single cell
@@ -852,8 +853,7 @@ namespace Basanos.Runtime.Planet.Generation {
             bool[] land, 
             int[] cratonId,  // output: 0 = not craton, >0 = craton seed id (1-indexed)
             ref Color[] debugColors,
-            SupercontinentConfig config,
-            float planetRadiusKm
+            SupercontinentConfig config
         ) {
             int n = land.Length;
             var random = new System.Random((int)(config.Seed ^ 0xC8A70001));
@@ -864,8 +864,9 @@ namespace Basanos.Runtime.Planet.Generation {
             if (landCount == 0) return;
             
             // Convert km to cell hops
-            double avgCellEdgeKm = EstimateCellEdgeKm(n, planetRadiusKm);
-            int marginHops = (int)System.Math.Ceiling(config.CratonCoastMarginKm / avgCellEdgeKm);
+            Debug.Assert(n == Dual.NumberOfCells(dual.Resolution), "Mistmatch on number of cells computed by topology");
+            double edgeLength = Dual.ApproximateEdgeLength(dual.Resolution) * Earth.RadiusKm;
+            int marginHops = (int)Math.Ceiling(config.CratonCoastMarginKm / edgeLength);
             
             // 1) Compute BFS distance from coast
             int[] distFromCoast = ComputeDistanceFromCoast(dual, land);
@@ -958,17 +959,6 @@ namespace Basanos.Runtime.Planet.Generation {
                     }
                 }
             }
-        }
-        
-        /// <summary>
-        /// Estimates the average cell edge length in km for a hex sphere.
-        /// </summary>
-        static double EstimateCellEdgeKm(int cellCount, float planetRadiusKm) {
-            // Surface area of sphere = 4πR², divided by cell count gives avg cell area
-            // For hex cells, edge ~ sqrt(area * 2 / (3 * sqrt(3))) ≈ sqrt(area) * 0.62
-            double sphereAreaKm2 = 4.0 * System.Math.PI * planetRadiusKm * planetRadiusKm;
-            double avgCellAreaKm2 = sphereAreaKm2 / cellCount;
-            return System.Math.Sqrt(avgCellAreaKm2) * 0.62;
         }
         
         /// <summary>

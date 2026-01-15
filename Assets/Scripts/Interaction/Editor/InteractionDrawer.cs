@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Interaction.Runtime.Rendering;
 using Basanos.Runtime.Planet;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
@@ -10,26 +9,27 @@ using UnityEngine;
 
 namespace Basanos.Interaction.Editor {
     /// <summary>
-    /// Scene-view drawer that renders interaction selection and hover regions using CellCollectionRenderer.
-    /// Editor-only; auto-subscribes to the first InteractionController found.
+    /// Editor-only component that manages the selection renderer for brush preview.
+    /// Scene-view drawing for all interaction modes is handled by DebugController.
     /// </summary>
     [InitializeOnLoad]
-    public static class InteractionRegionDrawer {
+    public static class InteractionDrawer {
         #region State
 
         static InteractionManager _manager;
         static InteractionController _controller => _manager != null ? _manager.controller : null;
+        
+        // Selection renderer for brush preview
         static CellCollectionRenderer _selectionRenderer;
 
         #endregion
 
         #region Init
 
-        static InteractionRegionDrawer() {
+        static InteractionDrawer() {
             EditorApplication.update += EnsureController;
             EditorApplication.playModeStateChanged += _ => Reset();
             AssemblyReloadEvents.beforeAssemblyReload += Reset;
-            SceneView.duringSceneGui += _ => { }; // keep class alive
         }
 
         #endregion
@@ -42,29 +42,45 @@ namespace Basanos.Interaction.Editor {
             _manager = Object.FindFirstObjectByType<InteractionManager>();
             if (_controller == null) return;
 
+            // Mode events - hide renderer when not in region mode
+            _controller.OnModeEntered += OnModeEntered;
+            
+            // Region selection events - for brush preview
             _controller.SelectedRegionChanged += OnSelectedRegionChanged;
             _controller.HoveredRegionChanged += OnHoveredRegionChanged;
         }
 
         static void Reset() {
             if (_controller != null) {
+                _controller.OnModeEntered -= OnModeEntered;
                 _controller.SelectedRegionChanged -= OnSelectedRegionChanged;
                 _controller.HoveredRegionChanged -= OnHoveredRegionChanged;
             }
 
-            DisposeRenderer();
+            DisposeSelectionRenderer();
             _manager = null;
         }
 
         #endregion
 
-        #region Event handlers
+        #region Event Handlers
+
+        static void OnModeEntered(InteractionController.InteractionMode mode) {
+            // Hide selection renderer when not in region mode
+            if (mode != InteractionController.InteractionMode.RegionSelection) {
+                DisposeSelectionRenderer();
+                _manager?.HideBrushPreview();
+            }
+        }
 
         static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
-            UpdateRenderer(spec, cells, Color.black, 20f);
+            if (_controller?.Mode != InteractionController.InteractionMode.RegionSelection) return;
+            UpdateSelectionRenderer(spec, cells, Color.black, 20f);
         }
 
         static void OnHoveredRegionChanged(CellRegionSpec? spec, HashSet<int> cells) {
+            if (_controller?.Mode != InteractionController.InteractionMode.RegionSelection) return;
+            
             if (_controller == null || !_controller.IsBrushEnabled || spec == null || cells == null || cells.Count == 0 || _manager == null || _manager.settings == null) {
                 _manager?.HideBrushPreview();
                 return;
@@ -75,15 +91,15 @@ namespace Basanos.Interaction.Editor {
 
         #endregion
 
-        #region Rendering
+        #region Selection Renderer
 
-        static void UpdateRenderer(CellRegionSpec? spec, HashSet<int> cells, Color color, float lineWidth) {
+        static void UpdateSelectionRenderer(CellRegionSpec? spec, HashSet<int> cells, Color color, float lineWidth) {
             if (spec == null || cells == null || cells.Count == 0 || _manager == null || _manager.settings == null) {
-                DisposeRenderer();
+                DisposeSelectionRenderer();
                 return;
             }
 
-            EnsureRenderer(color, lineWidth);
+            EnsureSelectionRenderer(color, lineWidth);
 
             var dual = Builder.GetOrBuild(spec.Value.Vertex.Resolution);
             var collection = new CellCollection(dual, cells);
@@ -92,7 +108,7 @@ namespace Basanos.Interaction.Editor {
             _selectionRenderer.Draw(collection);
         }
 
-        static void EnsureRenderer(Color color, float lineWidth) {
+        static void EnsureSelectionRenderer(Color color, float lineWidth) {
             if (_selectionRenderer != null) {
                 _selectionRenderer.Color = color;
                 _selectionRenderer.LineWidth = lineWidth;
@@ -108,7 +124,7 @@ namespace Basanos.Interaction.Editor {
             _selectionRenderer.LineWidth = lineWidth;
         }
 
-        static void DisposeRenderer() {
+        static void DisposeSelectionRenderer() {
             if (_selectionRenderer == null) return;
             
             _selectionRenderer.Hide();

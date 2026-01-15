@@ -20,7 +20,7 @@ MonoBehaviour:
   ProjectionType: 0
   EntityType: 2
   CentralMeridianOffset: 0
-  RegionMode: 1
+  RegionMode: 0
   Seed: -1
-  GrowthRadius: 1
+  GrowthRadius: 0
   GrowthRandomness: 0

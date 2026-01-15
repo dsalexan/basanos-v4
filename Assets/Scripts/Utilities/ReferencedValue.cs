@@ -1,4 +1,4 @@
-namespace Basanos.Runtime.Planet {
+namespace Basanos.Utilities {
     /// <summary>
     /// A scientific source reference with ID, title, and URL.
     /// </summary>

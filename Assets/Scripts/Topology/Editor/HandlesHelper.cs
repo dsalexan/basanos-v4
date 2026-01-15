@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Basanos.Topology.DualSubdividedIcosahedron;
 using Basanos.Topology.Icosahedron;
-using Basanos.Topology.SubdividedIcosahedron;
+using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Spherical;
@@ -11,6 +10,7 @@ using JetBrains.Annotations;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
+using Builder = Basanos.Topology.Runtime.SubdividedIcosahedron.Builder;
 
 namespace Basanos.Topology.Editor {
     
@@ -90,7 +90,7 @@ namespace Basanos.Topology.Editor {
         /// Draw vertex label at vertex position
         /// </summary>
         public static void DrawVertexLabel(float radius, Vertex vertex, VertexOptions? options = null) {
-            var primal = SubdividedIcosahedron.Builder.GetOrBuild(vertex.Resolution);
+            var primal = Builder.GetOrBuild(vertex.Resolution);
             var position = (primal.GetCartesian(vertex) * radius).ToVector3();
             var transformedPosition = options?.Transform?.Invoke(position) ?? position;
 
@@ -111,7 +111,7 @@ namespace Basanos.Topology.Editor {
             bool showVertex = options?.ShowVertex ?? false;
             float size = options?.Size ?? 1f;
             
-            var primal = SubdividedIcosahedron.Builder.GetOrBuild(vertex.Resolution);
+            var primal = Builder.GetOrBuild(vertex.Resolution);
             var vertexIndex = primal.GetVertexIndex(vertex.Face, vertex.i, vertex.j);
             
             Vector3 position = (primal.GetCartesian(vertex) * radius).ToVector3();
@@ -135,7 +135,7 @@ namespace Basanos.Topology.Editor {
         /// Draw all vertex neighbours
         /// </summary>
         public static void DrawVertexNeighbourhood(float radius, Vertex vertex, VertexOptions? options = null) {
-            var primal = SubdividedIcosahedron.Builder.GetOrBuild(vertex.Resolution);
+            var primal = Builder.GetOrBuild(vertex.Resolution);
             var offsets = primal.GetNeighbourhoodOffsets(vertex);
             
             for (int index = 0; index < offsets.Count; index++) {
@@ -157,7 +157,7 @@ namespace Basanos.Topology.Editor {
         /// Draw edge from an anchor and two offsets
         /// </summary>
         public static void DrawOffsetEdge(float radius, Vertex anchor, int2 A, int2 B) {
-            var primal = SubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
+            var primal = Builder.GetOrBuild(anchor.Resolution);
             
             var aVertex = anchor.Offset(A);
             var bVertex = anchor.Offset(B);
@@ -195,7 +195,7 @@ namespace Basanos.Topology.Editor {
         /// Draw all three neighbouring triangles to a anchor triangle (expressed by vertex/orientation)
         /// </summary>
         public static void DrawTriangleNeighbourhood(float radius, Vertex anchor, byte orientation, VertexOptions? options = null) {
-            var primal = SubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
+            var primal = Builder.GetOrBuild(anchor.Resolution);
             var triangle = new Triangle(anchor.Resolution, anchor.Face, anchor.i, anchor.j, orientation);
             
             var neighbourhoodOffsets = triangle.GetNeighbours();
@@ -245,7 +245,7 @@ namespace Basanos.Topology.Editor {
             bool showVertices = options?.ShowVertices ?? false;
             Color? color = options?.Color ?? null;
             
-            var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
+            var dual = Runtime.DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
             var primal = dual.Primal;
             
             // var neighbourhood = dual.GetNeighbourhood(anchor);
@@ -311,7 +311,7 @@ namespace Basanos.Topology.Editor {
         
         public static void DrawHexagonMollweide(float radius, double centralMeridianOffsetDegrees, Vertex anchor) {
             // Get central meridian offset from state (negative to shift center eastward)
-            var dual = DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
+            var dual = Runtime.DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
             var primal = dual.Primal;
             
             // var centre = primal.GetCartesian(anchor);

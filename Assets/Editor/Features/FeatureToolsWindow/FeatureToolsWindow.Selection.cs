@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
+using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
 
@@ -52,7 +53,7 @@ namespace Basanos.Editor.Features {
                 EditorGUILayout.LabelField("Selection Type:", _currentSelection.Value.Mode.ToString());
                 EditorGUILayout.LabelField("Vertex:", $"R{_currentSelection.Value.Vertex.Resolution}:F{_currentSelection.Value.Vertex.Face} ({_currentSelection.Value.Vertex.i}, {_currentSelection.Value.Vertex.j})");
                 
-                var dual = Basanos.Topology.DualSubdividedIcosahedron.Builder.GetOrBuild(_currentSelection.Value.Vertex.Resolution);
+                var dual = Builder.GetOrBuild(_currentSelection.Value.Vertex.Resolution);
                 var cell = dual.GetCellByVertex(_currentSelection.Value.Vertex);
                 
                 EditorGUILayout.LabelField("Cell:", $"#{cell.Index}");
