@@ -415,12 +415,12 @@ namespace Basanos.Runtime.Features.Data {
         public double TrenchParallelRate;
         
         /// <summary>
-        /// Fraction of convergence assigned to subducting plate (0..1).
-        /// 1.0 = slab-pull dominated (subducting plate does all motion).
-        /// 0.5 = symmetric convergence.
-        /// 0.0 = overriding plate bulldozes.
+        /// Fraction of downgoing slab-pull closure that is transmitted into
+        /// overriding-side trenchward compression (0..1).
+        /// 0.0 = no overriding-side trenchward compression from coupling.
+        /// 1.0 = overriding-side compression matches the downgoing closure rate.
         /// </summary>
-        public double SubductingShare;
+        public double OverridingCompressionCoupling;
         
         /// <summary>
         /// Gaussian falloff width in radians from trench.
@@ -431,7 +431,13 @@ namespace Basanos.Runtime.Features.Data {
         /// Hard cutoff distance in radians. Cells beyond this are unaffected.
         /// </summary>
         public double MaxInfluence;
-        
+
+        /// <summary>
+        /// ID of the geometry feature representing the overriding plate (optional reference).
+        /// Used for visualization and analysis purposes.
+        /// </summary>
+        public string OverridingPlateID;
+
         /// <summary>
         /// Default colors palette for visualization.
         /// </summary>
@@ -449,7 +455,7 @@ namespace Basanos.Runtime.Features.Data {
             double convergenceRate = 5.0,
             double rollbackRate = 0.0,
             double trenchParallelRate = 0.0,
-            double subductingShare = 0.7,
+            double overridingCompressionCoupling = 0.3,
             double influenceWidth = 0.15,
             double maxInfluence = 0.5,
             bool closed = false,
@@ -464,7 +470,7 @@ namespace Basanos.Runtime.Features.Data {
             ConvergenceRate = convergenceRate;
             RollbackRate = rollbackRate;
             TrenchParallelRate = trenchParallelRate;
-            SubductingShare = System.Math.Clamp(subductingShare, 0.0, 1.0);
+            OverridingCompressionCoupling = System.Math.Clamp(overridingCompressionCoupling, 0.0, 1.0);
             InfluenceWidth = influenceWidth;
             MaxInfluence = maxInfluence;
         }
@@ -591,7 +597,8 @@ namespace Basanos.Runtime.Features.Data {
         }
         
         /// <summary>
-        /// Computes the velocity at a point, combining convergence, rollback, and shear.
+        /// Computes the velocity at a point, combining downgoing slab-pull closure,
+        /// overriding-side coupled compression, rollback, and trench-parallel shear.
         /// </summary>
         public Double3 GetVelocityAtPoint(Double3 position) {
             Double3 pos = position.normalized;
@@ -605,8 +612,10 @@ namespace Basanos.Runtime.Features.Data {
             Double3 toTrench = closestPoint - pos * Double3.Dot(closestPoint, pos);
             Double3 dirToTrench = toTrench.sqrMagnitude > Double3.kEpsilon ? toTrench.normalized : Double3.zero;
             
-            // 1) Convergence component
-            double convMag = isSubducting ? ConvergenceRate * SubductingShare : ConvergenceRate * (1.0 - SubductingShare);
+            // 1) Downgoing slab-pull closure or overriding-side coupled compression
+            double convMag = isSubducting
+                ? ConvergenceRate
+                : ConvergenceRate * System.Math.Clamp(OverridingCompressionCoupling, 0.0, 1.0);
             Double3 vConv = dirToTrench * convMag * w;
             
             // 2) Rollback component (overriding side only, pushes away from trench)

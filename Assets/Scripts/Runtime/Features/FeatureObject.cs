@@ -1,16 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Basanos.Runtime.Features;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Timeline;
+using Basanos.Runtime.Visualization;
+using Basanos.Runtime.Visualization.Projection;
+using Basanos.Runtime.Planet.Coloring;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Spherical;
 using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Utilities.Spherical;
 using Basanos.Utilities.Unity;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Basanos.Runtime.Planet {
     /// <summary>
@@ -34,7 +39,7 @@ namespace Basanos.Runtime.Planet {
         private PlanetMeshSettings.CellColorMode _colorMode = PlanetMeshSettings.CellColorMode.Features;
         
         [Header("Mesh Generation")]
-        [Tooltip("How the feature mesh is generated. Cells = cell grids with edges. RawPolygons = simple polygon triangulation.")]
+        [Tooltip("How the feature mesh is generated. Cells draws the cell grid, shared internal edge bands, and the feature perimeter ribbon. RawPolygons keeps the same canonical fill and perimeter ribbon but omits the internal cell-edge bands.")]
         [SerializeField]
         private PlanetMeshSettings.FeatureMeshMode _meshMode = PlanetMeshSettings.FeatureMeshMode.Cells;
         
@@ -43,15 +48,16 @@ namespace Basanos.Runtime.Planet {
         [SerializeField]
         private PlanetMeshSettings.EdgeColorMode _edgeColorMode = PlanetMeshSettings.EdgeColorMode.SameAsCell;
         
-        [Tooltip("Inset distance for cell edge borders as percentage of cell radius (0-1).")]
+        [Tooltip("Display/readability width of the feature perimeter ribbon relative to current cell size.")]
+        [FormerlySerializedAs("_edgeInsetPercentage")]
         [SerializeField]
         [Range(0.01f, 0.5f)]
-        private float _edgeInsetPercentage = 0.2f;
+        private float _perimeterRibbonWidthFraction = 0.2f;
         
-        // Custom edge colors for EdgeColorMode.Custom
-        // Key: (cellIndex, neighbourIndex, innerEdgeIndex) where innerEdgeIndex is 0, 1, or 2
-        // private Dictionary<(int cellIndex, int neighbourIndex, int innerEdgeIndex), Color> _customEdgeColors;
-        private Dictionary<(int, int, int), EdgeColorSpec> EdgeColorSpecs = new();
+        // Transient local overlays are explicit and must not rewrite the durable
+        // authoring state stored on Feature.
+        private Dictionary<(int, int, int), EdgeColorSpec> _transientEdgeColorSpecs = new();
+        private PlanetMeshSettings.EdgeColorMode? _transientEdgeColorModeOverride;
         
         private Feature Feature;
         private MeshFilter _meshFilter;
@@ -64,8 +70,8 @@ namespace Basanos.Runtime.Planet {
         private Dictionary<int, int> _cellToInnerVertexStart; // Maps cell index to inner vertex start
         private bool _isShowingStress;
         
-        // Cluster visualization colors (used when ColorMode == Clustering)
-        private Dictionary<int, Color> _clusterColors;
+        private Dictionary<int, Color> _transientCellFillColors;
+        private PlanetMeshSettings.CellColorMode? _transientCellColorModeOverride;
 
         #endregion
 
@@ -103,15 +109,15 @@ namespace Basanos.Runtime.Planet {
         }
         
         void OnEnable() {
-            // Subscribe to color mode and projection changes from PlanetSettings
+            // FeatureObjects self-refresh only for planet color-mode changes. Broad
+            // visualization-context refreshes are owned by FeaturesManager so both
+            // edit mode and play mode rebuild borders through the same path.
             PlanetSettings.OnColorModeChanged += HandleColorModeChanged;
-            PlanetSettings.OnProjectionChanged += HandleProjectionChanged;
         }
         
         void OnDisable() {
-            // Unsubscribe from color mode and projection changes
+            // Unsubscribe from local color-mode changes.
             PlanetSettings.OnColorModeChanged -= HandleColorModeChanged;
-            PlanetSettings.OnProjectionChanged -= HandleProjectionChanged;
         }
         
         /// <summary>
@@ -130,20 +136,6 @@ namespace Basanos.Runtime.Planet {
             }
         }
         
-        /// <summary>
-        /// Handles projection mode change events from PlanetSettings.
-        /// Regenerates mesh to apply new projection (e.g., spherical vs Mollweide).
-        /// </summary>
-        void HandleProjectionChanged(PlanetMeshSettings.GridMode newMode) {
-            // Regenerate mesh with new projection mode
-            try {
-                var planetSettings = PlanetSettings.GetInstance();
-                UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
-            } catch (System.Exception e) {
-                Debug.LogWarning($"FeatureObject: Failed to update visualization on projection change: {e.Message}");
-            }
-        }
-
         #endregion
 
         #region Public API
@@ -173,7 +165,7 @@ namespace Basanos.Runtime.Planet {
             _usePlanetSettings = feature.UsePlanetSettings;
             _colorMode = feature.CellColorMode;
             _edgeColorMode = feature.EdgeColorMode;
-            _edgeInsetPercentage = feature.EdgeInsetPercentage;
+            _perimeterRibbonWidthFraction = feature.PerimeterRibbonWidthFraction;
 
             GenerateMesh(resolution, sphereRadius);
             SetupMaterial();
@@ -211,7 +203,7 @@ namespace Basanos.Runtime.Planet {
             _usePlanetSettings = Feature.UsePlanetSettings;
             _colorMode = Feature.CellColorMode;
             _edgeColorMode = Feature.EdgeColorMode;
-            _edgeInsetPercentage = Feature.EdgeInsetPercentage;
+            _perimeterRibbonWidthFraction = Feature.PerimeterRibbonWidthFraction;
             
             // Regenerate mesh with current color mode settings
             GenerateMesh(resolution, sphereRadius);
@@ -220,6 +212,7 @@ namespace Basanos.Runtime.Planet {
             if (_meshRenderer.sharedMaterial == null) {
                 SetupMaterial();
             }
+            UpdateMaterialColors();
         }
 
         /// <summary>
@@ -286,14 +279,14 @@ namespace Basanos.Runtime.Planet {
         /// <param name="innerEdgeIndex">The inner edge index (0, 1, or 2 - from outer to inner).</param>
         /// <param name="color">The color to apply to this inner edge.</param>
         public void SetCustomEdgeColor(int cellIndex, int neighbourIndex, int innerEdgeIndex, Color color) {
-            EdgeColorSpecs.Add((cellIndex, neighbourIndex, innerEdgeIndex), EdgeColorSpec.FromColor(color));
+            _transientEdgeColorSpecs[(cellIndex, neighbourIndex, innerEdgeIndex)] = EdgeColorSpec.FromColor(color);
         }
         
         /// <summary>
         /// Clears all custom edge colors.
         /// </summary>
         public void ClearCustomEdgeColors() {
-            EdgeColorSpecs.Clear();
+            _transientEdgeColorSpecs.Clear();
         }
 
         #endregion
@@ -355,7 +348,7 @@ namespace Basanos.Runtime.Planet {
         //         if (cell == null || cell.Boundary == null) continue;
         //         
         //         int boundaryCount = cell.Boundary.Count;
-        //         Color cellColor = GetCellColor(cellIndex, dual.Resolution, dual);
+        //         Color cellColor = ResolveCellFillColor(surfaceState, cellIndex);
         //         Color cellColorWithAlpha = new Color(cellColor.r, cellColor.g, cellColor.b, 1f);
         //         
         //         // Restore edge triangle vertices (6 vertices per edge: 2 triangles × 3 vertices)
@@ -493,11 +486,11 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="edgeColorSpecs">Dictionary mapping (cellIndex, neighbourIndex, innerEdgeIndex) to colors.</param>
         public void ApplyCustomEdgeColors(Dictionary<(int, int, int), EdgeColorSpec> edgeColorSpecs) {
-            EdgeColorSpecs = edgeColorSpecs == null ? new Dictionary<(int, int, int), EdgeColorSpec>() : new Dictionary<(int, int, int), EdgeColorSpec>(edgeColorSpecs);
-            _edgeColorMode = PlanetMeshSettings.EdgeColorMode.TectonicFailure;
-            
-            var planetSettings = PlanetSettings.GetInstance();
-            UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+            _transientEdgeColorSpecs = edgeColorSpecs == null
+                ? new Dictionary<(int, int, int), EdgeColorSpec>()
+                : new Dictionary<(int, int, int), EdgeColorSpec>(edgeColorSpecs);
+            _transientEdgeColorModeOverride = PlanetMeshSettings.EdgeColorMode.TectonicFailure;
+            RefreshCurrentVisualization();
         }
         
         /// <summary>
@@ -505,10 +498,8 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public void ClearVisualization() {
             ClearCustomEdgeColors();
-            _edgeColorMode = PlanetMeshSettings.EdgeColorMode.FlatColor;
-            
-            var planetSettings = PlanetSettings.GetInstance();
-            UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+            _transientEdgeColorModeOverride = null;
+            RefreshCurrentVisualization();
         }
 
         /// <summary>
@@ -563,12 +554,11 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="cellColors">Dictionary mapping cell indices to cluster colors.</param>
         public void ApplyClusterVisualization(Dictionary<int, Color> cellColors) {
-            _clusterColors = cellColors != null ? new Dictionary<int, Color>(cellColors) : new Dictionary<int, Color>();
-            _colorMode = PlanetMeshSettings.CellColorMode.Clustering;
-            _usePlanetSettings = false; // Use local color mode for clustering
-            
-            // Just update colors, don't regenerate geometry
-            UpdateMeshColors();
+            _transientCellFillColors = cellColors != null
+                ? new Dictionary<int, Color>(cellColors)
+                : new Dictionary<int, Color>();
+            _transientCellColorModeOverride = PlanetMeshSettings.CellColorMode.Clustering;
+            RefreshCurrentVisualization();
         }
         
         /// <summary>
@@ -576,11 +566,9 @@ namespace Basanos.Runtime.Planet {
         /// Only updates vertex colors without regenerating mesh geometry.
         /// </summary>
         public void ClearClusterVisualization() {
-            _clusterColors = null;
-            _usePlanetSettings = true; // Restore planet settings
-            
-            // Just update colors, don't regenerate geometry
-            UpdateMeshColors();
+            _transientCellFillColors = null;
+            _transientCellColorModeOverride = null;
+            RefreshCurrentVisualization();
         }
         
         /// <summary>
@@ -599,25 +587,29 @@ namespace Basanos.Runtime.Planet {
             
             var dual = _cellCollection.Dual;
             int resolution = dual.Resolution;
-            const int InnerEdgeCount = 5;
+            GridColorSurfaceState surfaceState = BuildFeatureSurfaceState(dual, resolution);
+            if (surfaceState == null) {
+                return;
+            }
+
+            int edgeBandCount = Mathf.Max(1, surfaceState.EdgeBandCount);
             
             foreach (var cellIndex in _cellCollection.Set) {
                 var cell = dual.GetCell(cellIndex);
                 if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) continue;
                 
                 int boundaryCount = cell.Boundary.Count;
-                Color cellColor = GetCellColor(cellIndex, resolution, dual);
+                Color cellColor = ResolveCellFillColor(surfaceState, cellIndex);
                 
                 // Update edge triangle colors
                 if (_cellToVertexStart != null && _cellToVertexStart.TryGetValue(cellIndex, out int edgeStart)) {
                     int vertexIndex = edgeStart;
                     
                     for (int i = 0; i < boundaryCount; i++) {
-                        int nextI = (i + 1) % boundaryCount;
-                        int neighbourIndex = nextI;
+                        int edgeSlot = (i + 1) % boundaryCount;
                         
-                        for (int innerEdgeIndex = 0; innerEdgeIndex < InnerEdgeCount; innerEdgeIndex++) {
-                            Color edgeColor = GetEdgeColor(cellIndex, neighbourIndex, innerEdgeIndex, InnerEdgeCount, cellColor);
+                        for (int bandIndex = 0; bandIndex < edgeBandCount; bandIndex++) {
+                            Color edgeColor = ResolveDirectedEdgeBandColor(surfaceState, cellIndex, edgeSlot, bandIndex, cellColor);
                             
                             // 2 triangles × 3 vertices = 6 vertices per inner edge band
                             for (int v = 0; v < 6 && vertexIndex < colors.Length; v++, vertexIndex++) {
@@ -639,6 +631,7 @@ namespace Basanos.Runtime.Planet {
             }
             
             mesh.colors = colors;
+            UpdateMaterialColors();
         }
 
         #endregion
@@ -655,13 +648,6 @@ namespace Basanos.Runtime.Planet {
                 Debug.LogWarning($"Feature {Feature?.ID} has invalid polygon (need at least one polygon).");
                 return;
             }
-            
-            // Check mesh mode - use raw polygon triangulation if requested
-            if (_meshMode == PlanetMeshSettings.FeatureMeshMode.RawPolygons) {
-                GenerateMeshFromRawPolygons(sphereRadius);
-                return;
-            }
-
             // Create CellCollection from all feature polygons (via cache)
             _cellCollection = FeatureDataCache.GetCellCollection(Feature, resolution);
             if (_cellCollection == null) {
@@ -669,8 +655,23 @@ namespace Basanos.Runtime.Planet {
                 return;
             }
 
+            List<CellCollection.ContourCorridor> contourCorridors = FeatureDataCache.GetContourCorridors(Feature, resolution);
+            _cellCollection.Boundary = FeatureDataCache.GetPrimaryBoundaryLoop(Feature, resolution);
+
             var dual = _cellCollection.Dual;
+            GridColorSurfaceState surfaceState = BuildFeatureSurfaceState(dual, resolution);
+            if (surfaceState == null) {
+                return;
+            }
+
+            if (_meshMode == PlanetMeshSettings.FeatureMeshMode.RawPolygons) {
+                GenerateMeshFromRawPolygons(sphereRadius, surfaceState, contourCorridors);
+                return;
+            }
+
             var spec = new MeshSpec();
+            VisualizationContext visualizationContext = VisualizationService.GetCurrentContext();
+            bool isMollweide = visualizationContext.IsMollweide;
             
             // Track cell to vertex mapping for stress visualization
             _cellToVertexStart = new Dictionary<int, int>();
@@ -682,29 +683,35 @@ namespace Basanos.Runtime.Planet {
 
                 var centre = cell.Centre;
                 int boundaryCount = cell.Boundary.Count;
-                Color cellColor = GetCellColor(cellIndex, resolution, dual); // Get the cell color based on current color mode
+                Color cellColor = ResolveCellFillColor(surfaceState, cellIndex);
+
+                if (isMollweide) {
+                    GenerateMollweideCellMesh(cellIndex, centre, cell.Boundary, sphereRadius, cellColor, surfaceState, spec);
+                    continue;
+                }
                 
-                // Pre-compute boundary positions for E rings
-                // This divides _edgeInsetDistance into E equal parts for E inner edges
-                const int InnerEdgeCount = 1; // E
-                var rings = new List<Vector3>[InnerEdgeCount + 1];
-                for (int r = 0; r <= InnerEdgeCount; r++) rings[r] = new List<Vector3>(boundaryCount);
+                int edgeBandCount = Mathf.Max(1, surfaceState.EdgeBandCount);
+                float internalBandWidthFraction = ResolveInternalEdgeBandWidthFraction(edgeBandCount);
+                double totalInternalBandInsetFraction = internalBandWidthFraction * edgeBandCount;
+                var rings = new List<Vector3>[edgeBandCount + 1];
+                for (int ringIndex = 0; ringIndex <= edgeBandCount; ringIndex++) {
+                    rings[ringIndex] = new List<Vector3>(boundaryCount);
+                }
 
                 for (int i = 0; i < boundaryCount; i++) {
                     var boundaryPoint = cell.Boundary[i];
-
-                    // Calculate arc distance (cell radius) for t interpolation
-                    double arcDistance = Math.Acos(Math.Clamp(Double3.Dot(boundaryPoint, centre), -1.0, 1.0));
-                    // double tFullInset = Math.Clamp(_edgeInsetDistance / arcDistance, 0, 1);
-                    double tFullInset = Math.Clamp(_edgeInsetPercentage, 0, 1);
+                    double tFullInset = Math.Clamp(totalInternalBandInsetFraction, 0d, 1d);
                     
-                    for (int r = 0; r <= InnerEdgeCount; r++) {
-                        Double3 ringPoint = boundaryPoint; // (r == 0) -> ringPoint = boundaryPoint; // Outer (on the boundary)
-
-                        // Ring X: X/E of the way to inner
-                        if (r > 0) ringPoint = Double3.SlerpUnclamped(boundaryPoint, centre, tFullInset * (r / (double)InnerEdgeCount));
+                    for (int ringIndex = 0; ringIndex <= edgeBandCount; ringIndex++) {
+                        Double3 ringPoint = boundaryPoint;
+                        if (ringIndex > 0) {
+                            ringPoint = Double3.SlerpUnclamped(
+                                boundaryPoint,
+                                centre,
+                                tFullInset * (ringIndex / (double)edgeBandCount));
+                        }
                         
-                        rings[r].Add(ProjectVertex(ringPoint, sphereRadius));
+                        rings[ringIndex].Add(ProjectVertex(ringPoint, sphereRadius));
                     }
                 }
                 
@@ -719,16 +726,13 @@ namespace Basanos.Runtime.Planet {
                     
                     var ringPositions = rings.Select(ring => new List<Vector3> { ring[i], ring[nextI] }).ToList();
                     
-                    // Generate 3 quads (6 triangles) for this edge - one for each inner edge index
-                    for (int innerEdgeIndex = 0; innerEdgeIndex < InnerEdgeCount; innerEdgeIndex++) {
-                        var outerRingA = ringPositions[innerEdgeIndex][0];
-                        var outerRingB = ringPositions[innerEdgeIndex][1];
-                        var innerRingA = ringPositions[innerEdgeIndex + 1][0];
-                        var innerRingB = ringPositions[innerEdgeIndex + 1][1];
+                    for (int bandIndex = 0; bandIndex < edgeBandCount; bandIndex++) {
+                        var outerRingA = ringPositions[bandIndex][0];
+                        var outerRingB = ringPositions[bandIndex][1];
+                        var innerRingA = ringPositions[bandIndex + 1][0];
+                        var innerRingB = ringPositions[bandIndex + 1][1];
                         
-                        // Get edge color based on current edge color mode and inner edge index
-                        Color edgeColor = GetEdgeColor(cellIndex, neighbourIndex, innerEdgeIndex, InnerEdgeCount, cellColor);
-                        // edgeColor = cellColor;
+                        Color edgeColor = ResolveDirectedEdgeBandColor(surfaceState, cellIndex, neighbourIndex, bandIndex, cellColor);
                         
                         spec.AddTriangle(outerRingA, innerRingA, outerRingB, edgeColor);
                         spec.AddTriangle(outerRingB, innerRingA, innerRingB, edgeColor);
@@ -739,17 +743,19 @@ namespace Basanos.Runtime.Planet {
                 _cellToInnerVertexStart[cellIndex] = spec.Vertices.Count;
                 
                 // Build inner hexagon triangles (fan triangulation) - each triangle gets its own vertices
-                for (int i = 1; i < boundaryCount - 1; i++) {
-                    var v0 = rings[InnerEdgeCount][0];
-                    var v1 = rings[InnerEdgeCount][i + 1];
-                    var v2 = rings[InnerEdgeCount][i];
+                if (Feature.UseFillColor) {
+                    for (int i = 1; i < boundaryCount - 1; i++) {
+                        var v0 = rings[edgeBandCount][0];
+                        var v1 = rings[edgeBandCount][i + 1];
+                        var v2 = rings[edgeBandCount][i];
 
-                    spec.AddTriangle(v0, v1, v2, cellColor);
+                        spec.AddTriangle(v0, v1, v2, cellColor);
+                    }
                 }
             }
             
             // Build external border around the entire feature
-            BuildExternalBorder(sphereRadius, spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
+            BuildExternalBorder(contourCorridors, sphereRadius, spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
 
             if (spec.Triangles.Count == 0) {
                 Debug.LogWarning($"Feature {Feature.ID} generated an empty mesh.");
@@ -766,103 +772,781 @@ namespace Basanos.Runtime.Planet {
         /// Builds the external border quads around the feature boundary.
         /// Uses alpha=0.5 for border vertices (shader uses _BorderColor).
         /// </summary>
-        void BuildExternalBorder(float sphereRadius, List<Vector3> vertices, List<Vector3> normals, List<Color> colors, List<int> triangles) {
-            if (_cellCollection == null || _cellCollection.Set.Count == 0) return;
-            
-            // Trace the boundary and get contour
-            _cellCollection.Boundary = _cellCollection.TraceBoundary(true);
-            if (_cellCollection.Boundary == null || _cellCollection.Boundary.Count < 3) return;
-            
-            var contour = _cellCollection._TraceContour(true, 1);
-            if (contour == null || contour.Count < 3) return;
-            
-            // Border color with alpha=0.5 (shader interprets as border)
-            Color borderColor = new Color(0, 0, 0, 0.5f);
-            
-            // Build border quads for each contour edge
-            for (int i = 0; i < contour.Count; i++) {
-                var a = contour[i];
-                var b = contour[(i + 1) % contour.Count];
-                
-                // Outer positions (on the boundary)
-                var outerA = ProjectVertex(a.Centroid, sphereRadius);
-                var outerB = ProjectVertex(b.Centroid, sphereRadius);
-                
-                // Compute inset positions (slerp towards offset)
-                double arcDistanceA = Math.Acos(Math.Clamp(Double3.Dot(a.Centroid, a.Offset), -1.0, 1.0));
-                // double ta = Math.Clamp(_edgeInsetDistance / arcDistanceA, 0, 1);
-                double ta = Math.Clamp(_edgeInsetPercentage, 0, 1);
-                var insetA = Double3.SlerpUnclamped(a.Centroid, a.Offset, ta);
-                var innerA = ProjectVertex(insetA, sphereRadius);
-                
-                double arcDistanceB = Math.Acos(Math.Clamp(Double3.Dot(b.Centroid, b.Offset), -1.0, 1.0));
-                // double tb = Math.Clamp(_edgeInsetDistance / arcDistanceB, 0, 1);
-                double tb = Math.Clamp(_edgeInsetPercentage, 0, 1);
-                var insetB = Double3.SlerpUnclamped(b.Centroid, b.Offset, tb);
-                var innerB = ProjectVertex(insetB, sphereRadius);
-                
-                // Triangle 1: outerA, outerB, innerA (all border color)
-                int triStart = vertices.Count;
-                vertices.Add(outerA);
-                vertices.Add(outerB);
-                vertices.Add(innerA);
-                normals.Add(outerA.normalized);
-                normals.Add(outerB.normalized);
-                normals.Add(innerA.normalized);
-                colors.Add(borderColor);
-                colors.Add(borderColor);
-                colors.Add(borderColor);
-                triangles.Add(triStart);
-                triangles.Add(triStart + 1);
-                triangles.Add(triStart + 2);
-                
-                // Triangle 2: outerB, innerB, innerA (all border color)
-                triStart = vertices.Count;
-                vertices.Add(outerB);
-                vertices.Add(innerB);
-                vertices.Add(innerA);
-                normals.Add(outerB.normalized);
-                normals.Add(innerB.normalized);
-                normals.Add(innerA.normalized);
-                colors.Add(borderColor);
-                colors.Add(borderColor);
-                colors.Add(borderColor);
-                triangles.Add(triStart);
-                triangles.Add(triStart + 1);
-                triangles.Add(triStart + 2);
+        void BuildExternalBorder(
+            IReadOnlyList<CellCollection.ContourCorridor> contourCorridors,
+            float sphereRadius,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Color> colors,
+            List<int> triangles) {
+            if (!Feature.UseBorderColor) return;
+            if (contourCorridors == null || contourCorridors.Count == 0) return;
+
+            List<FeatureBorderContourBuilder.FeatureBorderBandLoop> borderBands =
+                FeatureBorderContourBuilder.BuildBorderBands(contourCorridors, Feature.BorderContourMode, _perimeterRibbonWidthFraction);
+            if (borderBands.Count == 0) return;
+
+            if (VisualizationService.GetCurrentContext().IsMollweide) {
+                BuildExternalBorderMollweide(borderBands, vertices, normals, colors, triangles);
+                return;
             }
+
+            Color borderColor = new Color(0, 0, 0, 0.5f);
+
+            for (int bandIndex = 0; bandIndex < borderBands.Count; bandIndex++) {
+                IReadOnlyList<Double3> outerPoints = borderBands[bandIndex].OuterLoop.Points;
+                IReadOnlyList<Double3> innerPoints = borderBands[bandIndex].InnerLoop.Points;
+                int boundaryCount = Math.Min(outerPoints.Count, innerPoints.Count);
+                if (boundaryCount < 3) continue;
+
+                for (int i = 0; i < boundaryCount; i++) {
+                    int nextI = (i + 1) % boundaryCount;
+                    Vector3 outerA = ProjectVertex(outerPoints[i], sphereRadius);
+                    Vector3 outerB = ProjectVertex(outerPoints[nextI], sphereRadius);
+                    Vector3 innerA = ProjectVertex(innerPoints[i], sphereRadius);
+                    Vector3 innerB = ProjectVertex(innerPoints[nextI], sphereRadius);
+
+                    AddSphericalBorderTriangle(outerA, outerB, innerA, borderColor, vertices, normals, colors, triangles);
+                    AddSphericalBorderTriangle(outerB, innerB, innerA, borderColor, vertices, normals, colors, triangles);
+                }
+            }
+        }
+
+        void GenerateMollweideCellMesh(
+            int cellIndex,
+            Double3 centre,
+            List<Double3> boundary,
+            float sphereRadius,
+            Color cellColor,
+            GridColorSurfaceState surfaceState,
+            MeshSpec spec) {
+            if (boundary == null || boundary.Count < 3) return;
+
+            int edgeBandCount = Mathf.Max(1, surfaceState.EdgeBandCount);
+            float internalBandWidthFraction = ResolveInternalEdgeBandWidthFraction(edgeBandCount);
+            VisualizationContext visualizationContext = VisualizationService.GetCurrentContext();
+            ProjectedPolygonSet projectedCell = VisualizationService.ProjectPolygon(
+                visualizationContext,
+                centre,
+                boundary,
+                new ProjectedShapeOptions(VisualizationLayer.Feature));
+
+            bool recordedEdgeStart = false;
+            bool recordedInnerStart = false;
+
+            for (int pieceIndex = 0; pieceIndex < projectedCell.Pieces.Count; pieceIndex++) {
+                CanonicalProjectedPiece outerPiece = GetCanonicalMollweidePiece(projectedCell.Pieces[pieceIndex]);
+                if (outerPiece.Boundary.Count < 3) continue;
+
+                if (!recordedEdgeStart) {
+                    _cellToVertexStart[cellIndex] = spec.Vertices.Count;
+                    recordedEdgeStart = true;
+                }
+
+                Vector3 pieceCenter = CalculateCentroid2D(outerPiece.Boundary);
+                var projectedBoundaries = new List<Vector3>[edgeBandCount + 1];
+                for (int ringIndex = 0; ringIndex <= edgeBandCount; ringIndex++) {
+                    float insetT = Mathf.Clamp01(internalBandWidthFraction * ringIndex);
+                    projectedBoundaries[ringIndex] = BuildProjectedInsetBoundary(outerPiece.Boundary, pieceCenter, insetT);
+                }
+
+                int boundaryCount = outerPiece.Boundary.Count;
+                if (boundaryCount < 3) continue;
+
+                float fillFacingSign = GetFillFacingTriangleAreaSign(outerPiece.Boundary);
+                for (int i = 0; i < boundaryCount; i++) {
+                    int nextI = (i + 1) % boundaryCount;
+                    int edgeSlot = ResolveProjectedCellEdgeSlot(outerPiece.SourceIndices, i, boundary.Count);
+
+                    for (int bandIndex = 0; bandIndex < edgeBandCount; bandIndex++) {
+                        IReadOnlyList<Vector3> outerBoundary = projectedBoundaries[bandIndex];
+                        IReadOnlyList<Vector3> innerBoundary = projectedBoundaries[bandIndex + 1];
+                        Color edgeColor = ResolveDirectedEdgeBandColor(surfaceState, cellIndex, edgeSlot, bandIndex, cellColor);
+
+                        AddFlatTriangleWorld(outerBoundary[i], innerBoundary[i], outerBoundary[nextI], edgeColor,
+                            fillFacingSign,
+                            spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
+                        AddFlatTriangleWorld(outerBoundary[nextI], innerBoundary[i], innerBoundary[nextI], edgeColor,
+                            fillFacingSign,
+                            spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
+                    }
+                }
+
+                if (!recordedInnerStart) {
+                    _cellToInnerVertexStart[cellIndex] = spec.Vertices.Count;
+                    recordedInnerStart = true;
+                }
+
+                if (!Feature.UseFillColor) continue;
+
+                IReadOnlyList<Vector3> fillBoundary = projectedBoundaries[edgeBandCount];
+                Vector3 innerCenter = CalculateCentroid2D(fillBoundary);
+                for (int i = 0; i < boundaryCount; i++) {
+                    int nextI = (i + 1) % boundaryCount;
+                    AddFlatTriangleWorld(innerCenter, fillBoundary[nextI], fillBoundary[i], cellColor,
+                        fillFacingSign,
+                        spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
+                }
+            }
+        }
+
+        void BuildExternalBorderMollweide(
+            IReadOnlyList<FeatureBorderContourBuilder.FeatureBorderBandLoop> borderBands,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Color> colors,
+            List<int> triangles) {
+            Color borderColor = new Color(0, 0, 0, 0.5f);
+            VisualizationContext visualizationContext = VisualizationService.GetCurrentContext();
+
+            for (int bandIndex = 0; bandIndex < borderBands.Count; bandIndex++) {
+                IReadOnlyList<Double3> outerSpherePoints = borderBands[bandIndex].OuterLoop.Points;
+                IReadOnlyList<Double3> innerSpherePoints = borderBands[bandIndex].InnerLoop.Points;
+                if (outerSpherePoints.Count < 3 || innerSpherePoints.Count < 3) continue;
+
+                int boundaryCount = Math.Min(outerSpherePoints.Count, innerSpherePoints.Count);
+                for (int i = 0; i < boundaryCount; i++) {
+                    int nextI = (i + 1) % boundaryCount;
+                    AddMollweideBorderSegment(
+                        visualizationContext,
+                        outerSpherePoints[i],
+                        outerSpherePoints[nextI],
+                        innerSpherePoints[i],
+                        innerSpherePoints[nextI],
+                        borderColor,
+                        vertices,
+                        normals,
+                        colors,
+                        triangles);
+                }
+            }
+        }
+
+        static void AddMollweideBorderSegment(
+            VisualizationContext visualizationContext,
+            Double3 outerStart,
+            Double3 outerEnd,
+            Double3 innerStart,
+            Double3 innerEnd,
+            Color borderColor,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Color> colors,
+            List<int> triangles) {
+            List<double> parameters = BuildSharedProjectionCutParameters(
+                visualizationContext,
+                outerStart,
+                outerEnd,
+                innerStart,
+                innerEnd);
+            if (parameters.Count < 2) {
+                return;
+            }
+
+            for (int parameterIndex = 0; parameterIndex < parameters.Count - 1; parameterIndex++) {
+                double fromT = parameters[parameterIndex];
+                double toT = parameters[parameterIndex + 1];
+                if (toT - fromT <= 1e-6d) {
+                    continue;
+                }
+
+                Double3 outerA = Double3.Slerp(outerStart, outerEnd, fromT).normalized;
+                Double3 outerB = Double3.Slerp(outerStart, outerEnd, toT).normalized;
+                Double3 innerA = Double3.Slerp(innerStart, innerEnd, fromT).normalized;
+                Double3 innerB = Double3.Slerp(innerStart, innerEnd, toT).normalized;
+
+                if (!TryProjectMollweideSideSegment(visualizationContext, outerA, outerB, out Vector3 projectedOuterA, out Vector3 projectedOuterB) ||
+                    !TryProjectMollweideSideSegment(visualizationContext, innerA, innerB, out Vector3 projectedInnerA, out Vector3 projectedInnerB)) {
+                    continue;
+                }
+
+                AddFlatTriangleWorldDoubleSided(
+                    projectedOuterA,
+                    projectedInnerA,
+                    projectedOuterB,
+                    borderColor,
+                    vertices,
+                    normals,
+                    colors,
+                    triangles);
+                AddFlatTriangleWorldDoubleSided(
+                    projectedOuterB,
+                    projectedInnerA,
+                    projectedInnerB,
+                    borderColor,
+                    vertices,
+                    normals,
+                    colors,
+                    triangles);
+            }
+        }
+
+        static List<double> BuildSharedProjectionCutParameters(
+            VisualizationContext visualizationContext,
+            Double3 outerStart,
+            Double3 outerEnd,
+            Double3 innerStart,
+            Double3 innerEnd) {
+            List<double> parameters = new() { 0d, 1d };
+            AppendProjectionCutParameters(parameters, visualizationContext, outerStart, outerEnd);
+            AppendProjectionCutParameters(parameters, visualizationContext, innerStart, innerEnd);
+            parameters.Sort();
+
+            List<double> unique = new(parameters.Count);
+            for (int index = 0; index < parameters.Count; index++) {
+                double parameter = parameters[index];
+                if (unique.Count == 0 || Math.Abs(unique[^1] - parameter) > 1e-5d) {
+                    unique.Add(parameter);
+                }
+            }
+
+            return unique;
+        }
+
+        static void AppendProjectionCutParameters(
+            List<double> parameters,
+            VisualizationContext visualizationContext,
+            Double3 segmentStart,
+            Double3 segmentEnd) {
+            Double3 rotatedStart = RotateIntoMollweideFrame(segmentStart, visualizationContext);
+            Double3 rotatedEnd = RotateIntoMollweideFrame(segmentEnd, visualizationContext);
+            TryAddProjectionCutParameter(parameters, rotatedStart, rotatedEnd, tryPole: true);
+            TryAddProjectionCutParameter(parameters, rotatedStart, rotatedEnd, tryPole: false);
+        }
+
+        static void TryAddProjectionCutParameter(
+            List<double> parameters,
+            Double3 rotatedStart,
+            Double3 rotatedEnd,
+            bool tryPole) {
+            bool crosses = tryPole
+                ? Sphere.CrossesPole(rotatedStart, rotatedEnd)
+                : Sphere.SegmentCrossesAntimeridian(rotatedStart, rotatedEnd);
+            if (!crosses) {
+                return;
+            }
+
+            bool found = tryPole
+                ? Sphere.TryMinorArcPoleIntersection(rotatedStart, rotatedEnd, out Double3 cutPoint)
+                : Sphere.TryMinorArcAntiMeridianIntersection(rotatedStart, rotatedEnd, out cutPoint);
+            if (!found) {
+                return;
+            }
+
+            double totalAngle = Sphere.AngleBetween(rotatedStart, rotatedEnd);
+            if (totalAngle <= 1e-12d) {
+                return;
+            }
+
+            double t = Sphere.AngleBetween(rotatedStart, cutPoint) / totalAngle;
+            if (t <= 1e-6d || t >= 1d - 1e-6d) {
+                return;
+            }
+
+            for (int i = 0; i < parameters.Count; i++) {
+                if (Math.Abs(parameters[i] - t) <= 1e-5d) {
+                    return;
+                }
+            }
+
+            parameters.Add(t);
+        }
+
+        static bool TryProjectMollweideSideSegment(
+            VisualizationContext visualizationContext,
+            Double3 start,
+            Double3 end,
+            out Vector3 projectedStart,
+            out Vector3 projectedEnd) {
+            Double3 rotatedStart = RotateIntoMollweideFrame(start, visualizationContext);
+            Double3 rotatedEnd = RotateIntoMollweideFrame(end, visualizationContext);
+            Double3 rotatedMidpoint = Double3.Slerp(rotatedStart, rotatedEnd, 0.5d).normalized;
+            Vector2 mapStart = ProjectRotatedMollweidePoint(rotatedStart, rotatedMidpoint, rotatedEnd);
+            Vector2 mapEnd = ProjectRotatedMollweidePoint(rotatedEnd, rotatedStart, rotatedMidpoint);
+            projectedStart = VisualizationLayering.ProjectMapPoint(visualizationContext, mapStart, VisualizationLayer.Feature);
+            projectedEnd = VisualizationLayering.ProjectMapPoint(visualizationContext, mapEnd, VisualizationLayer.Feature);
+            return true;
+        }
+
+        static Vector2 ProjectRotatedMollweidePoint(Double3 point, Double3 previous, Double3 next) {
+            Double3 normalized = point.normalized;
+            double latitude = Math.Asin(Math.Clamp(normalized.y, -1d, 1d));
+            if (Sphere.IsOnPole(normalized)) {
+                return Mollweide.Project(latitude, 0d);
+            }
+
+            double longitude = LongitudeRadians(normalized);
+            if (Sphere.IsOnAntimeridian(normalized) || IsNearAntimeridian(longitude)) {
+                longitude = ResolveLocalAntimeridianLongitude(previous, next);
+            }
+
+            return Mollweide.Project(latitude, longitude);
+        }
+
+        static double ResolveLocalAntimeridianLongitude(Double3 previous, Double3 next) {
+            int sign = TryResolveLongitudeSign(previous, out int previousSign)
+                ? previousSign
+                : TryResolveLongitudeSign(next, out int nextSign)
+                    ? nextSign
+                    : 1;
+
+            return sign * (Math.PI - 1e-9d);
+        }
+
+        static bool TryResolveLongitudeSign(Double3 point, out int sign) {
+            Double3 normalized = point.normalized;
+            if (Sphere.IsOnPole(normalized)) {
+                sign = 0;
+                return false;
+            }
+
+            double longitude = LongitudeRadians(normalized);
+            if (IsNearAntimeridian(longitude)) {
+                sign = normalized.x >= 0d ? 1 : -1;
+                return Math.Abs(normalized.x) > 1e-9d;
+            }
+
+            sign = longitude >= 0d ? 1 : -1;
+            return true;
+        }
+
+        static double LongitudeRadians(Double3 point) {
+            double longitude = Math.Atan2(point.z, point.x) + Math.PI * 0.5d;
+            return NormalizeLongitudeRadians(longitude);
+        }
+
+        static double NormalizeLongitudeRadians(double longitude) {
+            double twoPi = Math.PI * 2d;
+            longitude = longitude - Math.Floor((longitude + Math.PI) / twoPi) * twoPi;
+            if (longitude < -Math.PI) {
+                longitude += twoPi;
+            }
+
+            if (longitude >= Math.PI) {
+                longitude -= twoPi;
+            }
+
+            return longitude;
+        }
+
+        static bool IsNearAntimeridian(double longitude) {
+            return Math.Abs(Math.Abs(longitude) - Math.PI) < 1e-8d;
+        }
+
+        static Double3 RotateIntoMollweideFrame(Double3 direction, VisualizationContext visualizationContext) {
+            Double3 normalized = direction.normalized;
+            if (Math.Abs(visualizationContext.CentralMeridianOffsetRadians) >= 1e-12d) {
+                normalized = Mollweide.RotateAroundYRadians(normalized, -visualizationContext.CentralMeridianOffsetRadians);
+            }
+
+            return Math.Abs(visualizationContext.EquatorOffsetRadians) < 1e-12d
+                ? normalized
+                : Mollweide.RotateAroundXRadians(normalized, -visualizationContext.EquatorOffsetRadians);
+        }
+
+        static Vector3 CalculateCentroid2D(IReadOnlyList<Vector3> boundary) {
+            if (boundary == null || boundary.Count == 0) return Vector3.zero;
+
+            Vector3 sum = Vector3.zero;
+            for (int i = 0; i < boundary.Count; i++) {
+                sum += boundary[i];
+            }
+
+            return sum / boundary.Count;
+        }
+
+        static List<Vector3> BuildProjectedInsetBoundary(
+            IReadOnlyList<Vector3> boundary,
+            Vector3 center,
+            float insetT) {
+            List<Vector3> insetBoundary = new(boundary?.Count ?? 0);
+            if (boundary == null) return insetBoundary;
+
+            for (int i = 0; i < boundary.Count; i++) {
+                insetBoundary.Add(Vector3.Lerp(boundary[i], center, insetT));
+            }
+
+            return insetBoundary;
+        }
+
+        static int ResolveProjectedCellEdgeSlot(
+            IReadOnlyList<int> sourceIndices,
+            int segmentStartIndex,
+            int sourceBoundaryCount) {
+            if (sourceBoundaryCount <= 0 || sourceIndices == null || sourceIndices.Count == 0) {
+                return 0;
+            }
+
+            int currentSource = GetProjectedSourceIndex(sourceIndices, segmentStartIndex);
+            int nextSource = GetProjectedSourceIndex(sourceIndices, segmentStartIndex + 1);
+            if (nextSource >= 0) {
+                return nextSource % sourceBoundaryCount;
+            }
+
+            if (currentSource >= 0) {
+                return (currentSource + 1) % sourceBoundaryCount;
+            }
+
+            return 0;
+        }
+
+        static int GetProjectedSourceIndex(IReadOnlyList<int> sourceIndices, int index) {
+            if (sourceIndices == null || sourceIndices.Count == 0) {
+                return -1;
+            }
+
+            int wrappedIndex = index % sourceIndices.Count;
+            if (wrappedIndex < 0) {
+                wrappedIndex += sourceIndices.Count;
+            }
+
+            return sourceIndices[wrappedIndex];
+        }
+
+        readonly struct CanonicalProjectedPiece {
+            public CanonicalProjectedPiece(List<Vector3> boundary, List<int> sourceIndices) {
+                Boundary = boundary ?? new List<Vector3>();
+                SourceIndices = sourceIndices ?? new List<int>();
+            }
+
+            public List<Vector3> Boundary { get; }
+            public List<int> SourceIndices { get; }
+        }
+
+        static CanonicalProjectedPiece GetCanonicalMollweidePiece(
+            ProjectedPolygonSet.Piece piece,
+            IReadOnlyList<int> sourceIndexRemap = null) {
+            List<Vector3> boundary = piece.WorldVertices?.ToList() ?? new List<Vector3>();
+            List<int> sourceIndices = CopyProjectedPieceSourceIndices(piece, boundary.Count, sourceIndexRemap);
+
+            if (boundary.Count >= 3 && CalculateSignedArea2D(boundary) < 0f) {
+                boundary.Reverse();
+                sourceIndices.Reverse();
+            }
+
+            return new CanonicalProjectedPiece(boundary, sourceIndices);
+        }
+
+        static float CalculateSignedArea2D(IReadOnlyList<Vector3> boundary) {
+            if (boundary == null || boundary.Count < 3) return 0f;
+
+            double area = 0d;
+            for (int i = 0; i < boundary.Count; i++) {
+                Vector3 current = boundary[i];
+                Vector3 next = boundary[(i + 1) % boundary.Count];
+                area += ((double)current.x * next.y) - ((double)next.x * current.y);
+            }
+
+            return (float)(0.5d * area);
+        }
+
+        static float GetFillFacingTriangleAreaSign(IReadOnlyList<Vector3> boundary) {
+            float boundaryArea = CalculateSignedArea2D(boundary);
+            if (Mathf.Approximately(boundaryArea, 0f)) return 0f;
+
+            return boundaryArea > 0f ? -1f : 1f;
+        }
+
+        static float CalculateSignedTriangleArea2D(Vector3 a, Vector3 b, Vector3 c) {
+            return 0.5f * (((b.x - a.x) * (c.y - a.y)) - ((c.x - a.x) * (b.y - a.y)));
+        }
+
+        static List<int> CopyProjectedPieceSourceIndices(
+            ProjectedPolygonSet.Piece piece,
+            int vertexCount,
+            IReadOnlyList<int> sourceIndexRemap = null) {
+            List<int> sourceIndices = piece.SourceIndices == null || piece.SourceIndices.Count != vertexCount
+                ? Enumerable.Range(0, vertexCount).ToList()
+                : piece.SourceIndices.ToList();
+
+            if (sourceIndexRemap == null || sourceIndexRemap.Count == 0) {
+                return sourceIndices;
+            }
+
+            for (int index = 0; index < sourceIndices.Count; index++) {
+                int sourceIndex = sourceIndices[index];
+                if (sourceIndex < 0) {
+                    continue;
+                }
+
+                if (sourceIndex >= sourceIndexRemap.Count) {
+                    sourceIndices[index] = -1;
+                    continue;
+                }
+
+                sourceIndices[index] = sourceIndexRemap[sourceIndex];
+            }
+
+            return sourceIndices;
+        }
+
+        static string BuildSourceIndexSignature(IReadOnlyList<int> sourceIndices, bool ignoreSeamMarkers = false) {
+            if (sourceIndices == null || sourceIndices.Count == 0) {
+                return string.Empty;
+            }
+
+            return ignoreSeamMarkers
+                ? string.Join(",", sourceIndices.Where(index => index >= 0))
+                : string.Join(",", sourceIndices);
+        }
+
+        static int CountSharedSourceIndices(IReadOnlyList<int> first, IReadOnlyList<int> second) {
+            if (first == null || second == null || first.Count == 0 || second.Count == 0) {
+                return 0;
+            }
+
+            HashSet<int> shared = new(first.Where(index => index >= 0));
+            shared.IntersectWith(second.Where(index => index >= 0));
+            return shared.Count;
+        }
+
+        static bool HasSeamSourceMarker(IReadOnlyList<int> sourceIndices) {
+            return sourceIndices != null && sourceIndices.Any(index => index < 0);
+        }
+
+        static List<Vector3> ResampleProjectedBoundary(IReadOnlyList<Vector3> boundary, int targetCount) {
+            List<Vector3> result = new();
+            if (boundary == null || boundary.Count == 0 || targetCount <= 0) {
+                return result;
+            }
+
+            if (boundary.Count == targetCount) {
+                return boundary.ToList();
+            }
+
+            if (boundary.Count == 1) {
+                for (int sampleIndex = 0; sampleIndex < targetCount; sampleIndex++) {
+                    result.Add(boundary[0]);
+                }
+
+                return result;
+            }
+
+            float[] cumulativeLengths = new float[boundary.Count + 1];
+            for (int index = 0; index < boundary.Count; index++) {
+                Vector3 a = boundary[index];
+                Vector3 b = boundary[(index + 1) % boundary.Count];
+                cumulativeLengths[index + 1] = cumulativeLengths[index] + Vector3.Distance(a, b);
+            }
+
+            float totalLength = cumulativeLengths[^1];
+            if (totalLength <= Mathf.Epsilon) {
+                for (int sampleIndex = 0; sampleIndex < targetCount; sampleIndex++) {
+                    result.Add(boundary[0]);
+                }
+
+                return result;
+            }
+
+            for (int sampleIndex = 0; sampleIndex < targetCount; sampleIndex++) {
+                float targetDistance = totalLength * sampleIndex / targetCount;
+                int segmentIndex = 0;
+                while (segmentIndex < boundary.Count - 1 && cumulativeLengths[segmentIndex + 1] < targetDistance) {
+                    segmentIndex++;
+                }
+
+                Vector3 segmentStart = boundary[segmentIndex];
+                Vector3 segmentEnd = boundary[(segmentIndex + 1) % boundary.Count];
+                float segmentStartDistance = cumulativeLengths[segmentIndex];
+                float segmentLength = cumulativeLengths[segmentIndex + 1] - segmentStartDistance;
+                float t = segmentLength <= Mathf.Epsilon ? 0f : (targetDistance - segmentStartDistance) / segmentLength;
+                result.Add(Vector3.Lerp(segmentStart, segmentEnd, t));
+            }
+
+            return result;
+        }
+
+        List<Vector3> ResolveMatchingProjectedBoundary(
+            IReadOnlyList<ProjectedPolygonSet.Piece> candidatePieces,
+            CanonicalProjectedPiece referencePiece,
+            Vector3 pieceCenter,
+            float fallbackLerpT,
+            IReadOnlyList<int> candidateSourceIndexRemap = null) {
+            if (candidatePieces != null) {
+                string referenceSignature = BuildSourceIndexSignature(referencePiece.SourceIndices);
+                string referenceDenseSignature = BuildSourceIndexSignature(referencePiece.SourceIndices, ignoreSeamMarkers: true);
+                bool referenceHasSeamMarker = HasSeamSourceMarker(referencePiece.SourceIndices);
+                CanonicalProjectedPiece? bestDenseMatch = null;
+                CanonicalProjectedPiece? bestOverlapMatch = null;
+                int bestOverlapCount = 0;
+
+                for (int pieceIndex = 0; pieceIndex < candidatePieces.Count; pieceIndex++) {
+                    CanonicalProjectedPiece candidatePiece = GetCanonicalMollweidePiece(
+                        candidatePieces[pieceIndex],
+                        candidateSourceIndexRemap);
+                    if (candidatePiece.Boundary.Count < 2) {
+                        continue;
+                    }
+
+                    if (BuildSourceIndexSignature(candidatePiece.SourceIndices) == referenceSignature) {
+                        return candidatePiece.Boundary.Count == referencePiece.Boundary.Count
+                            ? candidatePiece.Boundary
+                            : ResampleProjectedBoundary(candidatePiece.Boundary, referencePiece.Boundary.Count);
+                    }
+
+                    if (BuildSourceIndexSignature(candidatePiece.SourceIndices, ignoreSeamMarkers: true) == referenceDenseSignature) {
+                        bestDenseMatch = candidatePiece;
+                        continue;
+                    }
+
+                    int sharedSourceCount = CountSharedSourceIndices(referencePiece.SourceIndices, candidatePiece.SourceIndices);
+                    if (sharedSourceCount > bestOverlapCount) {
+                        bestOverlapCount = sharedSourceCount;
+                        bestOverlapMatch = candidatePiece;
+                    }
+                }
+
+                if (bestDenseMatch.HasValue) {
+                    return ResampleProjectedBoundary(bestDenseMatch.Value.Boundary, referencePiece.Boundary.Count);
+                }
+
+                if (!referenceHasSeamMarker && bestOverlapMatch.HasValue && bestOverlapCount >= 2) {
+                    return ResampleProjectedBoundary(bestOverlapMatch.Value.Boundary, referencePiece.Boundary.Count);
+                }
+            }
+
+            return referencePiece.Boundary.Select(point => Vector3.Lerp(point, pieceCenter, fallbackLerpT)).ToList();
+        }
+
+        static Double3 AverageNormalized(IReadOnlyList<Double3> points) {
+            if (points == null || points.Count == 0) return Double3.forward;
+
+            Double3 sum = Double3.zero;
+            for (int i = 0; i < points.Count; i++) {
+                sum += points[i];
+            }
+
+            return sum.sqrMagnitude > Double3.kEpsilon ? sum.normalized : points[0].normalized;
+        }
+
+        static void AddFlatTriangleWorld(
+            Vector3 a,
+            Vector3 b,
+            Vector3 c,
+            Color color,
+            float desiredAreaSign,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Color> colors,
+            List<int> triangles) {
+            if (!Mathf.Approximately(desiredAreaSign, 0f)) {
+                float actualAreaSign = CalculateSignedTriangleArea2D(a, b, c);
+                if (!Mathf.Approximately(actualAreaSign, 0f) && Mathf.Sign(actualAreaSign) != Mathf.Sign(desiredAreaSign)) {
+                    (b, c) = (c, b);
+                }
+            }
+
+            int triStart = vertices.Count;
+            vertices.Add(a);
+            vertices.Add(b);
+            vertices.Add(c);
+            normals.Add(Vector3.back);
+            normals.Add(Vector3.back);
+            normals.Add(Vector3.back);
+            colors.Add(color);
+            colors.Add(color);
+            colors.Add(color);
+            triangles.Add(triStart);
+            triangles.Add(triStart + 1);
+            triangles.Add(triStart + 2);
+        }
+
+        static void AddFlatTriangleWorldDoubleSided(
+            Vector3 a,
+            Vector3 b,
+            Vector3 c,
+            Color color,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Color> colors,
+            List<int> triangles) {
+            AddFlatTriangleWorld(
+                a,
+                b,
+                c,
+                color,
+                -1f,
+                vertices,
+                normals,
+                colors,
+                triangles);
+            AddFlatTriangleWorld(
+                a,
+                c,
+                b,
+                color,
+                1f,
+                vertices,
+                normals,
+                colors,
+                triangles);
+        }
+
+        static void AddSphericalBorderTriangle(
+            Vector3 a,
+            Vector3 b,
+            Vector3 c,
+            Color color,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Color> colors,
+            List<int> triangles) {
+            int triStart = vertices.Count;
+            vertices.Add(a);
+            vertices.Add(b);
+            vertices.Add(c);
+            normals.Add(a.normalized);
+            normals.Add(b.normalized);
+            normals.Add(c.normalized);
+            colors.Add(color);
+            colors.Add(color);
+            colors.Add(color);
+            triangles.Add(triStart);
+            triangles.Add(triStart + 1);
+            triangles.Add(triStart + 2);
         }
         
         /// <summary>
         /// Generates a mesh using Primal triangulation for interior, with boundary stitching.
         /// This is more efficient than adaptive subdivision as it reuses existing topology.
         /// </summary>
-        void GenerateMeshFromRawPolygons(float sphereRadius) {
+        void GenerateMeshFromRawPolygons(
+            float sphereRadius,
+            GridColorSurfaceState surfaceState,
+            IReadOnlyList<CellCollection.ContourCorridor> contourCorridors) {
             var spec = new MeshSpec();
-            Color featureColor = Feature.VisualColor;
-            
-            // Clear cell mappings since we're not using cells
-            _cellCollection = null;
+
             _cellToVertexStart = null;
             _cellToInnerVertexStart = null;
-            
-            // Get resolution from planet settings
-            int resolution = PlanetSettings.GetInstance().GetResolution();
-            var dual = Builder.GetOrBuild(resolution);
-            
-            foreach (var polygon in Feature.SphericalPolygons) {
-                if (polygon == null || polygon.Count < 3) continue;
-                GenerateDualBasedMesh(polygon, dual, sphereRadius, featureColor, spec);
+
+            if (_cellCollection != null) {
+                foreach (int cellIndex in _cellCollection.Set) {
+                    Cell cell = _cellCollection.Dual.GetCell(cellIndex);
+                    if (cell == null || cell.Boundary == null || cell.Boundary.Count < 3) {
+                        continue;
+                    }
+
+                    Color cellColor = ResolveCellFillColor(surfaceState, cellIndex);
+                    Vector3 center = ProjectVertex(cell.Centre, sphereRadius);
+                    for (int vertexIndex = 0; vertexIndex < cell.Boundary.Count; vertexIndex++) {
+                        int nextVertexIndex = (vertexIndex + 1) % cell.Boundary.Count;
+                        Vector3 boundaryA = ProjectVertex(cell.Boundary[vertexIndex], sphereRadius);
+                        Vector3 boundaryB = ProjectVertex(cell.Boundary[nextVertexIndex], sphereRadius);
+                        spec.AddTriangle(center, boundaryB, boundaryA, cellColor);
+                    }
+                }
             }
-            
+
+            BuildExternalBorder(contourCorridors, sphereRadius, spec.Vertices, spec.Normals, spec.Colors, spec.Triangles);
+
             if (spec.Triangles.Count == 0) {
                 Debug.LogWarning($"Feature {Feature.ID} generated an empty mesh from raw polygons.");
                 return;
             }
-            
+
             var mesh = spec.ToMesh($"FeatureMesh_{Feature.ID}_Raw");
             mesh.RecalculateBounds();
-            
+
             _meshFilter.sharedMesh = mesh;
         }
         
@@ -934,33 +1618,222 @@ namespace Basanos.Runtime.Planet {
             }
         }
         
-        /// <summary>
-        /// Computes the color for a cell based on the current color mode settings.
-        /// Uses planet settings if _usePlanetSettings is true, otherwise uses local _colorMode.
-        /// </summary>
-        /// <param name="cellIndex">The index of the cell.</param>
-        /// <param name="resolution">The grid resolution.</param>
-        /// <param name="dual">The dual mesh topology.</param>
-        /// <returns>The computed color for the cell.</returns>
-        Color GetCellColor(int cellIndex, int resolution, Dual dual) {
-            var colorMode = _usePlanetSettings 
-                ? PlanetSettings.GetInstance().GetColorMode() 
+        PlanetMeshSettings.CellColorMode ResolveRequestedCellColorMode(bool includeTransientOverride) {
+            if (includeTransientOverride && _transientCellColorModeOverride.HasValue) {
+                return _transientCellColorModeOverride.Value;
+            }
+
+            return _usePlanetSettings
+                ? PlanetSettings.GetInstance().GetColorMode()
                 : _colorMode;
-            
-            // Handle Clustering mode specially - use stored cluster colors
-            if (colorMode == PlanetMeshSettings.CellColorMode.Clustering) {
-                if (_clusterColors != null && _clusterColors.TryGetValue(cellIndex, out var clusterColor)) {
-                    return clusterColor;
+        }
+
+        PlanetMeshSettings.EdgeColorMode ResolveRequestedEdgeColorMode(bool includeTransientOverride) {
+            if (includeTransientOverride && _transientEdgeColorModeOverride.HasValue) {
+                return _transientEdgeColorModeOverride.Value;
+            }
+
+            return _edgeColorMode;
+        }
+
+        static float ResolveInternalEdgeBandWidthFraction(int edgeBandCount) {
+            try {
+                VisualizationContext context = VisualizationService.GetCurrentContext();
+                return PlanetMeshSurfaceMetadata.ResolveBorderBandWidthFraction(
+                    edgeBandCount,
+                    context.SharedGridEdgeBandWidthFraction);
+            } catch {
+                return PlanetMeshSurfaceMetadata.ResolveBorderBandWidthFraction(
+                    edgeBandCount,
+                    VisualizationSettings.DefaultSharedGridEdgeBandWidthFraction);
+            }
+        }
+
+        GridColorSurfaceState BuildFeatureSurfaceState(Dual dual, int resolution) {
+            if (dual?.Cells == null || _cellCollection?.Set == null) {
+                return null;
+            }
+
+            PlanetMeshSettings.CellColorMode requestedColorMode = ResolveRequestedCellColorMode(includeTransientOverride: false);
+            PlanetMeshSettings.CellColorMode resolvedRequestedColorMode =
+                GridColorModeCatalog.ResolveRuntimeBaseMode(requestedColorMode, out string requestedModeWarning);
+            PlanetMeshSettings.CellColorMode effectiveColorMode =
+                AnalysisVisualizationColorModeState.ResolveBaseColorMode(resolvedRequestedColorMode);
+            GridColorSurfaceState surfaceState = new(
+                resolution,
+                requestedColorMode,
+                effectiveColorMode,
+                dual.Cells.Length,
+                PlanetMeshSurfaceMetadata.MaxEdgeSlotsPerCell,
+                GridColorResolver.ResolveSharedEdgeBandCount());
+            if (!string.IsNullOrWhiteSpace(requestedModeWarning)) {
+                surfaceState.AddDiagnosticWarning(requestedModeWarning);
+            }
+
+            ApplyCellFillSurface(surfaceState, dual, resolution, effectiveColorMode, GridColorOverlayLayer.BaseSemanticColor, null);
+            ApplyEdgeBandSurface(
+                surfaceState,
+                dual,
+                ResolveRequestedEdgeColorMode(includeTransientOverride: false),
+                GridColorOverlayLayer.BaseSemanticColor,
+                null);
+
+            GridColorResolver.ApplyAnalysisSurface(surfaceState);
+
+            if (_transientCellColorModeOverride.HasValue || (_transientCellFillColors?.Count ?? 0) > 0) {
+                PlanetMeshSettings.CellColorMode transientRequestedColorMode = GridColorModeCatalog.ResolveRuntimeBaseMode(
+                    ResolveRequestedCellColorMode(includeTransientOverride: true),
+                    out string transientModeWarning,
+                    allowInternalOnly: true);
+                PlanetMeshSettings.CellColorMode transientEffectiveColorMode =
+                    AnalysisVisualizationColorModeState.ResolveBaseColorMode(transientRequestedColorMode);
+                if (!string.IsNullOrWhiteSpace(transientModeWarning)) {
+                    surfaceState.AddDiagnosticWarning(transientModeWarning);
                 }
-                // Fallback to default grey if no cluster color assigned
+                ApplyCellFillSurface(
+                    surfaceState,
+                    dual,
+                    resolution,
+                    transientEffectiveColorMode,
+                    GridColorOverlayLayer.FeatureLocalOverlay,
+                    _transientCellFillColors);
+            }
+
+            if (_transientEdgeColorModeOverride.HasValue || (_transientEdgeColorSpecs?.Count ?? 0) > 0) {
+                ApplyEdgeBandSurface(
+                    surfaceState,
+                    dual,
+                    ResolveRequestedEdgeColorMode(includeTransientOverride: true),
+                    GridColorOverlayLayer.FeatureLocalOverlay,
+                    _transientEdgeColorSpecs);
+            }
+
+            return surfaceState;
+        }
+
+        void ApplyCellFillSurface(
+            GridColorSurfaceState surfaceState,
+            Dual dual,
+            int resolution,
+            PlanetMeshSettings.CellColorMode colorMode,
+            GridColorOverlayLayer layer,
+            IReadOnlyDictionary<int, Color> transientFillColors) {
+            if (surfaceState == null || dual?.Cells == null || _cellCollection?.Set == null) {
+                return;
+            }
+
+            foreach (int cellIndex in _cellCollection.Set) {
+                if (cellIndex < 0 || cellIndex >= dual.Cells.Length) {
+                    continue;
+                }
+
+                Color color = colorMode == PlanetMeshSettings.CellColorMode.Clustering &&
+                              transientFillColors != null &&
+                              transientFillColors.TryGetValue(cellIndex, out Color transientClusterColor)
+                    ? transientClusterColor
+                    : colorMode == PlanetMeshSettings.CellColorMode.Clustering
+                        ? Color.grey
+                        : CellColor.Compute(dual, cellIndex, new CellColor.ComputeOptions {
+                            ColorMode = colorMode,
+                            Resolution = resolution
+                        });
+
+                surfaceState.ApplyCellFill(cellIndex, color, layer);
+            }
+        }
+
+        void ApplyEdgeBandSurface(
+            GridColorSurfaceState surfaceState,
+            Dual dual,
+            PlanetMeshSettings.EdgeColorMode edgeColorMode,
+            GridColorOverlayLayer layer,
+            IReadOnlyDictionary<(int, int, int), EdgeColorSpec> edgeColorSpecs) {
+            if (surfaceState == null || dual?.Neighbourhood == null || _cellCollection?.Set == null) {
+                return;
+            }
+
+            foreach (int cellIndex in _cellCollection.Set) {
+                if (cellIndex < 0 || cellIndex >= dual.Neighbourhood.Length || dual.Neighbourhood[cellIndex] == null) {
+                    continue;
+                }
+
+                Color cellColor = ResolveCellFillColor(surfaceState, cellIndex);
+                int edgeSlotCount = Math.Min(dual.Neighbourhood[cellIndex].Length, surfaceState.MaxEdgeSlotsPerCell);
+                for (int edgeSlot = 0; edgeSlot < edgeSlotCount; edgeSlot++) {
+                    for (int bandIndex = 0; bandIndex < surfaceState.EdgeBandCount; bandIndex++) {
+                        EdgeColorSpec spec = BuildEdgeColorSpec(
+                            edgeColorMode,
+                            cellIndex,
+                            edgeSlot,
+                            bandIndex,
+                            surfaceState.EdgeBandCount,
+                            cellColor,
+                            edgeColorSpecs);
+                        Color edgeColor = spec.Type == EdgeColorType.DefaultToCellColor
+                            ? cellColor
+                            : spec.Color;
+                        surfaceState.ApplyDirectedEdgeBand(cellIndex, edgeSlot, bandIndex, edgeColor, layer);
+                    }
+                }
+            }
+        }
+
+        EdgeColorSpec BuildEdgeColorSpec(
+            PlanetMeshSettings.EdgeColorMode edgeColorMode,
+            int cellIndex,
+            int edgeSlot,
+            int bandIndex,
+            int edgeBandCount,
+            Color cellColor,
+            IReadOnlyDictionary<(int, int, int), EdgeColorSpec> edgeColorSpecs) {
+            switch (edgeColorMode) {
+                case PlanetMeshSettings.EdgeColorMode.FlatColor:
+                    return EdgeColorSpec.FromComponents(0f, 0f, 0f, 0f);
+                case PlanetMeshSettings.EdgeColorMode.SameAsCell:
+                    return EdgeColorSpec.DefaultToCellColorSpec;
+                case PlanetMeshSettings.EdgeColorMode.DarkerShade:
+                    return EdgeColorSpec.FromComponents(cellColor.r * 0.6f, cellColor.g * 0.6f, cellColor.b * 0.6f, 1f);
+                case PlanetMeshSettings.EdgeColorMode.NeighbourIndex:
+                    return EdgeColorSpec.FromColor(GetNeighbourIndexColor(edgeBandCount, edgeSlot, bandIndex));
+                case PlanetMeshSettings.EdgeColorMode.Custom:
+                case PlanetMeshSettings.EdgeColorMode.TectonicFailure:
+                    if (edgeColorSpecs != null && edgeColorSpecs.TryGetValue((cellIndex, edgeSlot, bandIndex), out EdgeColorSpec customSpec)) {
+                        return customSpec;
+                    }
+
+                    return EdgeColorSpec.DefaultToCellColorSpec;
+                default:
+                    return EdgeColorSpec.DefaultToCellColorSpec;
+            }
+        }
+
+        Color ResolveCellFillColor(GridColorSurfaceState surfaceState, int cellIndex) {
+            if (surfaceState == null ||
+                cellIndex < 0 ||
+                cellIndex >= surfaceState.CellFillColors.Length) {
                 return Color.grey;
             }
-            
-            return CellColor.Compute(dual, cellIndex, new CellColor.ComputeOptions {
-                ColorMode = colorMode,
-                Resolution = resolution,
-                PriorityFeature = Feature
-            });
+
+            return surfaceState.CellFillColors[cellIndex];
+        }
+
+        Color ResolveDirectedEdgeBandColor(
+            GridColorSurfaceState surfaceState,
+            int cellIndex,
+            int edgeSlot,
+            int bandIndex,
+            Color fallbackCellColor) {
+            if (surfaceState == null) {
+                return fallbackCellColor;
+            }
+
+            int directedEdgeBandIndex = surfaceState.GetDirectedEdgeBandIndex(cellIndex, edgeSlot, bandIndex);
+            if (directedEdgeBandIndex < 0 ||
+                directedEdgeBandIndex >= surfaceState.DirectedEdgeBandColors.Length) {
+                return fallbackCellColor;
+            }
+
+            return surfaceState.DirectedEdgeBandColors[directedEdgeBandIndex];
         }
         
         /// <summary>
@@ -970,62 +1843,6 @@ namespace Basanos.Runtime.Planet {
             Color.red, Color.green, Color.blue, 
             Color.cyan, Color.magenta, Color.yellow
         };
-        
-        /// <summary>
-        /// Computes the color for an inner edge based on the current edge color mode.
-        /// For non-Custom modes, all inner edges of the same cell edge share the same color.
-        /// For Custom mode, each inner edge can have a distinct color.
-        /// </summary>
-        /// <param name="cellIndex">The index of the cell.</param>
-        /// <param name="neighbourIndex">The index of the neighbour (edge index in the cell).</param>
-        /// <param name="innerEdgeIndex">The inner edge index (0, 1, or 2 - from outer to inner).</param>
-        /// <param name="cellColor">The color of the cell face.</param>
-        /// <returns>The computed color for the inner edge with appropriate alpha.</returns>
-        Color GetEdgeColor(int cellIndex, int neighbourIndex, int innerEdgeIndex, int InnerEdgeCount, Color cellColor) {
-            EdgeColorSpec spec;
-            switch (_edgeColorMode) {
-                case PlanetMeshSettings.EdgeColorMode.FlatColor:
-                    spec = EdgeColorSpec.FromComponents(0, 0, 0, 0); // Alpha=0: shader uses _EdgeColor
-                    break;
-                    
-                case PlanetMeshSettings.EdgeColorMode.SameAsCell:
-                    spec = EdgeColorSpec.DefaultToCellColorSpec;
-                    break;
-                    
-                case PlanetMeshSettings.EdgeColorMode.DarkerShade:
-                    spec = EdgeColorSpec.FromComponents(cellColor.r * 0.6f, cellColor.g * 0.6f, cellColor.b * 0.6f, 1f);
-                    break;
-                    
-                case PlanetMeshSettings.EdgeColorMode.NeighbourIndex:
-                    spec = EdgeColorSpec.FromColor(GetNeighbourIndexColor( InnerEdgeCount, neighbourIndex, innerEdgeIndex));
-                    break;
-                    
-                case PlanetMeshSettings.EdgeColorMode.Custom:
-                    if (!EdgeColorSpecs.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out spec)) {
-                        spec = EdgeColorSpec.DefaultToCellColorSpec; // Fallback to material edge color
-                    }
-                    break;
-                    
-                case PlanetMeshSettings.EdgeColorMode.TectonicFailure:
-                    // TectonicFailure mode uses custom edge colors populated by ApplyTectonicFailureVisualization
-                    if (!EdgeColorSpecs.TryGetValue((cellIndex, neighbourIndex, innerEdgeIndex), out spec)) {
-                        spec = EdgeColorSpec.DefaultToCellColorSpec; // Fallback to material edge color
-                    }
-                    
-                    break;
-                    
-                default:
-                    spec = EdgeColorSpec.DefaultToCellColorSpec;
-                    break;
-            }
-
-            Color color = spec.Type switch {
-                EdgeColorType.DefaultToCellColor => cellColor,
-                _ => spec.Color
-            };
-
-            return color;
-        }
         
         /// <summary>
         /// Gets a rainbow color based on neighbour index, with shade variation by inner edge index.
@@ -1054,27 +1871,37 @@ namespace Basanos.Runtime.Planet {
         }
         
         /// <summary>
-        /// Projects a spherical point to the appropriate coordinate system based on current GridMode.
-        /// For spherical modes (Triangular, Hexagonal): returns 3D position on sphere.
-        /// For Mollweide mode: returns 2D projected position with Z=0.
+        /// Projects a spherical point through the shared visualization subsystem.
         /// </summary>
         /// <param name="spherePoint">Normalized point on unit sphere.</param>
-        /// <param name="radius">Scale factor (typically sphere radius).</param>
         /// <returns>Projected vertex position.</returns>
         Vector3 ProjectVertex(Double3 spherePoint, float radius) {
-            var gridMode = PlanetSettings.GetInstance().GetGridMode();
-            
-            if (gridMode == PlanetMeshSettings.GridMode.Mollweide) {
-                var centralMeridianOffsetDegrees = PlanetSettings.GetInstance().GetCentralMeridianOffset();
-                var options = new ProjectionOptions {
-                    CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad
-                };
-                var projected = Mollweide.Project(spherePoint, options);
-                return new Vector3(projected.x * radius, projected.y * radius, 0f);
+            return VisualizationService.ProjectDirectionToWorld(spherePoint, VisualizationLayer.Feature);
+        }
+
+        void RefreshCurrentVisualization() {
+            try {
+                PlanetSettings planetSettings = PlanetSettings.GetInstance();
+                UpdateVisualization(planetSettings.GetResolution(), planetSettings.GetRadius());
+            } catch (Exception e) {
+                Debug.LogWarning($"FeatureObject: Failed to refresh visualization: {e.Message}");
             }
-            
-            // Spherical projection (Triangular, Hexagonal)
-            return (spherePoint * radius).ToVector3();
+        }
+
+        /// <summary>
+        /// Updates the material's _BorderColor from the current Feature data.
+        /// Call after SetupMaterial() and after any color field change.
+        /// </summary>
+        void UpdateMaterialColors() {
+            if (_meshRenderer == null || _meshRenderer.sharedMaterial == null) return;
+            if (Feature == null) return;
+
+            var mat = _meshRenderer.sharedMaterial;
+
+            if (Feature.UseBorderColor)
+                mat.SetColor("_BorderColor", Feature.BorderColor);
+            else
+                mat.SetColor("_BorderColor", Color.clear); // invisible border
         }
 
         /// <summary>
@@ -1103,8 +1930,154 @@ namespace Basanos.Runtime.Planet {
             }
             
             _meshRenderer.sharedMaterial = material;
+            UpdateMaterialColors();
         }
         #endregion
     }
 }
 
+namespace Basanos.Runtime.Features {
+    /// <summary>
+    /// Canonical feature-border contour builder shared by feature border rendering.
+    /// Produces spherical border bands from the same ordered boundary and contour
+    /// extraction model used by hex-grid contour workflows.
+    /// </summary>
+    public static class FeatureBorderContourBuilder {
+        public readonly struct FeatureContourLoop {
+            public FeatureContourLoop(int loopId, IReadOnlyList<Double3> points, IReadOnlyList<int> sourceIndices) {
+                LoopId = loopId;
+                Points = points ?? Array.Empty<Double3>();
+                SourceIndices = sourceIndices ?? Array.Empty<int>();
+            }
+
+            public int LoopId { get; }
+            public IReadOnlyList<Double3> Points { get; }
+            public IReadOnlyList<int> SourceIndices { get; }
+            public int Count => Points.Count;
+        }
+
+        public readonly struct FeatureBorderBandLoop {
+            public FeatureBorderBandLoop(FeatureContourLoop outerLoop, FeatureContourLoop innerLoop) {
+                OuterLoop = outerLoop;
+                InnerLoop = innerLoop;
+            }
+
+            public FeatureContourLoop OuterLoop { get; }
+            public FeatureContourLoop InnerLoop { get; }
+            public int LoopId => OuterLoop.LoopId;
+            public int Count => Math.Min(OuterLoop.Count, InnerLoop.Count);
+        }
+
+        public static List<FeatureBorderBandLoop> BuildBorderBands(
+            IReadOnlyList<CellCollection.ContourCorridor> corridors,
+            FeatureBorderContourMode mode,
+            float edgeInsetPercentage) {
+            List<FeatureBorderBandLoop> loops = new();
+            if (corridors == null || corridors.Count == 0) {
+                return loops;
+            }
+
+            float clampedInsetT = Mathf.Clamp01(edgeInsetPercentage);
+
+            for (int loopIndex = 0; loopIndex < corridors.Count; loopIndex++) {
+                CellCollection.ContourCorridor corridor = corridors[loopIndex];
+                if (corridor.BoundaryCells == null || corridor.BoundaryCells.Count < 2) {
+                    continue;
+                }
+
+                if (corridor.OuterLoop.Count < 2 || corridor.InnerLoop.Count < 2) {
+                    continue;
+                }
+
+                int sampleCount = Math.Min(corridor.OuterLoop.Count, corridor.InnerLoop.Count);
+                if (sampleCount < 2) {
+                    continue;
+                }
+
+                List<Double3> outerPoints = new(sampleCount);
+                List<Double3> innerPoints = new(sampleCount);
+                List<int> sourceIndices = new(sampleCount);
+                for (int index = 0; index < sampleCount; index++) {
+                    Double3 outerPoint = corridor.OuterLoop.Samples[index].Position.normalized;
+                    Double3 innerPoint = corridor.InnerLoop.Samples[index].Position.normalized;
+                    if (outerPoints.Count > 0 &&
+                        (outerPoints[^1] - outerPoint).sqrMagnitude <= 1e-12 &&
+                        (innerPoints[^1] - innerPoint).sqrMagnitude <= 1e-12) {
+                        continue;
+                    }
+
+                    outerPoints.Add(outerPoint);
+                    innerPoints.Add(innerPoint);
+                    sourceIndices.Add(corridor.OuterLoop.SourceIndices[index]);
+                }
+
+                if (outerPoints.Count < 2 || innerPoints.Count < 2) {
+                    continue;
+                }
+
+                List<Double3> renderedOuterPoints = BuildInsetLoop(innerPoints, outerPoints, clampedInsetT);
+                List<Double3> centrePoints = BuildCentreLoop(renderedOuterPoints, innerPoints);
+                (List<Double3> outerBand, List<Double3> innerBand) = mode switch {
+                    FeatureBorderContourMode.Outer => (renderedOuterPoints, centrePoints),
+                    FeatureBorderContourMode.Centre => (renderedOuterPoints, innerPoints),
+                    _ => (centrePoints, innerPoints)
+                };
+
+                loops.Add(new FeatureBorderBandLoop(
+                    new FeatureContourLoop(corridor.LoopId, outerBand, sourceIndices),
+                    new FeatureContourLoop(corridor.LoopId, innerBand, sourceIndices)));
+            }
+
+            return loops;
+        }
+
+        static List<Double3> BuildCentreLoop(IReadOnlyList<Double3> outerPoints, IReadOnlyList<Double3> innerPoints) {
+            int count = Math.Min(outerPoints.Count, innerPoints.Count);
+            List<Double3> centrePoints = new(count);
+            for (int index = 0; index < count; index++) {
+                centrePoints.Add(Double3.Slerp(outerPoints[index], innerPoints[index], 0.5d).normalized);
+            }
+
+            return centrePoints;
+        }
+
+        static List<Double3> BuildInsetLoop(
+            IReadOnlyList<Double3> innerPoints,
+            IReadOnlyList<Double3> outerTargets,
+            float t) {
+            int count = Math.Min(innerPoints.Count, outerTargets.Count);
+            List<Double3> insetPoints = new(count);
+            for (int index = 0; index < count; index++) {
+                insetPoints.Add(Double3.SlerpUnclamped(innerPoints[index], outerTargets[index], t).normalized);
+            }
+
+            return insetPoints;
+        }
+
+        static List<Double3> CopyContourPoints(
+            IReadOnlyList<CellCollection.ContourSample> samples,
+            int sampleCount) {
+            List<Double3> points = new(sampleCount);
+            if (samples == null || sampleCount <= 0) {
+                return points;
+            }
+
+            int limit = Math.Min(sampleCount, samples.Count);
+            for (int index = 0; index < limit; index++) {
+                AppendUniquePoint(points, samples[index].Position);
+            }
+
+            return points;
+        }
+
+        static void AppendUniquePoint(ICollection<Double3> target, Double3 point) {
+            if (target is List<Double3> list &&
+                list.Count > 0 &&
+                (list[^1] - point).sqrMagnitude <= 1e-12) {
+                return;
+            }
+
+            target.Add(point.normalized);
+        }
+    }
+}

@@ -9,20 +9,18 @@ namespace Basanos.Editor.Features {
     /// Partial class containing timeline control section.
     /// </summary>
     public partial class FeatureToolsWindow {
-        #region Timeline State
-        
-        private double _timelineValue = 0.0;
-        
-        #endregion
-        
+        // Note: Timeline state is now in State container (TimelineValue)
+
         #region Timeline Section
-        
+
         /// <summary>
         /// Draws the timeline control section.
         /// </summary>
         void DrawTimelineSection() {
-            _timelineFoldout = EditorGUILayout.Foldout(_timelineFoldout, "Timeline", true, EditorStyles.foldoutHeader);
-            if (!_timelineFoldout) return;
+            var timelineFoldout = State.GetFoldout("timeline", true);
+            timelineFoldout = EditorGUILayout.Foldout(timelineFoldout, "Timeline", true, EditorStyles.foldoutHeader);
+            State.SetFoldout("timeline", timelineFoldout);
+            if (!timelineFoldout) return;
 
             EditorGUI.indentLevel++;
             EditorGUILayout.Space(5);
@@ -40,20 +38,20 @@ namespace Basanos.Editor.Features {
                 }
             } else {
                 EditorGUI.BeginChangeCheck();
-                _timelineValue = EditorGUILayout.DoubleField("Current Time (Ma)", _timelineValue);
+                State.TimelineValue = EditorGUILayout.DoubleField("Current Time (Ma)", State.TimelineValue);
                 if (EditorGUI.EndChangeCheck()) {
-                    timeline.CurrentTime = _timelineValue;
+                    timeline.CurrentTime = State.TimelineValue;
                     SceneView.RepaintAll();
                 }
 
                 EditorGUILayout.Space(5);
-                EditorGUILayout.LabelField($"Active Features: {(featuresManager != null ? featuresManager.Features.Count(f => f.TemporalRange.IsActiveAtTime(_timelineValue)) : 0)}");
+                EditorGUILayout.LabelField($"Active Features: {(featuresManager != null ? featuresManager.Features.Count(f => f.TemporalRange.IsActiveAtTime(State.TimelineValue)) : 0)}");
             }
 
             EditorGUILayout.Space(5);
             EditorGUI.indentLevel--;
         }
-        
+
         #endregion
     }
 }

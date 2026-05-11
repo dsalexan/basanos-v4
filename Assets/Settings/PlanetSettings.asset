@@ -14,8 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   Radius: 100
   Resolution: 5
-  GridMode: 1
-  CentralMeridianOffset: 0
+  Topology: 1
   PlanetMaterial: {fileID: 2100000, guid: f8da5be1f93d1d04a91e376e67974658, type: 2}
   Display: 0
-  ColorMode: 0
+  ColorMode: 13

@@ -66,20 +66,30 @@ namespace Basanos.Interaction.Editor {
         #region Event Handlers
 
         static void OnModeEntered(InteractionController.InteractionMode mode) {
-            // Hide selection renderer when not in region mode
-            if (mode != InteractionController.InteractionMode.RegionSelection) {
+            bool showBrushPreview = mode == InteractionController.InteractionMode.RegionSelection
+                                 || mode == InteractionController.InteractionMode.PaintBrush;
+
+            if (!showBrushPreview) {
+                // For FeatureSelection and PolygonPointCapture, hide all visual feedback
                 DisposeSelectionRenderer();
                 _manager?.HideBrushPreview();
+            } else if (mode == InteractionController.InteractionMode.PaintBrush) {
+                // In PaintBrush mode there is no persistent selection contour — hide it
+                DisposeSelectionRenderer();
             }
         }
 
         static void OnSelectedRegionChanged(CellRegionSpec? spec, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
+            // Only show selection contour in RegionSelection mode (not PaintBrush)
             if (_controller?.Mode != InteractionController.InteractionMode.RegionSelection) return;
             UpdateSelectionRenderer(spec, cells, Color.black, 20f);
         }
 
         static void OnHoveredRegionChanged(CellRegionSpec? spec, HashSet<int> cells) {
-            if (_controller?.Mode != InteractionController.InteractionMode.RegionSelection) return;
+            // Brush preview works in both RegionSelection and PaintBrush modes
+            bool validMode = _controller?.Mode == InteractionController.InteractionMode.RegionSelection
+                          || _controller?.Mode == InteractionController.InteractionMode.PaintBrush;
+            if (!validMode) return;
             
             if (_controller == null || !_controller.IsBrushEnabled || spec == null || cells == null || cells.Count == 0 || _manager == null || _manager.settings == null) {
                 _manager?.HideBrushPreview();

@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using Basanos.Runtime.Visualization;
+using Basanos.Runtime.Visualization.Projection;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 using Basanos.Utilities.Spherical;
 using UnityEngine;
 #if UNITY_EDITOR
@@ -66,65 +65,42 @@ namespace Basanos.Interaction.Runtime.Rendering {
         /// <param name="centerDir">Center direction as a unit vector on the sphere.</param>
         /// <param name="angularRadius">Angular radius in radians.</param>
         public void Draw(Double3 centerDir, double angularRadius) {
-            if (settings == null) return;
-
             gameObject.SetActive(true);
-            float sphereRadius = GetRadius();
-            var options = GetProjectionOptions();
+            VisualizationContext context = GetVisualizationContext();
 
             // 1. Generate circle points
-            var circlePoints = Sphere.GenerateSmallCircle(centerDir, angularRadius, 64);
+            var circlePoints = Sphere.GenerateSmallCircle(centerDir, angularRadius, sampleCount);
+            ProjectedPolyline projected = VisualizationService.ProjectPolyline(
+                circlePoints,
+                new ProjectedShapeOptions(
+                    VisualizationLayer.InteractionPreview,
+                    closedLoop: true,
+                    duplicateLoopClosureVertex: false));
 
-            // 2. Handle projection mode
-            if (GetProjectionType() == SphereProjectionType.Mollweide) {
-                // Split at antimeridian and project to 2D
-                var isLoop = Sphere.SplitShape(circlePoints, out var seams, out var shapes);
-                
-                // shapes = new List<List<Sphere.ReferenceVertex>>();
-                // shapes.Add(circlePoints.Select((p, i) => new Sphere.ReferenceVertex { IsSeam = false, Index = i }).ToList());
-                
-                EnsureLineRendererCount(shapes.Count);
-
-                for (int i = 0; i < shapes.Count; i++) {
-                    var shape = shapes[i];
-
-                    var lineRenderer = _lineRenderers[i];
-                    lineRenderer.enabled = true;
-                    lineRenderer.loop = isLoop;
-                    lineRenderer.alignment = LineAlignment.TransformZ;
-                    lineRenderer.positionCount = shape.Count;
-
-                    var cartesian = shape.Select(point => point.IsSeam ? seams[point.Index] : circlePoints[point.Index]);
-                    var geographic = Geographic.ProjectPolyline(cartesian);
-                    
-                    // Project geographic coordinates
-                    for (int j = 0; j < geographic.Count; j++) {
-                        var (phi, lambda) = geographic[j];
-                        var projected = Mollweide.Project(phi, lambda);
-                        lineRenderer.SetPosition(j, new Vector3((float)(projected.x * sphereRadius), (float)(projected.y * sphereRadius), zOffset));
-                    }
-                }
-
-                // Disable unused LineRenderers
-                for (int i = shapes.Count; i < _lineRenderers.Count; i++)
-                    _lineRenderers[i].enabled = false;
-            } else {
-                // Render on 3D sphere - single LineRenderer, no splitting needed
-                EnsureLineRendererCount(1);
-                var lineRenderer = _lineRenderers[0];
-                lineRenderer.enabled = true;
-                lineRenderer.alignment = LineAlignment.View;
-                lineRenderer.loop = true;
-                lineRenderer.positionCount = circlePoints.Count;
-
-                for (int i = 0; i < circlePoints.Count; i++) {
-                    lineRenderer.SetPosition(i, circlePoints[i].ToVector3() * sphereRadius + new Vector3(1f, 1f, 1f));
-                }
-
-                // Disable unused LineRenderers
-                for (int i = 1; i < _lineRenderers.Count; i++)
-                    _lineRenderers[i].enabled = false;
+            if (projected.Pieces.Count == 0) {
+                Hide();
+                return;
             }
+
+            EnsureLineRendererCount(projected.Pieces.Count);
+            bool useLoop = projected.IsClosedLoop && !projected.IsSplit;
+            LineAlignment alignment = context.IsMollweide ? LineAlignment.TransformZ : LineAlignment.View;
+
+            for (int i = 0; i < projected.Pieces.Count; i++) {
+                ProjectedPolyline.Piece piece = projected.Pieces[i];
+                LineRenderer lineRenderer = _lineRenderers[i];
+                lineRenderer.enabled = true;
+                lineRenderer.alignment = alignment;
+                lineRenderer.loop = useLoop;
+                lineRenderer.positionCount = piece.VertexCount;
+
+                for (int j = 0; j < piece.VertexCount; j++) {
+                    lineRenderer.SetPosition(j, piece.WorldVertices[j]);
+                }
+            }
+
+            for (int i = projected.Pieces.Count; i < _lineRenderers.Count; i++)
+                _lineRenderers[i].enabled = false;
         }
 
         /// <summary>
@@ -205,8 +181,14 @@ namespace Basanos.Interaction.Runtime.Rendering {
         private void EnsureMaterial() {
             if (_lineMaterial != null) return;
 
-            _lineMaterial = new Material(Shader.Find("Sprites/Default"));
+            _lineMaterial = new Material(Shader.Find("Hidden/Internal-Colored"));
             _lineMaterial.hideFlags = HideFlags.HideAndDontSave;
+            _lineMaterial.SetInt("_ZWrite", 0);
+            _lineMaterial.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+            _lineMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            _lineMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            _lineMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            _lineMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Overlay;
         }
 
         /// <summary>

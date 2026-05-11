@@ -45,6 +45,11 @@ namespace Basanos.Utilities.Spherical {
             double Repeat(double t, double length) {
                 return Math.Clamp(t - Math.Floor(t / length) * length, 0.0d, length);
             }
+
+            int WrapIndex(int index, int count) {
+                int wrapped = index % count;
+                return wrapped < 0 ? wrapped + count : wrapped;
+            }
             
             var geographic = cartesian.Select(position => {
                 // var projected = Mollweide.Project(position, new () { Longitude = quadrant });
@@ -68,7 +73,7 @@ namespace Basanos.Utilities.Spherical {
                 int localSign = 0;
                 for (int k = 1; k <= 3 && localSign == 0; k++) {
                     // Check previous neighbor at distance k
-                    int prev = (j - k + geographic.Count) % geographic.Count;
+                    int prev = WrapIndex(j - k, geographic.Count);
                     var (_, prevLambda) = geographic[prev];
                     if (Math.Abs(Math.Abs(prevLambda) - Math.PI) >= 1e-9) {
                         localSign = prevLambda > 0 ? +1 : -1;
@@ -76,7 +81,7 @@ namespace Basanos.Utilities.Spherical {
                     }
                     
                     // Check next neighbor at distance k
-                    int next = (j + k) % geographic.Count;
+                    int next = WrapIndex(j + k, geographic.Count);
                     var (_, nextLambda) = geographic[next];
                     if (Math.Abs(Math.Abs(nextLambda) - Math.PI) >= 1e-9) {
                         localSign = nextLambda > 0 ? +1 : -1;

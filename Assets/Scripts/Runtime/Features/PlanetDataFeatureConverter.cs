@@ -118,7 +118,8 @@ namespace Basanos.Runtime.Planet {
                     var feature = new Feature {
                         Type = FeatureType.Craton,
                         TemporalRange = new TemporalRange(options.TimelineStart, options.TimelineStart + options.TimelineDuration),
-                        VisualColor = cratonColor,
+                        FillColor = cratonColor,
+                        UseFillColor = true,
                         SphericalPolygons = new List<List<Double3>> { polygon }
                     };
                     
@@ -144,7 +145,8 @@ namespace Basanos.Runtime.Planet {
                     var feature = new Feature {
                         Type = FeatureType.ContinentalCrust,
                         TemporalRange = new TemporalRange(options.TimelineStart, options.TimelineStart + options.TimelineDuration),
-                        VisualColor = continentalColor,
+                        FillColor = continentalColor,
+                        UseFillColor = true,
                         SphericalPolygons = new List<List<Double3>> { polygon }
                     };
                     

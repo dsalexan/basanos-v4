@@ -1,0 +1,12 @@
+{
+  "solution": {
+    "path": "basanos-v4.sln"
+  },
+  "RoslynExtensionsOptions": {
+    "enableAnalyzersSupport": true,
+    "enableImportCompletion": true
+  },
+  "FormattingOptions": {
+    "enableEditorConfigSupport": true
+  }
+}

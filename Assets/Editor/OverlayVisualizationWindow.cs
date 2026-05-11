@@ -1,163 +1,113 @@
-using Basanos.Utilities.Mathematics.Projection;
+using Basanos.Runtime.Visualization;
 using UnityEditor;
 using UnityEngine;
-using Basanos.Runtime.Planet;
-using Basanos.Utilities.Projection;
 
 namespace Basanos.Editor {
     /// <summary>
-    /// Editor window for managing geographic overlay visualization.
-    /// Allows toggling Equator and Antimeridian overlays with selectable projection types.
+    /// Overlay-only companion window for shared visualization overlays.
     /// </summary>
     public class OverlayVisualizationWindow : EditorWindow {
-        #region Fields
-        const string SETTINGS_PATH = "Assets/Settings/PlanetSettings.asset";
-        PlanetSettings _settings;
-        #endregion
+        private VisualizationSettings _settings;
+        private SerializedObject _serializedSettings;
 
-        #region Menu
         [MenuItem("Tools/Planet/Overlay Visualization")]
-        static void OpenWindow() {
-            var window = GetWindow<OverlayVisualizationWindow>("Overlay Visualization");
-            window.minSize = new Vector2(300, 280);
+        private static void OpenWindow() {
+            OverlayVisualizationWindow window = GetWindow<OverlayVisualizationWindow>("Overlay Visualization");
+            window.minSize = new Vector2(320, 320);
             window.Show();
         }
-        #endregion
 
-        #region Unity
-        void OnEnable() {
+        private void OnEnable() {
             LoadSettings();
         }
 
-        void OnGUI() {
+        private void OnGUI() {
+            if (!LoadSettings()) {
+                EditorGUILayout.HelpBox(
+                    "Visualization settings could not be loaded. Shared overlay state should live in Assets/Resources/Visualization/VisualizationSettings.asset.",
+                    MessageType.Error);
+                return;
+            }
+
+            _serializedSettings.Update();
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Overlay Visualization", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
 
-            // Projection Type Selection
-            EditorGUI.BeginChangeCheck();
-            var newProjectionType = (SphereProjectionType)EditorGUILayout.EnumPopup("Projection Type", OverlayVisualizationState.ProjectionType);
-            if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.ProjectionType = newProjectionType;
-                SceneView.RepaintAll();
-            }
-
-            // Central Meridian Offset (only for Mollweide) - read-only display
-            if (OverlayVisualizationState.ProjectionType == SphereProjectionType.Mollweide) {
-                EditorGUILayout.HelpBox($"Central Meridian Offset: {_settings.CentralMeridianOffset:F1}° (edit in Planet Settings)", MessageType.Info);
-            }
+            VisualizationReadoutGUI.DrawProjectionBanner(
+                "These overlays follow the active shared projection automatically. Change projection, central meridian, and projection equator in Tools > Planet > Visualization.");
 
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Overlays", EditorStyles.boldLabel);
             EditorGUILayout.Space(5);
 
-            // Equator Toggle
             EditorGUI.BeginChangeCheck();
-            bool equatorEnabled = EditorGUILayout.Toggle("Equator", OverlayVisualizationState.EquatorEnabled);
+            DrawOverlayToggle(nameof(VisualizationSettings.ShowEquatorOverlay), "Equator", "Readability overlay for 0 deg latitude.");
+            DrawOverlayToggle(nameof(VisualizationSettings.ShowPrimeMeridianOverlay), "Prime Meridian", "Readability overlay for 0 deg longitude in the active visualization.");
+            DrawOverlayToggle(nameof(VisualizationSettings.ShowAntimeridianOverlay), "Antimeridian", "Readability overlay for 180 deg longitude opposite the prime meridian.");
+            DrawOverlayToggle(nameof(VisualizationSettings.Show45DegreeMeridians), "+/-45 deg Meridians", "Readability overlays for the +/-45 deg meridians.");
+            DrawOverlayToggle(nameof(VisualizationSettings.Show90DegreeMeridians), "+/-90 deg Meridians", "Readability overlays for the +/-90 deg meridians.");
+            DrawOverlayToggle(nameof(VisualizationSettings.Show135DegreeMeridians), "+/-135 deg Meridians", "Readability overlays for the +/-135 deg meridians.");
             if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.EquatorEnabled = equatorEnabled;
-                SceneView.RepaintAll();
-                Debug.Log($"Equator Overlay: {(equatorEnabled ? "Enabled" : "Disabled")}");
-            }
-
-            // Prime Meridian Toggle
-            EditorGUI.BeginChangeCheck();
-            bool primeMeridianEnabled = EditorGUILayout.Toggle("Prime Meridian", OverlayVisualizationState.PrimeMeridianEnabled);
-            if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.PrimeMeridianEnabled = primeMeridianEnabled;
-                SceneView.RepaintAll();
-                Debug.Log($"Prime Meridian Overlay: {(primeMeridianEnabled ? "Enabled" : "Disabled")}");
-            }
-
-            // Antimeridian Toggle
-            EditorGUI.BeginChangeCheck();
-            bool antimeridianEnabled = EditorGUILayout.Toggle("Antimeridian", OverlayVisualizationState.AntimeridianEnabled);
-            if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.AntimeridianEnabled = antimeridianEnabled;
-                SceneView.RepaintAll();
-                Debug.Log($"Antimeridian Overlay: {(antimeridianEnabled ? "Enabled" : "Disabled")}");
-            }
-
-            // 45° Meridians Toggle
-            EditorGUI.BeginChangeCheck();
-            bool meridians45Enabled = EditorGUILayout.Toggle("45° Meridians", OverlayVisualizationState.Meridians45Enabled);
-            if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.Meridians45Enabled = meridians45Enabled;
-                SceneView.RepaintAll();
-                Debug.Log($"45° Meridians Overlay: {(meridians45Enabled ? "Enabled" : "Disabled")}");
-            }
-
-            // 90° Meridians Toggle
-            EditorGUI.BeginChangeCheck();
-            bool meridians90Enabled = EditorGUILayout.Toggle("90° Meridians", OverlayVisualizationState.Meridians90Enabled);
-            if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.Meridians90Enabled = meridians90Enabled;
-                SceneView.RepaintAll();
-                Debug.Log($"90° Meridians Overlay: {(meridians90Enabled ? "Enabled" : "Disabled")}");
-            }
-
-            // 135° Meridians Toggle
-            EditorGUI.BeginChangeCheck();
-            bool meridians135Enabled = EditorGUILayout.Toggle("135° Meridians", OverlayVisualizationState.Meridians135Enabled);
-            if (EditorGUI.EndChangeCheck()) {
-                OverlayVisualizationState.Meridians135Enabled = meridians135Enabled;
-                SceneView.RepaintAll();
-                Debug.Log($"135° Meridians Overlay: {(meridians135Enabled ? "Enabled" : "Disabled")}");
+                ApplyOverlayChanges();
             }
 
             EditorGUILayout.Space(10);
 
-            // Info Section
-            float radius = _settings.GetRadius();
-            string projectionInfo = $"Current Radius: {radius:F1} units\nProjection: {OverlayVisualizationState.ProjectionType}";
-            if (OverlayVisualizationState.ProjectionType == SphereProjectionType.Mollweide) {
-                projectionInfo += $"\nCentral Meridian: {_settings.CentralMeridianOffset:F1}°";
-            }
-            EditorGUILayout.HelpBox(projectionInfo, MessageType.Info);
+            VisualizationContext context = VisualizationService.GetCurrentContext();
+            EditorGUILayout.HelpBox(
+                $"Current Radius: {context.SphereRadius:F1} units\nProjection: {VisualizationReadoutGUI.GetProjectionLabel(context)}" +
+                (context.IsMollweide
+                    ? $"\nCentral Meridian: {context.CentralMeridianOffsetDegrees:F1} deg\nProjection Equator: {context.EquatorOffsetDegrees:F1} deg"
+                    : string.Empty),
+                MessageType.Info);
 
             EditorGUILayout.Space(5);
 
-            // Quick Actions
             if (GUILayout.Button("Enable All Overlays")) {
-                OverlayVisualizationState.EquatorEnabled = true;
-                OverlayVisualizationState.PrimeMeridianEnabled = true;
-                OverlayVisualizationState.AntimeridianEnabled = true;
-                OverlayVisualizationState.Meridians45Enabled = true;
-                OverlayVisualizationState.Meridians90Enabled = true;
-                OverlayVisualizationState.Meridians135Enabled = true;
-                SceneView.RepaintAll();
-                Debug.Log("All overlays enabled");
+                SetAllOverlays(true);
             }
 
             if (GUILayout.Button("Disable All Overlays")) {
-                OverlayVisualizationState.EquatorEnabled = false;
-                OverlayVisualizationState.PrimeMeridianEnabled = false;
-                OverlayVisualizationState.AntimeridianEnabled = false;
-                OverlayVisualizationState.Meridians45Enabled = false;
-                OverlayVisualizationState.Meridians90Enabled = false;
-                OverlayVisualizationState.Meridians135Enabled = false;
-                SceneView.RepaintAll();
-                Debug.Log("All overlays disabled");
+                SetAllOverlays(false);
             }
         }
-        #endregion
 
-        #region Helpers
-        /// <summary>
-        /// Loads the planet settings asset.
-        /// </summary>
-        void LoadSettings() {
-            _settings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(SETTINGS_PATH);
-            if (_settings == null) {
-                // Try to find it anywhere in the project
-                string[] guids = AssetDatabase.FindAssets("t:PlanetSettings");
-                if (guids.Length > 0) {
-                    string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                    _settings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(path);
-                }
+        private void DrawOverlayToggle(string propertyName, string label, string tooltip) {
+            EditorGUILayout.PropertyField(
+                _serializedSettings.FindProperty(propertyName),
+                new GUIContent(label, tooltip));
+        }
+
+        private void SetAllOverlays(bool enabled) {
+            _settings.ShowEquatorOverlay = enabled;
+            _settings.ShowPrimeMeridianOverlay = enabled;
+            _settings.ShowAntimeridianOverlay = enabled;
+            _settings.Show45DegreeMeridians = enabled;
+            _settings.Show90DegreeMeridians = enabled;
+            _settings.Show135DegreeMeridians = enabled;
+            ApplyOverlayChanges();
+        }
+
+        private void ApplyOverlayChanges() {
+            _serializedSettings.ApplyModifiedProperties();
+            EditorUtility.SetDirty(_settings);
+            _settings.NotifyOverlaySettingsChanged();
+            AssetDatabase.SaveAssets();
+            SceneView.RepaintAll();
+            Repaint();
+        }
+
+        private bool LoadSettings() {
+            try {
+                _settings = VisualizationSettings.GetInstance();
+                _serializedSettings = _settings != null ? new SerializedObject(_settings) : null;
+                return _settings != null && _serializedSettings != null;
+            } catch {
+                _settings = null;
+                _serializedSettings = null;
+                return false;
             }
         }
-        #endregion
     }
 }
-

@@ -1,0 +1,37 @@
+{
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll": "explicit",
+    "source.organizeImports": "explicit"
+  },
+  "[csharp]": { 
+    "editor.defaultFormatter": "csharpier.csharpier-vscode",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.csharp": "explicit",
+      "source.organizeImports": "explicit"
+    }
+  },
+  "csharp.format.enable": true,
+  "omnisharp.enableRoslynAnalyzers": true,
+  "omnisharp.enableEditorConfigSupport": true,
+  "omnisharp.projectLoadTimeout": 120,
+  "dotnet.server.useOmnisharp": true,
+  "dotnet.defaultSolution": "basanos-v4.sln",
+  "dotnet.diagnostics.diagnosticsSource": "Roslyn",
+  "dotnet.formatting.organizeImportsOnFormat": true,
+  "files.exclude": {
+    "**/Library": true,
+    "**/Temp": true,
+    "**/obj": true,
+    "**/Logs": true,
+    "**/*.meta": true
+  },
+  "search.exclude": {
+    "**/Library": true,
+    "**/Temp": true,
+    "**/obj": true,
+    "**/Logs": true
+  },
+  "dotnet.completion.showCompletionItemsFromUnimportedNamespaces": true
+}

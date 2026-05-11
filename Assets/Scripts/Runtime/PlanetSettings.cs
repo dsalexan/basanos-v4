@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Basanos.Runtime.Planet {
     /// <summary>
@@ -11,10 +12,10 @@ namespace Basanos.Runtime.Planet {
         #region Events
         
         /// <summary>
-        /// Fired when the projection/grid mode changes.
-        /// Subscribers should refresh their visualizations to match the new projection.
+        /// Fired when the spherical mesh topology changes.
+        /// Subscribers should rebuild topology-dependent content such as the main planet mesh.
         /// </summary>
-        public static event Action<PlanetMeshSettings.GridMode> OnProjectionChanged;
+        public static event Action<PlanetMeshSettings.TopologyMode> OnTopologyChanged;
         
         /// <summary>
         /// Fired when the cell color mode changes.
@@ -29,11 +30,11 @@ namespace Basanos.Runtime.Planet {
         public static event Action<int> OnResolutionChanged;
         
         /// <summary>
-        /// Invokes the projection changed event.
-        /// Called by PlanetSettingsWindow when the grid mode is modified.
+        /// Invokes the topology changed event.
+        /// Called when the user changes spherical mesh layout.
         /// </summary>
-        public static void NotifyProjectionChanged(PlanetMeshSettings.GridMode newMode) {
-            OnProjectionChanged?.Invoke(newMode);
+        public static void NotifyTopologyChanged(PlanetMeshSettings.TopologyMode newMode) {
+            OnTopologyChanged?.Invoke(newMode);
         }
         
         /// <summary>
@@ -64,13 +65,10 @@ namespace Basanos.Runtime.Planet {
         [Range(0, 15)]
         public int Resolution = 3;
 
-        [Header("Projection")]
-        [Tooltip("Grid topology for mesh generation and projection.")]
-        public PlanetMeshSettings.GridMode GridMode = PlanetMeshSettings.GridMode.Triangular;
-
-        [Tooltip("Central meridian offset in degrees for Mollweide projection. Positive values rotate eastward.")]
-        [Range(-180f, 180f)]
-        public float CentralMeridianOffset = 0f;
+        [Header("Mesh Topology")]
+        [FormerlySerializedAs("GridMode")]
+        [Tooltip("Spherical mesh topology for planet generation. This changes the cell layout on the sphere. Active map projection is controlled in Tools > Planet > Visualization.")]
+        public PlanetMeshSettings.TopologyMode Topology = PlanetMeshSettings.TopologyMode.Hexagonal;
 
         [Header("Rendering")]
         [Tooltip("Material applied to the planet mesh. Uses URP/Lit default if null.")]
@@ -85,26 +83,28 @@ namespace Basanos.Runtime.Planet {
         
         // Cached values to detect changes in OnValidate
         [NonSerialized] private int _previousResolution = -1;
-        [NonSerialized] private PlanetMeshSettings.GridMode _previousGridMode = (PlanetMeshSettings.GridMode)(-1);
+        [NonSerialized] private PlanetMeshSettings.TopologyMode _previousTopology = (PlanetMeshSettings.TopologyMode)(-1);
         [NonSerialized] private PlanetMeshSettings.CellColorMode _previousColorMode = (PlanetMeshSettings.CellColorMode)(-1);
         #endregion
         
         #region Unity Callbacks
         
         void OnValidate() {
+            Topology = PlanetMeshSettings.NormalizeTopologyMode(Topology);
+
             // Fire events when values change in the Inspector
             if (_previousResolution >= 0 && Resolution != _previousResolution) {
                 NotifyResolutionChanged(Resolution);
             }
-            if ((int)_previousGridMode >= 0 && GridMode != _previousGridMode) {
-                NotifyProjectionChanged(GridMode);
+            if ((int)_previousTopology >= 0 && Topology != _previousTopology) {
+                NotifyTopologyChanged(Topology);
             }
             if ((int)_previousColorMode >= 0 && ColorMode != _previousColorMode) {
                 NotifyColorModeChanged(ColorMode);
             }
             
             _previousResolution = Resolution;
-            _previousGridMode = GridMode;
+            _previousTopology = Topology;
             _previousColorMode = ColorMode;
         }
         
@@ -143,19 +143,14 @@ namespace Basanos.Runtime.Planet {
         public int GetResolution() => Mathf.Clamp(Resolution, 0, 15);
 
         /// <summary>
-        /// Gets the grid/projection mode for planet meshes.
+        /// Gets the spherical mesh topology.
         /// </summary>
-        public PlanetMeshSettings.GridMode GetGridMode() => GridMode;
+        public PlanetMeshSettings.TopologyMode GetTopologyMode() => PlanetMeshSettings.NormalizeTopologyMode(Topology);
 
         /// <summary>
         /// Gets the visualization display mode.
         /// </summary>
         public PlanetMeshSettings.DisplayMode GetDisplayMode() => Display;
-
-        /// <summary>
-        /// Gets the meridian offset for map projections.
-        /// </summary>
-        public float GetCentralMeridianOffset() => CentralMeridianOffset;
 
         /// <summary>
         /// Gets the material used to render the planet.

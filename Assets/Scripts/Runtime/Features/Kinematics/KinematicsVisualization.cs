@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Features.Analysis;
 using Basanos.Runtime.Features.Data;
-using Basanos.Runtime.Features.Kinematics.Renderer;
 using Basanos.Runtime.Features.Kinematics.Renderer.Drivers;
 using Basanos.Runtime.Features.Kinematics.Renderer.Forces;
 using Basanos.Runtime.Planet;
+using Basanos.Runtime.Visualization;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Projection;
@@ -78,8 +79,7 @@ namespace Basanos.Runtime.Features.Kinematics {
         // Specialized driver renderers
         private Dictionary<string, KinematicDriverBuilder> _driverRenderers = new ();
         
-        // Edge failure visualization
-        private EdgeFailureBuilder _edgeFailureBuilder = null;
+        private AnalysisVisualizationHost _analysisVisualizationHost = null;
 
         #endregion
 
@@ -174,8 +174,8 @@ namespace Basanos.Runtime.Features.Kinematics {
             
             DestroyDriveRenderers();
             
-            // Clear edge failure builder
-            if (_edgeFailureBuilder) _edgeFailureBuilder.Clear();
+            if (_analysisVisualizationHost) _analysisVisualizationHost.ClearAll();
+            _analysisVisualizationHost = null;
         }
 
         /// <summary>
@@ -187,12 +187,19 @@ namespace Basanos.Runtime.Features.Kinematics {
             if (!_isPreviewActive || feature == null) return;
 
             _currentPreviewFeature = feature;
-            int resolution = PlanetSettings.GetInstance()?.GetResolution() ?? 4;
-            var gridMode = PlanetSettings.GetInstance()?.GetGridMode() ?? PlanetMeshSettings.GridMode.Hexagonal;
-            var projection = gridMode switch {
-                PlanetMeshSettings.GridMode.Mollweide => SphereProjectionType.Mollweide,
-                _ => SphereProjectionType.Orthographic3D
-            };
+            VisualizationContext visualizationContext = VisualizationService.GetCurrentContext();
+            VisualizationContext previewContext = new(
+                visualizationContext.PlanetSettings,
+                sphereRadius,
+                visualizationContext.Resolution,
+                visualizationContext.DisplayMode,
+                visualizationContext.ProjectionType,
+                visualizationContext.CentralMeridianOffsetDegrees,
+                visualizationContext.EquatorOffsetDegrees,
+                visualizationContext.SphereLayerScaleStep,
+                visualizationContext.MapLayerDepthStep,
+                visualizationContext.SharedGridEdgeBandCount,
+                visualizationContext.SharedGridEdgeBandWidthFraction);
 
             // Ensure container exists and is active
             EnsurePreviewContainer();
@@ -221,7 +228,7 @@ namespace Basanos.Runtime.Features.Kinematics {
                     }
                     
                     // Use new signature: Render(Feature driverFeature, Feature parentFeature, ...)
-                    component.Render(driverFeature, feature, resolution, sphereRadius, projection);
+                    component.Render(driverFeature, feature, previewContext);
                 }
             }
 
@@ -247,23 +254,25 @@ namespace Basanos.Runtime.Features.Kinematics {
         }
         
         /// <summary>
-        /// Gets or creates the EdgeFailureBuilder component.
+        /// Gets or creates the shared analysis visualization host.
         /// </summary>
-        public EdgeFailureBuilder GetEdgeFailureBuilder() {
+        public AnalysisVisualizationHost GetAnalysisVisualizationHost() {
             EnsurePreviewContainer();
-            
-            if (_edgeFailureBuilder == null) {
-                // Check if already exists
-                _edgeFailureBuilder = _previewContainer.GetComponentInChildren<EdgeFailureBuilder>();
-                
-                if (_edgeFailureBuilder == null) {
-                    var edgeFailureObject = new GameObject("EdgeFailureVisualization");
-                    edgeFailureObject.transform.SetParent(_previewContainer.transform, false);
-                    _edgeFailureBuilder = edgeFailureObject.AddComponent<EdgeFailureBuilder>();
+
+            if (_analysisVisualizationHost == null) {
+                var existing = _previewContainer.transform.Find("AnalysisVisualization");
+                if (existing != null) {
+                    _analysisVisualizationHost = existing.GetComponent<AnalysisVisualizationHost>();
+                }
+
+                if (_analysisVisualizationHost == null) {
+                    var hostObject = new GameObject("AnalysisVisualization");
+                    hostObject.transform.SetParent(_previewContainer.transform, false);
+                    _analysisVisualizationHost = hostObject.AddComponent<AnalysisVisualizationHost>();
                 }
             }
-            
-            return _edgeFailureBuilder;
+
+            return _analysisVisualizationHost;
         }
 
         #endregion
@@ -322,6 +331,7 @@ namespace Basanos.Runtime.Features.Kinematics {
             _previewContainer = null;
             _currentPreviewFeature = null;
             _isPreviewActive = false;
+            _analysisVisualizationHost = null;
             
             // Destroy specialized renderer children
             DestroyDriveRenderers();

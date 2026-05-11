@@ -25,6 +25,32 @@ namespace Basanos.Runtime.Planet {
         
         #endregion
         
+        #region Edge Features
+        
+        /// <summary>
+        /// Root-level divergent boundary annotation (rift zone).
+        /// Stores a polyline referencing two Plate features.
+        /// Requires RiftZoneData.
+        /// </summary>
+        RiftZone,
+        
+        /// <summary>
+        /// Root-level convergent boundary (subduction zone).
+        /// Replaces SubductionZoneDriver. Stores kinematic parameters + polyline.
+        /// References SubductingPlateID and OverridingPlateID.
+        /// Requires SubductionZoneData.
+        /// </summary>
+        SubductionZone,
+        
+        /// <summary>
+        /// Root-level strike-slip boundary annotation (transform fault).
+        /// Stores a polyline referencing two Plate features.
+        /// Requires TransformFaultData.
+        /// </summary>
+        TransformFault,
+        
+        #endregion
+        
         #region Driver Features
         
         /// <summary>
@@ -43,14 +69,7 @@ namespace Basanos.Runtime.Planet {
         /// Kinematic driver that applies traction toward a trench polyline.
         /// Requires TrenchDriverData.
         /// </summary>
-        TrenchVelocityDriver,
-        
-        /// <summary>
-        /// Kinematic driver that models subduction zone velocity field with
-        /// two-sided convergence, rollback, and oblique shear components.
-        /// Requires SubductionZoneDriverData.
-        /// </summary>
-        SubductionZoneDriver
+        TrenchVelocityDriver
         
         #endregion
     }
@@ -65,8 +84,7 @@ namespace Basanos.Runtime.Planet {
         public static bool IsDriver(this FeatureType type) {
             return type == FeatureType.RotationalAxisDriver 
                 || type == FeatureType.PointVelocityDriver 
-                || type == FeatureType.TrenchVelocityDriver
-                || type == FeatureType.SubductionZoneDriver;
+                || type == FeatureType.TrenchVelocityDriver;
         }
         
         /// <summary>
@@ -83,6 +101,23 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         public static bool IsContainer(this FeatureType type) {
             return type == FeatureType.Plate;
+        }
+
+        /// <summary>
+        /// Returns true if this type is a root-level tectonic boundary (edge feature).
+        /// </summary>
+        public static bool IsEdgeFeature(this FeatureType type) {
+            return type == FeatureType.RiftZone
+                || type == FeatureType.SubductionZone
+                || type == FeatureType.TransformFault;
+        }
+
+        /// <summary>
+        /// Returns true if this edge feature also drives kinematics.
+        /// Currently only SubductionZone.
+        /// </summary>
+        public static bool IsKinematicEdgeFeature(this FeatureType type) {
+            return type == FeatureType.SubductionZone;
         }
     }
 }

@@ -1,7 +1,6 @@
 using System;
+using Basanos.Runtime.Visualization;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -16,7 +15,7 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #region Fields
 
         [Header("References")]
-        [Tooltip("Interaction settings for projection configuration.")]
+        [Tooltip("Interaction settings for interaction-specific configuration.")]
         [SerializeField] protected InteractionSettings settings;
 
         [Header("Appearance")]
@@ -26,7 +25,7 @@ namespace Basanos.Interaction.Runtime.Rendering {
         [Tooltip("Width of the line.")]
         [SerializeField] protected float lineWidth = 2f;
 
-        [Tooltip("2D Z offset for the rendered geometry (negative = in front).")]
+        [Tooltip("Legacy local 2D Z offset. Do not use this to define Mollweide facing; the projected map is treated as viewed from -Z, so viewer-facing lifts belong on negative Z.")]
         [SerializeField] protected float zOffset = -0.00125f;
 
         #endregion
@@ -68,26 +67,24 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #region Protected Helpers
 
         /// <summary>
-        /// Gets the sphere radius from settings.
+        /// Gets the authoritative visualization context.
         /// </summary>
-        protected float GetRadius() => settings != null ? settings.GetRadius() : 100f;
+        protected VisualizationContext GetVisualizationContext() => VisualizationService.GetCurrentContext();
 
         /// <summary>
-        /// Gets the projection type from settings.
+        /// Gets the authoritative base sphere radius from visualization state.
         /// </summary>
-        protected SphereProjectionType GetProjectionType() => settings != null ? settings.ProjectionType : SphereProjectionType.Mollweide;
+        protected float GetBaseSphereRadius() => GetVisualizationContext().SphereRadius;
 
         /// <summary>
-        /// Gets the central meridian offset in degrees from settings.
+        /// Gets the render radius for the interaction preview layer in Orthographic 3D.
         /// </summary>
-        protected double GetCentralMeridianOffset() => settings != null ? settings.CentralMeridianOffset : 0d;
+        protected float GetLayerSphereRadius() => VisualizationService.GetLayerSphereRadius(VisualizationLayer.InteractionPreview);
 
         /// <summary>
-        /// Builds ProjectionOptions from current settings.
+        /// Gets the render depth for the interaction preview layer in Mollweide.
         /// </summary>
-        protected ProjectionOptions GetProjectionOptions() => new ProjectionOptions {
-            CentralMeridianOffset = GetCentralMeridianOffset() * Double3.Deg2Rad
-        };
+        protected float GetLayerMapDepth() => VisualizationService.GetLayerMapDepth(VisualizationLayer.InteractionPreview);
 
         /// <summary>
         /// Called when the color property changes. Override to update renderer state.
@@ -136,4 +133,3 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #endregion
     }
 }
-

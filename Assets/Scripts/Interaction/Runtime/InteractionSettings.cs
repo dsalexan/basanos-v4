@@ -2,8 +2,6 @@
 using Basanos.Runtime.Planet;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 using UnityEngine;
 
 namespace Basanos.Interaction.Runtime {
@@ -31,17 +29,11 @@ namespace Basanos.Interaction.Runtime {
         public float Radius = 100f;
         #endregion
         
-        #region Visualization
-        [Header("Visualization")]
-        
-        [Tooltip("Projection type for visualization")]
-        public SphereProjectionType ProjectionType = SphereProjectionType.Orthographic3D;
-        
+        #region Selection Semantics
+        [Header("Selection Semantics")]
+
         [Tooltip("Entity type for selection")]
         public EntityType EntityType = EntityType.Hexagon;
-        
-        [Tooltip("Central meridian offset for projection mode (degrees)")]
-        public double CentralMeridianOffset = 0d;
         #endregion
         
         #region Region Settings
@@ -101,4 +93,3 @@ namespace Basanos.Interaction.Runtime {
         }
     }
 }
-

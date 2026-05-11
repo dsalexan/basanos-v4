@@ -6,6 +6,7 @@ using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
 using Basanos.Runtime.Features.Kinematics;
 using Basanos.Runtime.Features.Timeline;
+using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Spherical;
@@ -29,7 +30,6 @@ namespace Basanos.Editor.Features {
         
         // Foldout states for sections
         private bool _forcesFoldout = true;
-        private bool _analysisFoldout = true;
         
         // Force type tab selection (0 = Point Forces, 1 = Trench Forces, 2 = Rotational Forces)
         private int _forceTypeTab = 0;
@@ -40,6 +40,7 @@ namespace Basanos.Editor.Features {
         
         // Kinematics UI state (shared coordinate/velocity state)
         private readonly DriverEditorUIState _kinematicsUIState = new();
+        private VisualizationSettings _visualizationSettings;
         
         // Interaction references for "From Selection" feature
         private InteractionManager _interactionManager;
@@ -74,13 +75,13 @@ namespace Basanos.Editor.Features {
             if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged += HandleTimeChanged;
             
             // Subscribe to projection changes to refresh force visualizations
-            PlanetSettings.OnProjectionChanged += HandleProjectionChanged;
+            SubscribeToVisualizationChanges();
         }
 
         void OnDisable() {
             _interactionController.SelectedRegionChanged -= HandleSelectionChanged;
             if (Timeline.Instance != null) Timeline.Instance.OnTimeChanged -= HandleTimeChanged;
-            PlanetSettings.OnProjectionChanged -= HandleProjectionChanged;
+            UnsubscribeFromVisualizationChanges();
             HidePreview();
         }
 
@@ -97,10 +98,48 @@ namespace Basanos.Editor.Features {
             Repaint();
         }
 
-        void HandleProjectionChanged(PlanetMeshSettings.GridMode newMode) {
+        void HandleProjectionChanged(Basanos.Utilities.Projection.SphereProjectionType newMode) {
+            RefreshVisualizationPreview();
+        }
+
+        void HandleCentralMeridianChanged(double _) {
+            RefreshVisualizationPreview();
+        }
+
+        void HandleEquatorOffsetChanged(double _) {
+            RefreshVisualizationPreview();
+        }
+
+        void RefreshVisualizationPreview() {
             // Refresh force visualizations when projection mode changes
             UpdatePreview();
             Repaint();
+        }
+
+        void SubscribeToVisualizationChanges() {
+            if (_visualizationSettings != null) {
+                return;
+            }
+
+            try {
+                _visualizationSettings = VisualizationSettings.GetInstance();
+                _visualizationSettings.OnProjectionChanged += HandleProjectionChanged;
+                _visualizationSettings.OnCentralMeridianChanged += HandleCentralMeridianChanged;
+                _visualizationSettings.OnEquatorOffsetChanged += HandleEquatorOffsetChanged;
+            } catch {
+                _visualizationSettings = null;
+            }
+        }
+
+        void UnsubscribeFromVisualizationChanges() {
+            if (_visualizationSettings == null) {
+                return;
+            }
+
+            _visualizationSettings.OnProjectionChanged -= HandleProjectionChanged;
+            _visualizationSettings.OnCentralMeridianChanged -= HandleCentralMeridianChanged;
+            _visualizationSettings.OnEquatorOffsetChanged -= HandleEquatorOffsetChanged;
+            _visualizationSettings = null;
         }
 
         #endregion
@@ -190,16 +229,6 @@ namespace Basanos.Editor.Features {
             
                     // Preview options
                     DrawPreviewOptions();
-                }
-                EditorGUILayout.EndFoldoutHeaderGroup();
-                
-                EditorGUILayout.Space(10);
-                
-                // Analysis Section (Foldout)
-                _analysisFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(_analysisFoldout, "Edge Failure Analysis");
-                if (_analysisFoldout) {
-                    EditorGUILayout.Space(5);
-                    DrawEdgeFailureUI();
                 }
                 EditorGUILayout.EndFoldoutHeaderGroup();
             }

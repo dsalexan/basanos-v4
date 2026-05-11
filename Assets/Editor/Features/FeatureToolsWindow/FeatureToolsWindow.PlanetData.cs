@@ -8,22 +8,24 @@ namespace Basanos.Editor.Features {
     /// </summary>
     public partial class FeatureToolsWindow {
         #region Planet Data State
-        
+
+        // Transient reference (not persisted)
         private PlanetDataStore _planetDataStore;
-        private bool _planetDataFoldout = true;
-        private bool _meshModeFoldout = true;
-        private PlanetMeshSettings.FeatureMeshMode _targetMeshMode = PlanetMeshSettings.FeatureMeshMode.Cells;
-        
+
+        // Note: TargetMeshMode is now in State container
+
         #endregion
-        
+
         #region Planet Data Section
-        
+
         /// <summary>
         /// Draws the planet data import section with buttons for creating features from data.
         /// </summary>
         void DrawPlanetDataSection() {
-            _planetDataFoldout = EditorGUILayout.Foldout(_planetDataFoldout, "Planet Data", true, EditorStyles.foldoutHeader);
-            if (!_planetDataFoldout) return;
+            var planetDataFoldout = State.GetFoldout("planetData", true);
+            planetDataFoldout = EditorGUILayout.Foldout(planetDataFoldout, "Planet Data", true, EditorStyles.foldoutHeader);
+            State.SetFoldout("planetData", planetDataFoldout);
+            if (!planetDataFoldout) return;
             
             EditorGUI.indentLevel++;
             EditorGUILayout.Space(5);
@@ -83,15 +85,17 @@ namespace Basanos.Editor.Features {
         /// Draws the mesh mode tools section for batch updating feature mesh modes.
         /// </summary>
         void DrawMeshModeSection(FeaturesManager featuresManager, int featureCount) {
-            _meshModeFoldout = EditorGUILayout.Foldout(_meshModeFoldout, "Mesh Mode Tools", true, EditorStyles.foldoutHeader);
-            if (!_meshModeFoldout) return;
-            
+            var meshModeFoldout = State.GetFoldout("meshMode", true);
+            meshModeFoldout = EditorGUILayout.Foldout(meshModeFoldout, "Mesh Mode Tools", true, EditorStyles.foldoutHeader);
+            State.SetFoldout("meshMode", meshModeFoldout);
+            if (!meshModeFoldout) return;
+
             EditorGUILayout.Space(3);
-            
+
             // Mesh mode dropdown
-            _targetMeshMode = (PlanetMeshSettings.FeatureMeshMode)EditorGUILayout.EnumPopup(
+            State.TargetMeshMode = (PlanetMeshSettings.FeatureMeshMode)EditorGUILayout.EnumPopup(
                 new GUIContent("Target Mode", "The mesh generation mode to apply to all features."),
-                _targetMeshMode);
+                State.TargetMeshMode);
             
             EditorGUILayout.Space(3);
             
@@ -103,7 +107,7 @@ namespace Basanos.Editor.Features {
             EditorGUI.EndDisabledGroup();
             
             EditorGUILayout.HelpBox(
-                "Cells: Detailed cell grid with edges.\nRawPolygons: Simple polygon triangulation.", 
+                "Cells: Detailed cell grid with directed edge bands and the perimeter ribbon.\nRawPolygons: Simpler fill triangulation with the same perimeter ribbon, but without the internal cell-edge bands.", 
                 MessageType.None);
         }
         
@@ -123,7 +127,7 @@ namespace Basanos.Editor.Features {
                 var serializedObj = new SerializedObject(featureObject);
                 var meshModeProp = serializedObj.FindProperty("_meshMode");
                 if (meshModeProp != null) {
-                    meshModeProp.enumValueIndex = (int)_targetMeshMode;
+                    meshModeProp.enumValueIndex = (int)State.TargetMeshMode;
                     serializedObj.ApplyModifiedProperties();
                     
                     // Regenerate visualization with new mesh mode
@@ -133,7 +137,7 @@ namespace Basanos.Editor.Features {
             }
             
             SceneView.RepaintAll();
-            Debug.Log($"Updated mesh mode to {_targetMeshMode} for {updatedCount} features.");
+            Debug.Log($"Updated mesh mode to {State.TargetMeshMode} for {updatedCount} features.");
         }
         
         #endregion
@@ -157,7 +161,7 @@ namespace Basanos.Editor.Features {
             
             // Configure conversion options
             var options = new PlanetDataFeatureConverter.ConversionOptions {
-                TimelineStart = _timelineValue,
+                TimelineStart = State.TimelineValue,
                 TimelineDuration = 1000
             };
             

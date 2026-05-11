@@ -1,23 +1,18 @@
+using System.Collections.Generic;
+using Basanos.Runtime.Visualization.Projection;
+using Basanos.Utilities.Mathematics;
+using Basanos.Runtime.Visualization;
 using UnityEditor;
 using UnityEngine;
-using Basanos.Runtime.Planet;
-using System.Collections.Generic;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 
 namespace Basanos.Editor {
     /// <summary>
-    /// Scene view overlay drawer for geographic overlays (Equator, Antimeridian).
-    /// Integrated with Overlay Visualization window.
+    /// Scene view overlay drawer for shared geographic overlays.
     /// </summary>
     [InitializeOnLoad]
     public static class OverlayVisualizationDrawer {
-        #region Fields
-        const string SETTINGS_PATH = "Assets/Settings/PlanetSettings.asset";
-        static PlanetSettings _cachedSettings;
-        #endregion
+        static VisualizationSettings _cachedSettings;
 
-        #region Lifecycle
         static OverlayVisualizationDrawer() {
             SceneView.duringSceneGui += OnSceneGUI;
             EditorApplication.projectChanged += OnProjectChanged;
@@ -38,237 +33,258 @@ namespace Basanos.Editor {
         static void OnBeforeAssemblyReload() {
             MollweideLineRendererManager.Cleanup();
         }
-        #endregion
 
-        /// <summary>
-        /// Scene GUI callback for drawing geographic overlays.
-        /// </summary>
         static void OnSceneGUI(SceneView sceneView) {
-            if (!OverlayVisualizationState.IsAnyOverlayEnabled) return;
-            if (Event.current.type != EventType.Repaint) return;
+            VisualizationSettings settings = GetSettings();
+            if (settings == null) {
+                return;
+            }
 
-            var settings = GetSettings();
-            DrawOverlays(settings);
+            if (!IsAnyOverlayEnabled(settings)) {
+                MollweideLineRendererManager.HideAll();
+                return;
+            }
+
+            if (Event.current.type != EventType.Repaint) {
+                return;
+            }
+
+            DrawOverlays(settings, VisualizationService.GetCurrentContext());
         }
 
-        /// <summary>
-        /// Draws all enabled overlays based on current state.
-        /// </summary>
-        static void DrawOverlays(PlanetSettings settings) {
+        static void DrawOverlays(VisualizationSettings settings, VisualizationContext context) {
             try {
-                float radius = settings.GetRadius();
-                var projectionType = OverlayVisualizationState.ProjectionType;
-                
-                if (projectionType == SphereProjectionType.Orthographic3D) {
-                    // Hide Mollweide LineRenderers when in Orthographic3D mode
+                float radius = context.SphereRadius;
+
+                if (context.IsSphere) {
                     MollweideLineRendererManager.HideAll();
-                    
-                    if (OverlayVisualizationState.EquatorEnabled) {
+
+                    if (settings.ShowEquatorOverlay) {
                         Handles.color = Color.cyan;
                         Handles.DrawWireDisc(Vector3.zero, Vector3.up, radius);
                     }
-                
-                    if (OverlayVisualizationState.PrimeMeridianEnabled) {
+
+                    if (settings.ShowPrimeMeridianOverlay) {
                         Handles.color = Color.blue;
-                        // Prime meridian at 0° longitude (opposite of antimeridian)
-                        Handles.DrawWireArc(Vector3.zero, Vector3.right, Vector3.up, -180, radius);
+                        Handles.DrawWireArc(Vector3.zero, Vector3.right, Vector3.up, -180f, radius);
                     }
 
-                    if (OverlayVisualizationState.AntimeridianEnabled) {
+                    if (settings.ShowAntimeridianOverlay) {
                         Handles.color = Color.red;
-                        Handles.DrawWireArc(Vector3.zero, Vector3.left, Vector3.up, -180, radius);
+                        Handles.DrawWireArc(Vector3.zero, Vector3.left, Vector3.up, -180f, radius);
                     }
 
-                    if (OverlayVisualizationState.Meridians45Enabled) {
+                    if (settings.Show45DegreeMeridians) {
                         Handles.color = Color.yellow;
-                        // East: +45° - rotate axis by 45° around Y
-                        Vector3 axis45East = Quaternion.Euler(0, 45, 0) * Vector3.left;
-                        Handles.DrawWireArc(Vector3.zero, axis45East, Vector3.up, -180, radius);
-                        // West: -45° - rotate axis by -45° around Y
-                        Vector3 axis45West = Quaternion.Euler(0, -45, 0) * Vector3.left;
-                        Handles.DrawWireArc(Vector3.zero, axis45West, Vector3.up, -180, radius);
+                        Handles.DrawWireArc(Vector3.zero, Quaternion.Euler(0f, 45f, 0f) * Vector3.left, Vector3.up, -180f, radius);
+                        Handles.DrawWireArc(Vector3.zero, Quaternion.Euler(0f, -45f, 0f) * Vector3.left, Vector3.up, -180f, radius);
                     }
 
-                    if (OverlayVisualizationState.Meridians90Enabled) {
+                    if (settings.Show90DegreeMeridians) {
                         Handles.color = Color.magenta;
-                        // East/West: ±90° - perpendicular to antimeridian (forward/back)
-                        Handles.DrawWireArc(Vector3.zero, Vector3.forward, Vector3.up, -180, radius);
-                        Handles.DrawWireArc(Vector3.zero, Vector3.back, Vector3.up, -180, radius);
+                        Handles.DrawWireArc(Vector3.zero, Vector3.forward, Vector3.up, -180f, radius);
+                        Handles.DrawWireArc(Vector3.zero, Vector3.back, Vector3.up, -180f, radius);
                     }
 
-                    if (OverlayVisualizationState.Meridians135Enabled) {
+                    if (settings.Show135DegreeMeridians) {
                         Handles.color = Color.green;
-                        // East: +135° - rotate axis by 135° around Y
-                        Vector3 axis135East = Quaternion.Euler(0, 135, 0) * Vector3.left;
-                        Handles.DrawWireArc(Vector3.zero, axis135East, Vector3.up, -180, radius);
-                        // West: -135° - rotate axis by -135° around Y
-                        Vector3 axis135West = Quaternion.Euler(0, -135, 0) * Vector3.left;
-                        Handles.DrawWireArc(Vector3.zero, axis135West, Vector3.up, -180, radius);
+                        Handles.DrawWireArc(Vector3.zero, Quaternion.Euler(0f, 135f, 0f) * Vector3.left, Vector3.up, -180f, radius);
+                        Handles.DrawWireArc(Vector3.zero, Quaternion.Euler(0f, -135f, 0f) * Vector3.left, Vector3.up, -180f, radius);
                     }
-                } else if (projectionType == SphereProjectionType.Mollweide) {
-                    float centralMeridianOffset = settings.CentralMeridianOffset;
-                    MollweideLineRendererManager.UpdateLineRenderers(radius, centralMeridianOffset);
+
+                    return;
                 }
+
+                MollweideLineRendererManager.UpdateLineRenderers(settings, context);
             } catch (System.Exception ex) {
                 Debug.LogWarning($"Overlay Visualization error: {ex.Message}");
             }
         }
 
-        /// <summary>
-        /// Calculates Mollweide projection points for a meridian line.
-        /// </summary>
         static Vector3[] CalculateMollweideMeridianPoints(float longitudeDegrees, float radius, float centralMeridianOffset) {
-            int segments = 64;
+            const int segments = 64;
             Vector3[] points = new Vector3[segments + 1];
-            
-            // Apply central meridian offset BEFORE projection
+
             float adjustedLon = longitudeDegrees - centralMeridianOffset;
-            // Normalize to -180 to 180 range
             while (adjustedLon > 180f) adjustedLon -= 360f;
             while (adjustedLon < -180f) adjustedLon += 360f;
-            
+
             for (int i = 0; i <= segments; i++) {
                 float t = i / (float)segments;
                 float lat = Mathf.Lerp(-90f, 90f, t);
-                
-                // Convert lat/lon to Mollweide coordinates
+
                 float latRad = lat * Mathf.Deg2Rad;
                 float lonRad = adjustedLon * Mathf.Deg2Rad;
-                
-                // Mollweide projection formulas
+
                 float theta = latRad;
-                // Newton-Raphson iteration to find theta
                 for (int iter = 0; iter < 10; iter++) {
-                    float sinTheta = Mathf.Sin(theta);
                     float cosTheta = Mathf.Cos(theta);
                     float numerator = 2f * theta + Mathf.Sin(2f * theta) - Mathf.PI * Mathf.Sin(latRad);
                     float denominator = 2f + 2f * cosTheta * cosTheta;
                     theta -= numerator / denominator;
                 }
-                
+
                 float x = (2f * Mathf.Sqrt(2f) / Mathf.PI) * lonRad * Mathf.Cos(theta) * radius;
                 float y = Mathf.Sqrt(2f) * Mathf.Sin(theta) * radius;
-                
-                points[i] = new Vector3(x, y, 0);
+                points[i] = new Vector3(x, y, 0f);
             }
-            
+
             return points;
         }
 
-        /// <summary>
-        /// Calculates straight line points for prime meridian or antimeridian in Mollweide projection.
-        /// </summary>
         static Vector3[] CalculateMollweideStraightLine(float longitudeDegrees, float radius, float centralMeridianOffset) {
-            // Apply central meridian offset BEFORE projection
             float adjustedLon = longitudeDegrees - centralMeridianOffset;
-            // Normalize to -180 to 180 range
             while (adjustedLon > 180f) adjustedLon -= 360f;
             while (adjustedLon < -180f) adjustedLon += 360f;
 
-            float mollweideWidth = 2.828f * radius; // 2*sqrt(2)
-            float mollweideHeight = 1.414f * radius; // sqrt(2)
+            float mollweideWidth = 2.828f * radius;
+            float mollweideHeight = 1.414f * radius;
 
-            // Check if this is at 0° (prime meridian - center vertical line) or ±180° (antimeridian - edge vertical lines)
             if (Mathf.Abs(adjustedLon) < 0.01f) {
-                // Prime meridian at center
-                return new Vector3[] {
-                    new Vector3(0, -mollweideHeight, 0),
-                    new Vector3(0, mollweideHeight, 0)
-                };
-            } else if (Mathf.Abs(Mathf.Abs(adjustedLon) - 180f) < 0.01f) {
-                // Antimeridian at edges
-                float xPos = adjustedLon > 0 ? mollweideWidth : -mollweideWidth;
-                return new Vector3[] {
-                    new Vector3(xPos, -mollweideHeight, 0),
-                    new Vector3(xPos, mollweideHeight, 0)
+                return new[] {
+                    new Vector3(0f, -mollweideHeight, 0f),
+                    new Vector3(0f, mollweideHeight, 0f)
                 };
             }
 
-            // Not a straight line, return null to indicate curved line should be used
+            if (Mathf.Abs(Mathf.Abs(adjustedLon) - 180f) < 0.01f) {
+                float xPos = adjustedLon > 0f ? mollweideWidth : -mollweideWidth;
+                return new[] {
+                    new Vector3(xPos, -mollweideHeight, 0f),
+                    new Vector3(xPos, mollweideHeight, 0f)
+                };
+            }
+
             return null;
         }
 
-        /// <summary>
-        /// Manages LineRenderer components for Mollweide projection overlays.
-        /// </summary>
-        static class MollweideLineRendererManager {
-            static GameObject _containerObject;
-            static Dictionary<string, LineRenderer> _lineRenderers = new Dictionary<string, LineRenderer>();
+        static bool IsAnyOverlayEnabled(VisualizationSettings settings) {
+            return settings.ShowEquatorOverlay
+                || settings.ShowAntimeridianOverlay
+                || settings.ShowPrimeMeridianOverlay
+                || settings.Show45DegreeMeridians
+                || settings.Show90DegreeMeridians
+                || settings.Show135DegreeMeridians;
+        }
 
-            /// <summary>
-            /// Updates all line renderers based on current state and radius.
-            /// </summary>
-            public static void UpdateLineRenderers(float radius, float centralMeridianOffset) {
-                float lineWidth = 5f; // Mathf.Max(0.1f, radius * 0.002f);
-                float mollweideWidth = 2.828f * radius; // 2*sqrt(2)
-
-                // Get camera offset to avoid z-fighting
-                Camera sceneCamera = SceneView.lastActiveSceneView?.camera;
-                Vector3 cameraOffset = sceneCamera != null ? -sceneCamera.transform.forward * 0.5f : Vector3.zero;
-
-                // Equator (always straight horizontal line)
-                UpdateLine("Equator", OverlayVisualizationState.EquatorEnabled, Color.cyan, lineWidth, 
-                    ApplyOffset(new Vector3[] {
-                        new Vector3(-mollweideWidth, 0, 0),
-                        new Vector3(mollweideWidth, 0, 0)
-                    }, cameraOffset));
-
-                // Antimeridian (±180°)
-                // Prime Meridian (0°)
-                UpdateMeridianLine("PrimeMeridian", OverlayVisualizationState.PrimeMeridianEnabled, Color.blue, lineWidth, 0f, radius, centralMeridianOffset, cameraOffset);
-
-                // Antimeridian (±180°)
-                UpdateMeridianLine("Antimeridian_Left", OverlayVisualizationState.AntimeridianEnabled, Color.red, lineWidth, -180f, radius, centralMeridianOffset, cameraOffset);
-                UpdateMeridianLine("Antimeridian_Right", OverlayVisualizationState.AntimeridianEnabled, Color.red, lineWidth, 180f, radius, centralMeridianOffset, cameraOffset);
-
-                // 45° Meridians
-                UpdateMeridianLine("Meridian_45E", OverlayVisualizationState.Meridians45Enabled, Color.yellow, lineWidth, 45f, radius, centralMeridianOffset, cameraOffset);
-                UpdateMeridianLine("Meridian_45W", OverlayVisualizationState.Meridians45Enabled, Color.yellow, lineWidth, -45f, radius, centralMeridianOffset, cameraOffset);
-
-                // 90° Meridians
-                UpdateMeridianLine("Meridian_90E", OverlayVisualizationState.Meridians90Enabled, Color.magenta, lineWidth, 90f, radius, centralMeridianOffset, cameraOffset);
-                UpdateMeridianLine("Meridian_90W", OverlayVisualizationState.Meridians90Enabled, Color.magenta, lineWidth, -90f, radius, centralMeridianOffset, cameraOffset);
-
-                // 135° Meridians
-                UpdateMeridianLine("Meridian_135E", OverlayVisualizationState.Meridians135Enabled, Color.green, lineWidth, 135f, radius, centralMeridianOffset, cameraOffset);
-                UpdateMeridianLine("Meridian_135W", OverlayVisualizationState.Meridians135Enabled, Color.green, lineWidth, -135f, radius, centralMeridianOffset, cameraOffset);
+        static VisualizationSettings GetSettings() {
+            if (_cachedSettings != null) {
+                return _cachedSettings;
             }
 
-            static void UpdateMeridianLine(string name, bool enabled, Color color, float lineWidth, float longitude, float radius, float centralMeridianOffset, Vector3 cameraOffset) {
+            try {
+                _cachedSettings = VisualizationSettings.GetInstance();
+            } catch {
+                _cachedSettings = null;
+            }
+
+            return _cachedSettings;
+        }
+
+        static class MollweideLineRendererManager {
+            static GameObject _containerObject;
+            static readonly Dictionary<string, LineRenderer> _lineRenderers = new();
+
+            public static void UpdateLineRenderers(VisualizationSettings settings, VisualizationContext context) {
+                float lineWidth = 5f;
+
+                UpdateLatitudeLine(context, "Equator", settings.ShowEquatorOverlay, Color.cyan, lineWidth, 0f);
+                UpdateLongitudeLine(context, "PrimeMeridian", settings.ShowPrimeMeridianOverlay, Color.blue, lineWidth, 0f);
+                UpdateLongitudeLine(context, "Antimeridian", settings.ShowAntimeridianOverlay, Color.red, lineWidth, 180f);
+                UpdateLongitudeLine(context, "Meridian_45E", settings.Show45DegreeMeridians, Color.yellow, lineWidth, 45f);
+                UpdateLongitudeLine(context, "Meridian_45W", settings.Show45DegreeMeridians, Color.yellow, lineWidth, -45f);
+                UpdateLongitudeLine(context, "Meridian_90E", settings.Show90DegreeMeridians, Color.magenta, lineWidth, 90f);
+                UpdateLongitudeLine(context, "Meridian_90W", settings.Show90DegreeMeridians, Color.magenta, lineWidth, -90f);
+                UpdateLongitudeLine(context, "Meridian_135E", settings.Show135DegreeMeridians, Color.green, lineWidth, 135f);
+                UpdateLongitudeLine(context, "Meridian_135W", settings.Show135DegreeMeridians, Color.green, lineWidth, -135f);
+            }
+
+            static void UpdateLatitudeLine(VisualizationContext context, string name, bool enabled, Color color, float lineWidth, float latitude) {
                 if (!enabled) {
-                    if (_lineRenderers.TryGetValue(name, out var existingRenderer)) {
-                        existingRenderer.enabled = false;
-                    }
+                    HideLineFamily(name);
                     return;
                 }
 
-                // Try to get straight line first (for prime meridian and antimeridian)
-                Vector3[] points = CalculateMollweideStraightLine(longitude, radius, centralMeridianOffset);
-                
-                // If not a straight line, calculate curved meridian
-                if (points == null) {
-                    points = CalculateMollweideMeridianPoints(longitude, radius, centralMeridianOffset);
+                List<Double3> directions = new();
+                const int segments = 128;
+                for (int i = 0; i < segments; i++) {
+                    float longitude = -180f + (360f * i / segments);
+                    directions.Add(FromLatLon(latitude, longitude));
                 }
 
-                // Apply camera offset
-                points = ApplyOffset(points, cameraOffset);
-
-                UpdateLine(name, enabled, color, lineWidth, points);
+                ProjectedPolyline projected = VisualizationService.ProjectPolyline(
+                    context,
+                    directions,
+                    new ProjectedShapeOptions(VisualizationLayer.Overlay, closedLoop: true));
+                UpdateLineFamily(name, color, lineWidth, projected);
             }
 
-            static Vector3[] ApplyOffset(Vector3[] points, Vector3 offset) {
-                Vector3[] offsetPoints = new Vector3[points.Length];
-                for (int i = 0; i < points.Length; i++) {
-                    offsetPoints[i] = points[i] + offset;
+            static void UpdateLongitudeLine(VisualizationContext context, string name, bool enabled, Color color, float lineWidth, float longitude) {
+                if (!enabled) {
+                    HideLineFamily(name);
+                    return;
                 }
-                return offsetPoints;
+
+                List<Double3> directions = new();
+                const int segments = 128;
+                for (int i = 0; i <= segments; i++) {
+                    float latitude = Mathf.Lerp(-90f, 90f, i / (float)segments);
+                    directions.Add(FromLatLon(latitude, longitude));
+                }
+
+                ProjectedPolyline projected = VisualizationService.ProjectPolyline(
+                    context,
+                    directions,
+                    new ProjectedShapeOptions(VisualizationLayer.Overlay));
+                UpdateLineFamily(name, color, lineWidth, projected);
+            }
+
+            static Double3 FromLatLon(float latitudeDegrees, float longitudeDegrees) {
+                double latitude = latitudeDegrees * Mathf.Deg2Rad;
+                double longitude = longitudeDegrees * Mathf.Deg2Rad;
+                double cosLatitude = System.Math.Cos(latitude);
+                return new Double3(
+                    System.Math.Sin(longitude) * cosLatitude,
+                    System.Math.Sin(latitude),
+                    -System.Math.Cos(longitude) * cosLatitude);
+            }
+
+            static void UpdateLineFamily(string name, Color color, float lineWidth, ProjectedPolyline projected) {
+                HideLineFamily(name);
+
+                for (int pieceIndex = 0; pieceIndex < projected.Pieces.Count; pieceIndex++) {
+                    ProjectedPolyline.Piece piece = projected.Pieces[pieceIndex];
+                    if (piece.VertexCount < 2) {
+                        continue;
+                    }
+
+                    Vector3[] points = new Vector3[piece.VertexCount];
+                    for (int i = 0; i < piece.VertexCount; i++) {
+                        points[i] = piece.WorldVertices[i];
+                    }
+
+                    UpdateLine($"{name}_{pieceIndex}", true, color, lineWidth, points);
+                }
+            }
+
+            static void HideLineFamily(string name) {
+                foreach ((string rendererName, LineRenderer lineRenderer) in _lineRenderers) {
+                    if (lineRenderer == null) {
+                        continue;
+                    }
+
+                    if (rendererName == name || rendererName.StartsWith(name + "_")) {
+                        lineRenderer.enabled = false;
+                    }
+                }
             }
 
             static void UpdateLine(string name, bool enabled, Color color, float width, Vector3[] points) {
                 if (!enabled) {
-                    if (_lineRenderers.TryGetValue(name, out var existingRenderer)) {
+                    if (_lineRenderers.TryGetValue(name, out LineRenderer existingRenderer)) {
                         existingRenderer.enabled = false;
                     }
+
                     return;
                 }
 
@@ -281,7 +297,7 @@ namespace Basanos.Editor {
             }
 
             static LineRenderer GetOrCreateLineRenderer(string name, Color color) {
-                if (_lineRenderers.TryGetValue(name, out var existingRenderer) && existingRenderer != null) {
+                if (_lineRenderers.TryGetValue(name, out LineRenderer existingRenderer) && existingRenderer != null) {
                     return existingRenderer;
                 }
 
@@ -299,7 +315,6 @@ namespace Basanos.Editor {
                 lineRenderer.numCapVertices = 2;
                 lineRenderer.numCornerVertices = 5;
 
-                // Create material
                 Material material = new Material(Shader.Find("Sprites/Default"));
                 material.color = color;
                 lineRenderer.material = material;
@@ -308,24 +323,21 @@ namespace Basanos.Editor {
                 return lineRenderer;
             }
 
-            /// <summary>
-            /// Hides all line renderers.
-            /// </summary>
             public static void HideAll() {
-                foreach (var kvp in _lineRenderers) {
-                    if (kvp.Value != null) {
-                        kvp.Value.enabled = false;
+                foreach ((_, LineRenderer lineRenderer) in _lineRenderers) {
+                    if (lineRenderer != null) {
+                        lineRenderer.enabled = false;
                     }
                 }
             }
 
-            /// <summary>
-            /// Cleans up all line renderers and GameObjects.
-            /// </summary>
             public static void Cleanup() {
-                foreach (var kvp in _lineRenderers) {
-                    if (kvp.Value != null) Object.DestroyImmediate(kvp.Value.gameObject);
+                foreach ((_, LineRenderer lineRenderer) in _lineRenderers) {
+                    if (lineRenderer != null) {
+                        Object.DestroyImmediate(lineRenderer.gameObject);
+                    }
                 }
+
                 _lineRenderers.Clear();
 
                 if (_containerObject != null) {
@@ -334,21 +346,5 @@ namespace Basanos.Editor {
                 }
             }
         }
-
-        /// <summary>
-        /// Gets the current planet mesh settings asset with caching.
-        /// </summary>
-        static PlanetSettings GetSettings() {
-            if (_cachedSettings == null) _cachedSettings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(SETTINGS_PATH);
-            if (_cachedSettings == null) {
-                string[] guids = AssetDatabase.FindAssets("t:PlanetSettings");
-                if (guids.Length > 0) {
-                    string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                    _cachedSettings = AssetDatabase.LoadAssetAtPath<PlanetSettings>(path);
-                }
-            }
-            return _cachedSettings;
-        }
     }
 }
-

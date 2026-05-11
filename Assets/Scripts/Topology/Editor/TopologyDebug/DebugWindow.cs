@@ -1,3 +1,4 @@
+using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using UnityEditor;
 using UnityEngine;
@@ -58,7 +59,9 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         
         void DrawHeader() {
             EditorGUILayout.LabelField(WINDOW_TITLE, EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Provide a vertex (face, i, j) to visualize. Draw options apply to Scene view in edit or play mode.", MessageType.Info);
+            EditorGUILayout.HelpBox(
+                "Provide a vertex (face, i, j) to visualize. Draw options apply to Scene view in edit or play mode. Projection follows the shared visualization window; this debug tool no longer owns a local projection switch.",
+                MessageType.Info);
             EditorGUILayout.Space();
         }
 
@@ -95,6 +98,7 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         void DrawInputs() {
             // PLANET
             EditorGUILayout.LabelField("Planet", EditorStyles.boldLabel);
+            DrawVisualizationReadout();
             var usePlanetProp = _serializedSettings.FindProperty("UsePlanetSettings");
             bool usePlanetSettings = usePlanetProp.boolValue;
             
@@ -183,14 +187,45 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             using (new EditorGUI.DisabledScope(true)) {
                 EditorGUILayout.IntField(new GUIContent("Resolution (exp)"), _settings.Resolution);
                 EditorGUILayout.FloatField(new GUIContent("Radius"), _settings.Radius);
-                EditorGUILayout.EnumPopup(new GUIContent("Grid Mode"), _settings.GridMode);
+                EditorGUILayout.EnumPopup(new GUIContent("Mesh Topology"), _settings.Topology);
             }
         }
 
         void DrawManualResolutionFields() {
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_resolution"), new GUIContent("Resolution (exp)"));
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_radius"), new GUIContent("Radius"));
-            EditorGUILayout.PropertyField(_serializedSettings.FindProperty("_gridMode"), new GUIContent("Grid Mode"));
+            EditorGUILayout.PropertyField(
+                _serializedSettings.FindProperty("_topology"),
+                new GUIContent("Mesh Topology", "Local spherical topology override for this debug tool. Active projection still comes from Tools > Planet > Visualization."));
+        }
+
+        void DrawVisualizationReadout() {
+            try {
+                VisualizationContext context = VisualizationService.GetCurrentContext();
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
+                    EditorGUILayout.LabelField("Shared Visualization", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField("Projection", context.IsMollweide ? "Mollweide" : "Orthographic 3D");
+                    if (context.IsMollweide) {
+                        EditorGUILayout.LabelField("Central Meridian", $"{context.CentralMeridianOffsetDegrees:F1} deg");
+                        EditorGUILayout.LabelField("Projection Equator", $"{context.EquatorOffsetDegrees:F1} deg");
+                    }
+
+                    EditorGUILayout.LabelField(
+                        "Authority",
+                        "Tools > Planet > Visualization");
+                    EditorGUILayout.LabelField(
+                        "Topology debug follows the shared projection for SceneView drawing and hit interpretation.",
+                        EditorStyles.wordWrappedMiniLabel);
+
+                    if (GUILayout.Button("Open Visualization")) {
+                        EditorApplication.ExecuteMenuItem("Tools/Planet/Visualization");
+                    }
+                }
+            } catch {
+                EditorGUILayout.HelpBox(
+                    "Visualization settings could not be resolved. Projection authority should live in Tools > Planet > Visualization.",
+                    MessageType.Warning);
+            }
         }
         
         #endregion

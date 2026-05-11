@@ -34,7 +34,9 @@ namespace Basanos.Interaction.Runtime {
             /// <summary>Click to select topmost feature (by layer order).</summary>
             FeatureSelection,
             /// <summary>Click to capture closest point on polygon edges.</summary>
-            PolygonPointCapture
+            PolygonPointCapture,
+            /// <summary>Hold LMB and drag to continuously paint MaterialData into cells.</summary>
+            PaintBrush
         }
 
         #endregion
@@ -122,6 +124,18 @@ namespace Basanos.Interaction.Runtime {
         
         /// <summary>Fired when a vertex is clicked (RegionSelection mode).</summary>
         public event Action<Vertex, Double3> OnVertexClicked;
+
+        /// <summary>
+        /// Fired when a paint stroke touches a region (PaintBrush mode).
+        /// Carries a snapshot of the currently hovered cell indices.
+        /// </summary>
+        public event Action<HashSet<int>> OnPaintBrushApplied;
+
+        /// <summary>
+        /// Fired when an erase stroke touches a region (PaintBrush mode, RMB).
+        /// Carries a snapshot of the currently hovered cell indices to erase.
+        /// </summary>
+        public event Action<HashSet<int>> OnEraseBrushApplied;
 
         #endregion
 
@@ -233,6 +247,7 @@ namespace Basanos.Interaction.Runtime {
         public void SetSelectedFeature(Feature feature) {
             if (SelectedFeature == feature) return;
             SelectedFeature = feature;
+            FeaturesManager.SetHighlightedFeature(feature?.ID);
             SelectedFeatureChanged?.Invoke(feature);
         }
 
@@ -283,6 +298,22 @@ namespace Basanos.Interaction.Runtime {
             SetSelectedVertex(clickPosition, vertex, true);
             SetHoveredVertex(clickPosition, vertex, true);
             OnVertexClicked?.Invoke(vertex, clickPosition);
+        }
+
+        /// <summary>
+        /// Called by InteractionManager when the paint brush is applied to a region.
+        /// </summary>
+        /// <param name="cells">Snapshot of the hovered cell indices to paint.</param>
+        internal void NotifyPaintBrushApplied(HashSet<int> cells) {
+            OnPaintBrushApplied?.Invoke(cells);
+        }
+
+        /// <summary>
+        /// Called by InteractionManager when the erase brush (RMB) is applied to a region.
+        /// </summary>
+        /// <param name="cells">Snapshot of the hovered cell indices to erase.</param>
+        internal void NotifyEraseBrushApplied(HashSet<int> cells) {
+            OnEraseBrushApplied?.Invoke(cells);
         }
 
         #endregion

@@ -3,19 +3,22 @@ using UnityEngine;
 using System.IO;
 using System.Collections.Generic;
 using Basanos.Runtime.Planet;
+using Basanos.Runtime.Planet.Coloring;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Features.Tectonics;
 using Basanos.Runtime.Planet.Generation;
+using Basanos.Runtime.Visualization;
 using Basanos.Utilities.Mathematics;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Planet;
+using Basanos.Utilities.Projection;
 using Unity.Mathematics;
 
 namespace Basanos.Editor {
     /// <summary>
     /// Editor window for planet settings, timeline, and mesh generation.
-    /// Consolidates planet configuration, geological timeline, and visualization controls.
+    /// Consolidates planet configuration, geological timeline, and planet mesh controls.
     /// </summary>
     public class PlanetSettingsWindow : EditorWindow {
         #region Fields
@@ -33,6 +36,8 @@ namespace Basanos.Editor {
         bool _meshGenerationFoldout = true;
         Mesh _generatedMesh;
         Vector2 _scrollPos;
+        int _pendingResolution = -1;
+        bool _resolutionDraftDirty;
 
         // Planet Data fields
         PlanetDataStore _currentDataStore;
@@ -43,7 +48,7 @@ namespace Basanos.Editor {
         
         // Supercontinent Generation Config
         bool _supercontinentConfigFoldout = false;
-        SupercontinentConfig _supercontinentConfig = SupercontinentConfig.Default;
+        SupercontinentGeneratorV2Config _supercontinentV2Config = SupercontinentGeneratorV2Config.Default;
         bool _useFixedSeed = false;
         int _fixedSeed = 0;
         #endregion
@@ -62,6 +67,7 @@ namespace Basanos.Editor {
             LoadOrCreateSettings();
             LoadOrCreateDataStore();
             if (_generatedMesh == null) _generatedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(MESH_PATH);
+            SyncResolutionDraftFromSettings(force: true);
         }
 
         void OnGUI() {
@@ -147,41 +153,38 @@ namespace Basanos.Editor {
 
             _serializedMeshSettings.Update();
             _serializedPlanetSettings.Update();
+            SyncResolutionDraftFromSettings(force: false);
 
             bool settingsChanged = false;
 
-            var gridModeProp = _serializedPlanetSettings.FindProperty("GridMode");
+            var topologyProp = _serializedPlanetSettings.FindProperty("Topology");
             var resolutionProp = _serializedPlanetSettings.FindProperty("Resolution");
             var planetMaterialProp = _serializedPlanetSettings.FindProperty("PlanetMaterial");
-            var centralMeridianProp = _serializedPlanetSettings.FindProperty("CentralMeridianOffset");
             var displayProp = _serializedPlanetSettings.FindProperty("Display");
             var colorModeProp = _serializedPlanetSettings.FindProperty("ColorMode");
 
-            // Visualization Mode
+            EditorGUILayout.HelpBox(
+                "Mesh topology controls the spherical cell layout. Projection, central meridian, and projection equator are shared visualization state and now live in Tools > Planet > Visualization.",
+                MessageType.Info);
+            VisualizationReadoutGUI.DrawProjectionBanner(
+                "Planet Settings keeps physical planet properties, mesh topology, materials, and color/readout controls. Use the Visualization window for Orthographic 3D versus Mollweide, central meridian, and projection-equator changes.");
+
+            EditorGUILayout.Space(5);
+
+            // Mesh Topology
             EditorGUI.BeginChangeCheck();
-            var previousGridMode = (PlanetMeshSettings.GridMode)gridModeProp.enumValueIndex;
-            EditorGUILayout.PropertyField(gridModeProp, new GUIContent("Visualization Mode"));
-            bool gridModeChanged = EditorGUI.EndChangeCheck();
-            if (gridModeChanged) settingsChanged = true;
+            EditorGUILayout.PropertyField(
+                topologyProp,
+                new GUIContent("Mesh Topology", "Spherical mesh layout used when the planet is shown on the globe. This is not the projection switch."));
+            if (EditorGUI.EndChangeCheck()) settingsChanged = true;
 
             // Resolution
-            EditorGUI.BeginChangeCheck();
-            EditorGUILayout.PropertyField(resolutionProp);
-            if (EditorGUI.EndChangeCheck()) settingsChanged = true;
+            DrawResolutionApplyControls(resolutionProp);
 
             // Material
             EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(planetMaterialProp);
             if (EditorGUI.EndChangeCheck()) settingsChanged = true;
-
-            // Central Meridian Offset (only for Mollweide)
-            if (gridModeProp.enumValueIndex == (int)PlanetMeshSettings.GridMode.Mollweide) {
-                EditorGUILayout.HelpBox("Mollweide mode creates a 2D flat map projection.", MessageType.Info);
-                
-                EditorGUI.BeginChangeCheck();
-                EditorGUILayout.PropertyField(centralMeridianProp, new GUIContent("Central Meridian Offset"));
-                if (EditorGUI.EndChangeCheck()) settingsChanged = true;
-            }
 
             // Display Mode
             EditorGUI.BeginChangeCheck();
@@ -190,13 +193,23 @@ namespace Basanos.Editor {
 
             // Cell Color Mode
             EditorGUI.BeginChangeCheck();
-            var previousColorMode = (PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex;
-            EditorGUILayout.PropertyField(colorModeProp, new GUIContent("Cell Color Mode"));
+            PlanetMeshSettings.CellColorMode authoredColorMode = (PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex;
+            PlanetMeshSettings.CellColorMode selectedColorMode = GridColorModeEditorGUI.DrawSelectablePopup(
+                new GUIContent(
+                    "Cell Color Mode",
+                    "Shared authored cell-color mode for the planet surface. Placeholder legacy modes are hidden because they no longer have a canonical shared implementation."),
+                authoredColorMode);
             bool colorModeChanged = EditorGUI.EndChangeCheck();
+            if (colorModeChanged) {
+                colorModeProp.enumValueIndex = (int)selectedColorMode;
+            }
             if (colorModeChanged) settingsChanged = true;
 
             // Color Legend
-            DrawColorLegend((PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex);
+            PlanetMeshSettings.CellColorMode legendColorMode = GridColorModeCatalog.ResolveRuntimeBaseMode(
+                colorModeChanged ? selectedColorMode : authoredColorMode,
+                out _);
+            DrawColorLegend(legendColorMode);
 
             EditorGUILayout.Space(5);
 
@@ -217,13 +230,7 @@ namespace Basanos.Editor {
                 AssetDatabase.SaveAssets();
                 
                 if (_meshSettings.AutoRegenerateMesh) RegenerateMesh();
-                
-                // Notify listeners of projection change
-                if (gridModeChanged) {
-                    var newGridMode = (PlanetMeshSettings.GridMode)gridModeProp.enumValueIndex;
-                    PlanetSettings.NotifyProjectionChanged(newGridMode);
-                }
-                
+
                 // Notify listeners of color mode change
                 if (colorModeChanged) {
                     var newColorMode = (PlanetMeshSettings.CellColorMode)colorModeProp.enumValueIndex;
@@ -252,6 +259,99 @@ namespace Basanos.Editor {
             }
 
             EditorGUI.indentLevel--;
+        }
+
+        void DrawResolutionApplyControls(SerializedProperty resolutionProp) {
+            int currentResolution = Mathf.Clamp(resolutionProp.intValue, 0, 15);
+            if (_pendingResolution < 0) {
+                _pendingResolution = currentResolution;
+                _resolutionDraftDirty = false;
+            }
+            if (_pendingResolution == currentResolution) {
+                _resolutionDraftDirty = false;
+            }
+
+            EditorGUI.BeginChangeCheck();
+            int newDraft = EditorGUILayout.IntSlider(
+                new GUIContent(
+                    "Resolution Draft",
+                    "Mesh resolution to apply on demand. Editing this draft does not rebuild topology, invalidate feature caches, or regenerate the planet mesh until Apply Resolution is clicked."),
+                _pendingResolution,
+                0,
+                15);
+            if (EditorGUI.EndChangeCheck()) {
+                _pendingResolution = newDraft;
+                _resolutionDraftDirty = _pendingResolution != currentResolution;
+            }
+
+            long currentCellCount = EstimateDualCellCount(currentResolution);
+            long pendingCellCount = EstimateDualCellCount(_pendingResolution);
+            EditorGUILayout.LabelField(
+                new GUIContent("Applied Resolution", "The resolution currently persisted in Planet Settings and used by planet rendering, feature cache lookups, and interaction hit-testing."),
+                new GUIContent($"R{currentResolution} (~{FormatCellCount(currentCellCount)} cells)"));
+
+            if (_pendingResolution != currentResolution) {
+                EditorGUILayout.HelpBox(
+                    $"Pending R{_pendingResolution} estimates {FormatCellCount(pendingCellCount)} cells. Click Apply Resolution to persist it and trigger resolution-change refreshes.",
+                    _pendingResolution >= 11 ? MessageType.Warning : MessageType.Info);
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            EditorGUI.BeginDisabledGroup(_pendingResolution == currentResolution);
+            if (GUILayout.Button(
+                    new GUIContent(
+                        "Apply Resolution",
+                        "Persist the resolution draft, notify resolution-dependent systems, and regenerate the planet mesh when Auto-Regenerate Mesh is enabled."),
+                    GUILayout.Height(24))) {
+                ApplyPendingResolution(resolutionProp, currentResolution);
+            }
+            EditorGUI.EndDisabledGroup();
+
+            EditorGUI.BeginDisabledGroup(_pendingResolution == currentResolution);
+            if (GUILayout.Button(
+                    new GUIContent(
+                        "Revert Draft",
+                        "Discard the unapplied resolution draft and return it to the currently applied planet resolution."),
+                    GUILayout.Height(24))) {
+                _pendingResolution = currentResolution;
+                _resolutionDraftDirty = false;
+            }
+            EditorGUI.EndDisabledGroup();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        void ApplyPendingResolution(SerializedProperty resolutionProp, int currentResolution) {
+            int newResolution = Mathf.Clamp(_pendingResolution, 0, 15);
+            if (newResolution == currentResolution) {
+                _resolutionDraftDirty = false;
+                return;
+            }
+
+            long cellCount = EstimateDualCellCount(newResolution);
+            if (newResolution >= 11 && !EditorUtility.DisplayDialog(
+                    "Apply High Resolution?",
+                    $"Resolution R{newResolution} estimates {FormatCellCount(cellCount)} dual cells.\n\nThis may take a long time or make the project difficult to open on this machine. Apply it anyway?",
+                    "Apply",
+                    "Cancel")) {
+                return;
+            }
+
+            Undo.RecordObject(_planetSettings, "Apply Planet Resolution");
+            resolutionProp.intValue = newResolution;
+            _serializedPlanetSettings.ApplyModifiedProperties();
+            EditorUtility.SetDirty(_planetSettings);
+            SyncMeshSettingsFromPlanet();
+            AssetDatabase.SaveAssets();
+
+            PlanetSettings.NotifyResolutionChanged(newResolution);
+            GridColorRefreshService.RequestRefresh(GridColorRefreshReason.ResolutionChanged);
+
+            if (_meshSettings.AutoRegenerateMesh) {
+                RegenerateMesh();
+            }
+
+            _pendingResolution = newResolution;
+            _resolutionDraftDirty = false;
         }
 
         /// <summary>
@@ -387,6 +487,13 @@ namespace Basanos.Editor {
                     DrawLegendEntry(new Color(0.2f, 0.4f, 0.8f), "Oceanic");
                     DrawLegendEntry(new Color(0.6f, 0.5f, 0.3f), "Continental");
                     DrawLegendEntry(new Color(0.8f, 0.2f, 0.2f), "Craton");
+                    break;
+
+                case PlanetMeshSettings.CellColorMode.SupercontinentBreakup:
+                    DrawLegendEntry(new Color(0.18f, 0.50f, 0.86f), "Resolved oceanic crust cell fill");
+                    DrawLegendEntry(Color.black, "Black internal cluster boundary border band");
+                    DrawLegendEntry(new Color(0.86f, 0.86f, 0.86f), "Neutral fallback without active analysis overlay");
+                    EditorGUILayout.LabelField("  Supercontinent Breakup is an analysis-owned shared surface mode. When the breakup cluster overlay is visible, it layers cluster fills and black internal cluster boundaries on top of the currently selected shared Cell Color Mode instead of taking ownership of that selection. If you explicitly choose this mode here, the shared surface shows the neutral fallback unless an active breakup overlay is also painting on top of it. These analysis-owned shared surfaces encode cluster overlays only, and the current cut does not create separate Supercontinent Breakup arrow meshes.", EditorStyles.miniLabel);
                     break;
 
                 case PlanetMeshSettings.CellColorMode.Basement:
@@ -563,21 +670,7 @@ namespace Basanos.Editor {
             }
 
             SyncMeshSettingsFromPlanet();
-
-            float radius = _planetSettings.GetRadius();
-            int resolution = _planetSettings.GetResolution();
-            var mode = _planetSettings.GetGridMode();
-            float centralMeridianOffset = _planetSettings.GetCentralMeridianOffset();
-
-            // Generate mesh based on grid mode
-            int[] cellIndices = null;
-            
-            if (mode == PlanetMeshSettings.GridMode.Triangular)
-                _generatedMesh = TriangularMeshBuilder.BuildTriangularMesh(radius, resolution);
-            else if (mode == PlanetMeshSettings.GridMode.Hexagonal)
-                _generatedMesh = HexagonalMeshBuilder.BuildHexagonalMesh(radius, resolution, out cellIndices);
-            else if (mode == PlanetMeshSettings.GridMode.Mollweide)
-                _generatedMesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(radius, resolution, centralMeridianOffset, out cellIndices);
+            _generatedMesh = BuildMesh(_planetSettings, _meshSettings, _generatedMesh, out int[] cellIndices);
 
             if (_generatedMesh == null) {
                 Debug.LogError("Failed to generate mesh.");
@@ -599,13 +692,13 @@ namespace Basanos.Editor {
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            string gridType = mode switch {
-                PlanetMeshSettings.GridMode.Triangular => "triangular",
-                PlanetMeshSettings.GridMode.Hexagonal => "hexagonal",
-                PlanetMeshSettings.GridMode.Mollweide => "Mollweide projection",
-                _ => "unknown"
-            };
-            Debug.Log($"Generated {gridType} mesh: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles");
+            VisualizationContext context = ResolveVisualizationContext(_planetSettings);
+            string meshDescription = context.IsMollweide
+                ? "Mollweide projection mesh (dual hex/pent topology)"
+                : _planetSettings.GetTopologyMode() == PlanetMeshSettings.TopologyMode.Triangular
+                    ? "triangular sphere mesh"
+                    : "hexagonal sphere mesh";
+            Debug.Log($"Generated {meshDescription}: {_generatedMesh.vertexCount} vertices, {_generatedMesh.triangles.Length / 3} triangles");
 
             // Place in scene
             PlacePlanetInScene(cellIndices);
@@ -656,19 +749,34 @@ namespace Basanos.Editor {
         #endregion
 
         #region Helpers
+        void SyncResolutionDraftFromSettings(bool force) {
+            if (_planetSettings == null) return;
+            int appliedResolution = _planetSettings.GetResolution();
+            if (force || !_resolutionDraftDirty || _pendingResolution < 0) {
+                _pendingResolution = appliedResolution;
+                _resolutionDraftDirty = false;
+            }
+        }
+
+        static long EstimateDualCellCount(int resolution) {
+            int safeResolution = Mathf.Clamp(resolution, 0, 15);
+            return 10L * (1L << (2 * safeResolution)) + 2L;
+        }
+
+        static string FormatCellCount(long cellCount) {
+            return cellCount.ToString("N0");
+        }
+
         /// <summary>
-        /// Mirrors PlanetSettings values into PlanetMeshSettings for legacy consumers.
+        /// Mirrors only the remaining mesh-generation fields into PlanetMeshSettings for compatibility consumers.
         /// </summary>
         void SyncMeshSettingsFromPlanet() {
             if (_meshSettings == null || _planetSettings == null) return;
 
             _meshSettings.PlanetSettings = _planetSettings;
-            _meshSettings.Mode = _planetSettings.GridMode;
-            _meshSettings.Resolution = _planetSettings.Resolution;
-            _meshSettings.CentralMeridianOffset = _planetSettings.CentralMeridianOffset;
+            _meshSettings.Topology = _planetSettings.GetTopologyMode();
             _meshSettings.PlanetMaterial = _planetSettings.PlanetMaterial;
             _meshSettings.Display = _planetSettings.Display;
-            _meshSettings.ColorMode = _planetSettings.ColorMode;
 
             EditorUtility.SetDirty(_meshSettings);
         }
@@ -714,21 +822,50 @@ namespace Basanos.Editor {
         public static Mesh BuildMesh(PlanetSettings planetSettings, PlanetMeshSettings meshSettings, Mesh fallbackMesh, out int[] cellIndices) {
             cellIndices = null;
 
-            float radius = planetSettings.GetRadius();
-            int resolution = planetSettings.GetResolution();
-            var mode = planetSettings.GetGridMode();
-            float centralMeridianOffset = planetSettings.GetCentralMeridianOffset();
-
             Mesh mesh = fallbackMesh != null ? fallbackMesh : AssetDatabase.LoadAssetAtPath<Mesh>(MESH_PATH);
+            VisualizationContext context = ResolveVisualizationContext(planetSettings);
+            PlanetMeshSettings.TopologyMode topology = planetSettings.GetTopologyMode();
 
-            if (mode == PlanetMeshSettings.GridMode.Triangular)
-                mesh = TriangularMeshBuilder.BuildTriangularMesh(radius, resolution);
-            else if (mode == PlanetMeshSettings.GridMode.Hexagonal)
-                mesh = HexagonalMeshBuilder.BuildHexagonalMesh(radius, resolution, out cellIndices);
-            else if (mode == PlanetMeshSettings.GridMode.Mollweide)
-                mesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(radius, resolution, centralMeridianOffset, out cellIndices);
+            if (context.IsMollweide) {
+                mesh = MollweideProjectionMeshBuilder.BuildMollweideProjectionMesh(
+                    context.SphereRadius,
+                    context.Resolution,
+                    (float)context.CentralMeridianOffsetDegrees,
+                    (float)context.EquatorOffsetDegrees,
+                    context.SharedGridEdgeBandCount,
+                    context.SharedGridEdgeBandWidthFraction,
+                    out cellIndices);
+            } else if (topology == PlanetMeshSettings.TopologyMode.Triangular) {
+                mesh = TriangularMeshBuilder.BuildTriangularMesh(context.SphereRadius, context.Resolution);
+            } else {
+                mesh = HexagonalMeshBuilder.BuildHexagonalMesh(
+                    context.SphereRadius,
+                    context.Resolution,
+                    context.SharedGridEdgeBandCount,
+                    context.SharedGridEdgeBandWidthFraction,
+                    out cellIndices);
+            }
 
             return mesh;
+        }
+
+        static VisualizationContext ResolveVisualizationContext(PlanetSettings planetSettings) {
+            try {
+                return VisualizationService.GetCurrentContext();
+            } catch {
+                return new VisualizationContext(
+                    planetSettings,
+                    planetSettings != null ? planetSettings.GetRadius() : 100f,
+                    planetSettings != null ? planetSettings.GetResolution() : 0,
+                planetSettings != null ? planetSettings.GetDisplayMode() : PlanetMeshSettings.DisplayMode.MeshOnly,
+                SphereProjectionType.Orthographic3D,
+                0d,
+                0d,
+                0.002f,
+                0.00125f,
+                VisualizationSettings.DefaultSharedGridEdgeBandCount,
+                VisualizationSettings.DefaultSharedGridEdgeBandWidthFraction);
+        }
         }
 
         /// <summary>
@@ -756,16 +893,7 @@ namespace Basanos.Editor {
             if (material == null) material = GetOrCreateDefaultMaterial();
 
             renderer.ApplyMesh(mesh, material, cellIndices);
-
-            // Get selected region from InteractionController if available
-            HashSet<int> selectedRegion = null;
-            var interactionController = Object.FindFirstObjectByType<InteractionController>();
-            if (interactionController != null && interactionController.SelectedRegionCells.Count > 0) {
-                selectedRegion = interactionController.SelectedRegionCells;
-            }
-
-            Color[] cellColors = renderer.ComputeCellsColors(meshSettings.Resolution, meshSettings.ColorMode, selectedRegion);
-            renderer.UpdateCellColors(cellColors);
+            GridColorRefreshService.RequestRefresh(GridColorRefreshReason.ManualRecoveryRebuild);
 
             Selection.activeGameObject = planetGO;
 
@@ -1027,11 +1155,11 @@ namespace Basanos.Editor {
             int seed = _useFixedSeed ? _fixedSeed : UnityEngine.Random.Range(int.MinValue, int.MaxValue);
 
             // Apply oceanic ratio to config
-            var config = _supercontinentConfig;
-            config.LandSurface = 1f - _oceanicRatio;
+            var config = _supercontinentV2Config;
+            config.ContinentalCoverage = 1f - _oceanicRatio;
             config.Seed = (uint)seed;
             
-            SupercontinentGenerator.Generate(dual, _currentDataStore, config);
+            SupercontinentGeneratorV2Generator.Generate(dual, _currentDataStore, config);
 
             EditorUtility.SetDirty(_currentDataStore);
             AssetDatabase.SaveAssets();
@@ -1040,147 +1168,340 @@ namespace Basanos.Editor {
         }
         
         /// <summary>
-        /// Draws the supercontinent generation configuration section.
+        /// Draws the SupercontinentGeneratorV2 configuration section with full tooltips.
         /// </summary>
         void DrawSupercontinentConfigSection() {
-            _supercontinentConfigFoldout = EditorGUILayout.Foldout(_supercontinentConfigFoldout, "Supercontinent Config", true, EditorStyles.foldoutHeader);
+            _supercontinentConfigFoldout = EditorGUILayout.Foldout(
+                _supercontinentConfigFoldout, "Supercontinent Config (V2)", true, EditorStyles.foldoutHeader);
             if (!_supercontinentConfigFoldout) return;
-            
+
             EditorGUI.indentLevel++;
             EditorGUILayout.Space(3);
-            
-            // Seed control: checkbox, input, and random button on the same line
+
+            // ── Seed ─────────────────────────────────────────────────────────────────
             EditorGUILayout.BeginHorizontal();
-            _useFixedSeed = GUILayout.Toggle(_useFixedSeed, "Seed:", GUILayout.ExpandWidth(false));
+            _useFixedSeed = GUILayout.Toggle(_useFixedSeed,
+                new GUIContent("Seed:", "When enabled, the generator always uses the specified seed value.\n" +
+                                        "Same seed → identical planet. Disable for a different result each run."),
+                GUILayout.ExpandWidth(false));
             EditorGUI.BeginDisabledGroup(!_useFixedSeed);
             _fixedSeed = EditorGUILayout.IntField(_fixedSeed);
-            if (GUILayout.Button("Random", GUILayout.Width(60))) {
+            if (GUILayout.Button("Random", GUILayout.Width(60)))
                 _fixedSeed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
-            }
             EditorGUI.EndDisabledGroup();
             EditorGUILayout.EndHorizontal();
-            
-            _supercontinentConfig.ForceCenteredSupercontinent = EditorGUILayout.Toggle(
-                new GUIContent("Force Centered", "Force cap center to north pole for reproducible results"),
-                _supercontinentConfig.ForceCenteredSupercontinent);
-            
+
             EditorGUILayout.Space(5);
-            
-            // Voronoi Parameters
-            EditorGUILayout.LabelField("Voronoi Regions", EditorStyles.boldLabel);
-            _supercontinentConfig.RegionSeedCount = EditorGUILayout.IntSlider(
-                new GUIContent("Region Count", "Number of Voronoi regions. More = finer macro-shape. Range: 48-160"),
-                _supercontinentConfig.RegionSeedCount, 5, 200);
-            _supercontinentConfig.VoronoiWarpStrength = EditorGUILayout.Slider(
-                new GUIContent("Warp Strength", "Domain warp for organic borders. Higher = more jagged. Range: 0.01-0.08"),
-                _supercontinentConfig.VoronoiWarpStrength, 0f, 0.1f);
-            _supercontinentConfig.VoronoiWarpFreq = EditorGUILayout.Slider(
-                new GUIContent("Warp Frequency", "Warp noise frequency. Higher = smaller features. Range: 1-5"),
-                _supercontinentConfig.VoronoiWarpFreq, 1f, 5f);
-            
+
+            // ── Stage 1 — Continental Coverage & Shape ────────────────────────────────
+            EditorGUILayout.LabelField("Continental Coverage & Shape (Stage 1)", EditorStyles.boldLabel);
+
+            _supercontinentV2Config.ContinentalCoverage = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Continental Coverage",
+                    "Target fraction of the planet surface covered by continental crust.\n" +
+                    "0.30 ≈ Earth-like (~30% exposed land, excluding oceanic shelves).\n" +
+                    "The generator will accrete or erode coastal cells after the main pipeline\n" +
+                    "to match this value precisely (when Adjust to Quota is enabled).\n" +
+                    "Range: 0.10 – 0.70."),
+                _supercontinentV2Config.ContinentalCoverage, 0.10f, 0.70f);
+
+            _supercontinentV2Config.SupercontinentCount = EditorGUILayout.IntSlider(
+                new GUIContent(
+                    "Supercontinent Count",
+                    "Number of independent continent seed cells.\n" +
+                    "1 = single Pangea-like supercontinent (default).\n" +
+                    "2–5 = multiple distinct landmasses, each growing from its own seed.\n" +
+                    "When > 1, the 'keep largest component' cleanup is disabled so all\n" +
+                    "blobs are preserved. Range: 1 – 5."),
+                _supercontinentV2Config.SupercontinentCount, 1, 5);
+
+            _supercontinentV2Config.ShapeNoiseFrequency = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Shape Noise Frequency",
+                    "Frequency of the low-frequency noise used in the land-likelihood field.\n" +
+                    "Lower values (0.5) produce broad, sweeping lobes — continent looks round.\n" +
+                    "Higher values (3.0) produce smaller-scale indentations and peninsulas.\n" +
+                    "Interacts strongly with Shape Noise Weight.\n" +
+                    "Range: 0.5 – 3.0."),
+                _supercontinentV2Config.ShapeNoiseFrequency, 0.5f, 3.0f);
+
+            _supercontinentV2Config.ShapeNoiseWeight = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Shape Noise Weight",
+                    "Balance between circular distance gradient and coherent noise in\n" +
+                    "the land-likelihood field.\n" +
+                    "0.0 = perfectly circular blob centred on the seed (most compact).\n" +
+                    "0.8 = shape determined almost entirely by noise (most organic, risk of\n" +
+                    "disconnected fragments at extreme values; CA cleanup mitigates this).\n" +
+                    "Range: 0.0 – 0.8."),
+                _supercontinentV2Config.ShapeNoiseWeight, 0.0f, 0.8f);
+
             EditorGUILayout.Space(5);
-            
-            // CA Smoothing
-            EditorGUILayout.LabelField("CA Smoothing", EditorStyles.boldLabel);
-            _supercontinentConfig.UseCellularAutomataSmoothing = EditorGUILayout.Toggle(
-                new GUIContent("Use CA Smoothing", "Enable cellular automata smoothing for coastlines"),
-                _supercontinentConfig.UseCellularAutomataSmoothing);
-            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.UseCellularAutomataSmoothing);
-            _supercontinentConfig.CAIterations = EditorGUILayout.IntSlider(
-                new GUIContent("Iterations", "Smoothing passes. More = smoother coastlines. Range: 3-8"),
-                _supercontinentConfig.CAIterations, 0, 10);
+
+            // ── Stage 2a — CA Smoothing ───────────────────────────────────────────────
+            EditorGUILayout.LabelField("CA Smoothing (Stage 2a)", EditorStyles.boldLabel);
+
+            _supercontinentV2Config.UseCellularAutomataSmoothing = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Use CA Smoothing",
+                    "Enable cellular-automata majority-vote smoothing of the coastline.\n" +
+                    "Removes single-cell spikes (land cells with only 1 land neighbour)\n" +
+                    "and fills tight bays (ocean cells surrounded by ≥ 4 land neighbours).\n" +
+                    "Disable for a more jagged, unsmoothed coastline."),
+                _supercontinentV2Config.UseCellularAutomataSmoothing);
+
+            EditorGUI.BeginDisabledGroup(!_supercontinentV2Config.UseCellularAutomataSmoothing);
+            _supercontinentV2Config.CAIterations = EditorGUILayout.IntSlider(
+                new GUIContent(
+                    "CA Iterations",
+                    "Number of CA smoothing passes.\n" +
+                    "More passes = smoother, rounder coastlines.\n" +
+                    "Fewer passes = retains more roughness from the frontier-expansion noise.\n" +
+                    "Recommended: 3–8. Range: 1 – 10."),
+                _supercontinentV2Config.CAIterations, 1, 10);
             EditorGUI.EndDisabledGroup();
-            
+
             EditorGUILayout.Space(5);
-            
-            // DLA Accretion
-            EditorGUILayout.LabelField("DLA Accretion", EditorStyles.boldLabel);
-            _supercontinentConfig.UseDiffusionLimitedAggregation = EditorGUILayout.Toggle(
-                new GUIContent("Use DLA Accretion", "Enable diffusion-limited aggregation for coastline roughening"),
-                _supercontinentConfig.UseDiffusionLimitedAggregation);
-            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.UseDiffusionLimitedAggregation);
-            _supercontinentConfig.DLAWalkers = EditorGUILayout.IntSlider(
-                new GUIContent("Walkers", "Random walkers for coastline roughening. More = rougher coast. Range: 1000-8000"),
-                _supercontinentConfig.DLAWalkers, 0, 10000);
-            _supercontinentConfig.DLAMaxSteps = EditorGUILayout.IntSlider(
-                new GUIContent("Max Steps", "Maximum steps per walker. Range: 40-120"),
-                _supercontinentConfig.DLAMaxSteps, 20, 200);
-            _supercontinentConfig.DLABandRadius = EditorGUILayout.IntSlider(
-                new GUIContent("Band Radius", "Ocean band width for DLA (cell hops). Range: 4-10"),
-                _supercontinentConfig.DLABandRadius, 2, 15);
-            _supercontinentConfig.DLAStickProbability = EditorGUILayout.Slider(
-                new GUIContent("Stick Probability", "Chance to accrete on contact. Higher = more peninsulas. Range: 0.08-0.30"),
-                _supercontinentConfig.DLAStickProbability, 0f, 0.5f);
+
+            // ── Stage 2b — Fractal Coast ──────────────────────────────────────────────
+            EditorGUILayout.LabelField("Fractal Coast Detail (Stage 2b)", EditorStyles.boldLabel);
+
+            _supercontinentV2Config.UseFractalCoast = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Use Fractal Coast",
+                    "Enable noise-based fractal perturbation of the coastline.\n" +
+                    "Coastal land cells with noise below the threshold are eroded.\n" +
+                    "Coastal ocean cells with noise above (1 - threshold) are accreted.\n" +
+                    "Creates fjords, bays, peninsulas, and natural-looking shorelines."),
+                _supercontinentV2Config.UseFractalCoast);
+
+            EditorGUI.BeginDisabledGroup(!_supercontinentV2Config.UseFractalCoast);
+
+            _supercontinentV2Config.FractalCoastFrequency = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Coast Noise Frequency",
+                    "Frequency of the fractal noise applied to the coastline.\n" +
+                    "Lower values (1–2): broad features — large bays and capes.\n" +
+                    "Higher values (6–8): small features — inlets, islets, fine texture.\n" +
+                    "Range: 1.0 – 8.0."),
+                _supercontinentV2Config.FractalCoastFrequency, 1.0f, 8.0f);
+
+            _supercontinentV2Config.FractalCoastThreshold = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Coast Noise Threshold",
+                    "Controls the depth of coastal erosion and accretion.\n" +
+                    "Coastal land cells with noise < Threshold are eroded (turned to ocean).\n" +
+                    "Coastal ocean cells with noise > (1 − Threshold) are accreted (turned to land).\n" +
+                    "Higher threshold = more erosion/accretion = rougher coastline.\n" +
+                    "Range: 0.05 – 0.50."),
+                _supercontinentV2Config.FractalCoastThreshold, 0.05f, 0.50f);
+
             EditorGUI.EndDisabledGroup();
-            
+
             EditorGUILayout.Space(5);
-            
-            // Fractal Coast
-            EditorGUILayout.LabelField("Fractal Coast", EditorStyles.boldLabel);
-            _supercontinentConfig.UseFractalCoast = EditorGUILayout.Toggle(
-                new GUIContent("Use Fractal Coast", "Enable noise-based erosion for natural fractal coastlines"),
-                _supercontinentConfig.UseFractalCoast);
-            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.UseFractalCoast);
-            _supercontinentConfig.FractalCoastFreq = EditorGUILayout.Slider(
-                new GUIContent("Frequency", "Noise frequency. Higher = smaller features. Range: 2-8"),
-                _supercontinentConfig.FractalCoastFreq, 1f, 10f);
-            _supercontinentConfig.FractalCoastThreshold = EditorGUILayout.Slider(
-                new GUIContent("Threshold", "Erosion threshold. Higher = less erosion. Range: 0.1-0.5"),
-                _supercontinentConfig.FractalCoastThreshold, 0.05f, 0.5f);
-            EditorGUI.EndDisabledGroup();
-            
-            EditorGUILayout.Space(5);
-            
-            // Quota Correction
-            EditorGUILayout.LabelField("Quota Correction", EditorStyles.boldLabel);
-            
-            // Calculate approximate cell area for tooltip
-            int res = (int)_planetSettings.Resolution;
-            int cellCount = 10 * (int)Mathf.Pow(4, res) + 2;
-            const double EarthSurfaceAreaKm2 = 510.1e6;
-            double approxCellArea = EarthSurfaceAreaKm2 / cellCount;
-            
-            _supercontinentConfig.MinimumInnerSeaArea = EditorGUILayout.Slider(
-                new GUIContent("Minimum Inner Sea (km²)", $"Minimum size for inland seas. ~{approxCellArea:F0} km² per cell at current resolution."),
-                _supercontinentConfig.MinimumInnerSeaArea, 0f, 1000000f);
-            
-            _supercontinentConfig.AdjustToQuota = EditorGUILayout.Toggle(
-                new GUIContent("Adjust to Quota", "Final adjustment to match target land percentage exactly"),
-                _supercontinentConfig.AdjustToQuota);
-            
-            EditorGUILayout.Space(5);
-            
-            // Craton Generation
-            EditorGUILayout.LabelField("Craton Generation", EditorStyles.boldLabel);
-            _supercontinentConfig.GenerateCratons = EditorGUILayout.Toggle(
-                new GUIContent("Generate Cratons", "Place cratonic cores within the supercontinent"),
-                _supercontinentConfig.GenerateCratons);
-            EditorGUI.BeginDisabledGroup(!_supercontinentConfig.GenerateCratons);
-            _supercontinentConfig.CratonCount = EditorGUILayout.IntSlider(
-                new GUIContent("Craton Count", "Number of craton seeds to place. Range: 1-30"),
-                _supercontinentConfig.CratonCount, 1, Mathf.CeilToInt(Tectonics.MajorCratonCount.Max * 1.5f));
-            _supercontinentConfig.CratonCoverageTarget = EditorGUILayout.Slider(
-                new GUIContent("Coverage Target", "Target fraction of land covered by cratons (~60% on Earth). Range: 0.1-0.9"),
-                _supercontinentConfig.CratonCoverageTarget, 0.1f, 0.9f);
-            _supercontinentConfig.CratonCoastMarginKm = EditorGUILayout.Slider(
-                new GUIContent("Coast Margin (km)", "Minimum distance from coast for craton seeds. Range: 0-500"),
-                _supercontinentConfig.CratonCoastMarginKm, 0f, 500f);
-            _supercontinentConfig.CratonSeedJitter = EditorGUILayout.Slider(
-                new GUIContent("Seed Jitter", "Irregularity in seed placement. 0 = uniform, 1 = random. Range: 0-1"),
-                _supercontinentConfig.CratonSeedJitter, 0f, 1f);
-            _supercontinentConfig.CratonSizeVariance = EditorGUILayout.Slider(
-                new GUIContent("Size Variance", "Disparity in craton sizes. 0 = equal, 1 = high variance. Range: 0-1"),
-                _supercontinentConfig.CratonSizeVariance, 0f, 1f);
-            _supercontinentConfig.CratonSmoothIterations = EditorGUILayout.IntSlider(
-                new GUIContent("Smooth Iterations", "Smoothing passes to fill holes and smooth edges. Range: 0-5"),
-                _supercontinentConfig.CratonSmoothIterations, 0, 5);
-            EditorGUI.EndDisabledGroup();
-            
-            // Reset to Defaults button
-            if (GUILayout.Button("Reset to Defaults")) {
-                _supercontinentConfig = SupercontinentConfig.Default;
+
+            // ── Stage 2c — Quota & Cleanup ────────────────────────────────────────────
+            EditorGUILayout.LabelField("Quota & Cleanup (Stage 2c)", EditorStyles.boldLabel);
+
+            // Show approximate cell area at current resolution for context
+            {
+                int res          = (int)_planetSettings.Resolution;
+                int cellCount_   = 10 * (int)Mathf.Pow(4, res) + 2;
+                double cellArea_ = Earth.SurfaceAreaKm2 / cellCount_;
+                EditorGUILayout.HelpBox(
+                    $"At resolution {res}: ~{cellArea_:F0} km² per cell  |  " +
+                    $"{cellCount_:N0} total cells",
+                    MessageType.None);
             }
-            
+
+            _supercontinentV2Config.MinimumInlandSeaAreaKm2 = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Min Inland Sea Area (km²)",
+                    "Minimum area threshold (km²) for an inland sea (lake) to be preserved.\n" +
+                    "Any enclosed ocean body smaller than this area is filled with continental crust.\n" +
+                    "The main world ocean is never affected.\n" +
+                    "Set to 0 to keep all inland seas regardless of size.\n" +
+                    "Range: 0 – 500 000 km²."),
+                _supercontinentV2Config.MinimumInlandSeaAreaKm2, 0f, 500000f);
+
+            _supercontinentV2Config.AdjustToQuota = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Adjust to Quota",
+                    "After all coastline passes, erode or accrete coastal cells until the\n" +
+                    "continental coverage fraction exactly matches Continental Coverage.\n" +
+                    "Erosion removes spiky cells first (fewest land neighbours).\n" +
+                    "Accretion fills tight bays first (most land neighbours).\n" +
+                    "Disable if you want the raw output of the pipeline."),
+                _supercontinentV2Config.AdjustToQuota);
+
+            EditorGUILayout.Space(5);
+
+            // ── Craton Generation ─────────────────────────────────────────────────────
+            EditorGUILayout.LabelField("Craton Generation (Stages 4–6)", EditorStyles.boldLabel);
+
+            _supercontinentV2Config.GenerateCratons = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Generate Cratons",
+                    "Place cratonic cores within the supercontinent interior.\n" +
+                    "Cratons are ancient, cold, stable segments of continental lithosphere.\n" +
+                    "They differ from generic continental crust in:\n" +
+                    "  • Thicker crust (30–45 km vs 35–40 km)\n" +
+                    "  • Much deeper lithospheric root (150–250 km)\n" +
+                    "  • Lower temperature, lower hydration, higher strength"),
+                _supercontinentV2Config.GenerateCratons);
+
+            EditorGUI.BeginDisabledGroup(!_supercontinentV2Config.GenerateCratons);
+
+            _supercontinentV2Config.CratonCount = EditorGUILayout.IntSlider(
+                new GUIContent(
+                    "Craton Count",
+                    "Number of craton seed points to place.\n" +
+                    "Each seed grows into a craton patch via flood-fill.\n" +
+                    "Earth reference: ~30–35 major cratons globally, but a single\n" +
+                    "supercontinent may concentrate fewer (10–20 is typical).\n" +
+                    "Range: 1 – 40."),
+                _supercontinentV2Config.CratonCount, 1, 40);
+
+            _supercontinentV2Config.CratonCoverageTarget = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Craton Coverage Target",
+                    "Target fraction of continental cells to be covered by craton crust.\n" +
+                    "Earth reference: ~60% of continental lithosphere is Archean/Proterozoic\n" +
+                    "(cratonic), but the proportion visible at the surface is lower.\n" +
+                    "The generator grows craton patches until this fraction is reached.\n" +
+                    "Range: 0.10 – 0.90."),
+                _supercontinentV2Config.CratonCoverageTarget, 0.10f, 0.90f);
+
+            _supercontinentV2Config.CratonCoastMarginKm = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Coast Margin (km)",
+                    "Minimum BFS distance from the coastline (in km) for a cell to be\n" +
+                    "eligible as a craton seed or for craton growth.\n" +
+                    "Ensures cratons occupy the stable interior of the continent, not edges.\n" +
+                    "If this margin is too large for the continent (e.g., on narrow peninsulas),\n" +
+                    "the generator automatically falls back to all land cells as candidates.\n" +
+                    "Range: 0 – 500 km."),
+                _supercontinentV2Config.CratonCoastMarginKm, 0f, 500f);
+
+            _supercontinentV2Config.CratonMinSpacingKm = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Min Craton Spacing (km)",
+                    "Minimum centre-to-centre separation between craton seeds (in km).\n" +
+                    "Controls craton density using a Poisson-disk-like algorithm:\n" +
+                    "candidate seeds are rejected if they are closer than this distance\n" +
+                    "to any already-placed seed.\n" +
+                    "If Poisson-disk fails to place all Craton Count seeds, the generator\n" +
+                    "supplements with farthest-point sampling.\n" +
+                    "Set to 0 to disable spacing constraints (pure farthest-point only).\n" +
+                    "Range: 0 – 2000 km."),
+                _supercontinentV2Config.CratonMinSpacingKm, 0f, 2000f);
+
+            _supercontinentV2Config.CratonSizeVariance = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Craton Size Variance",
+                    "Controls the disparity in craton patch sizes using exponential vigor.\n" +
+                    "0.0 = all cratons grow at the same rate → uniform-sized patches.\n" +
+                    "1.0 = extreme disparity → a few very large cratons dominate, many tiny ones.\n" +
+                    "Formula: vigor = exp(variance × 6 × (random − 0.5))\n" +
+                    "At variance = 1, the ratio of the largest to smallest craton can be ~400×.\n" +
+                    "Range: 0.0 – 1.0."),
+                _supercontinentV2Config.CratonSizeVariance, 0f, 1f);
+
+            _supercontinentV2Config.CratonSmoothIterations = EditorGUILayout.IntSlider(
+                new GUIContent(
+                    "Craton Smooth Iterations",
+                    "Number of CA majority-vote smoothing passes applied to craton boundaries\n" +
+                    "after growth.\n" +
+                    "Each pass: a non-craton land cell inside the coast margin adopts the\n" +
+                    "ID of any surrounding craton that holds a majority of its neighbours.\n" +
+                    "0 = no smoothing (raw growth boundaries preserved).\n" +
+                    "2–3 = recommended; fills interior holes and removes jagged edges.\n" +
+                    "Range: 0 – 5."),
+                _supercontinentV2Config.CratonSmoothIterations, 0, 5);
+
+            _supercontinentV2Config.CratonBoundaryGapKm = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Craton Boundary Gap (km)",
+                    "Width of the exclusion zone maintained around each isolated craton's\n" +
+                    "boundary (see Craton Isolation Fraction below).\n" +
+                    "Isolated cratons BFS-mark cells within this distance as their gap zone;\n" +
+                    "no other craton may grow into that zone.\n" +
+                    "0 km = gap zone expansion disabled (isolated cratons still avoid\n" +
+                    "direct adjacency with any foreign craton — 1-cell minimum gap).\n" +
+                    "Earth reference: suture zones and orogens separating cratons are\n" +
+                    "typically 100–400 km wide.\n" +
+                    "Range: 0 – 500 km. Default 150 km."),
+                _supercontinentV2Config.CratonBoundaryGapKm, 0f, 500f);
+
+            _supercontinentV2Config.CratonIsolationFraction = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Craton Isolation Fraction",
+                    "Fraction of craton seeds randomly designated as 'isolated.'\n" +
+                    "Isolated cratons enforce the Craton Boundary Gap and will not\n" +
+                    "grow adjacent to any foreign craton.\n" +
+                    "Non-isolated cratons can touch any craton freely.\n" +
+                    "0.0 = no isolation — all cratons may share borders (V2.0 behavior).\n" +
+                    "0.5 = half isolated — a mix of touching and separated craton pairs.\n" +
+                    "1.0 = all isolated — every craton maintains a gap from its neighbours.\n" +
+                    "Note: the gap is most visually pronounced between two isolated cratons.\n" +
+                    "An isolated craton next to a non-isolated one still maintains the gap\n" +
+                    "from its own side; the non-isolated craton's exclusion zone is empty.\n" +
+                    "Range: 0.0 – 1.0. Default 0.5."),
+                _supercontinentV2Config.CratonIsolationFraction, 0f, 1f);
+
+            EditorGUILayout.Space(3);
+            EditorGUILayout.LabelField("Craton Shrinkage (Stage 6b)", EditorStyles.boldLabel);
+
+            _supercontinentV2Config.CratonShrinkKm = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Shrink Depth (km)",
+                    "Erosion depth applied to each craton's outer boundary after smoothing.\n" +
+                    "Cells within this many km of the craton edge are eligible for erasure,\n" +
+                    "reverting them to unclaimed continental land.\n" +
+                    "0 km = disabled (no shrinkage — V2.1 behaviour).\n" +
+                    "Craton seed cells are never eroded regardless of this setting.\n" +
+                    "Earth reference: 100–200 km is a moderate visible margin.\n" +
+                    "Range: 0 – 300 km. Default 0 km."),
+                _supercontinentV2Config.CratonShrinkKm, 0f, 300f);
+
+            _supercontinentV2Config.CratonShrinkRandomness = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Shrink Randomness",
+                    "Controls how much Simplex noise modulates the erosion boundary.\n" +
+                    "0.0 = uniform peel: every cell within the shrink depth is eroded uniformly.\n" +
+                    "1.0 = fully noise-driven: the eroded boundary is organic and irregular,\n" +
+                    "      with lobes and tongues where the craton retreated unevenly.\n" +
+                    "Intermediate values blend between uniform and noise-driven erosion.\n" +
+                    "Range: 0.0 – 1.0. Default 0.4."),
+                _supercontinentV2Config.CratonShrinkRandomness, 0f, 1f);
+
+            EditorGUI.BeginDisabledGroup(_supercontinentV2Config.CratonShrinkRandomness <= 0f);
+            _supercontinentV2Config.CratonShrinkNoiseFrequency = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Shrink Noise Frequency",
+                    "Spatial frequency of the noise pattern used when Shrink Randomness > 0.\n" +
+                    "1.0–2.0: broad, sweeping boundary undulations.\n" +
+                    "3.0–5.0: medium-scale lobes and notches (recommended).\n" +
+                    "6.0–8.0: fine-grained, intricate boundary texturing.\n" +
+                    "Greyed out when Shrink Randomness = 0 (uniform mode).\n" +
+                    "Range: 1.0 – 8.0. Default 4.0."),
+                _supercontinentV2Config.CratonShrinkNoiseFrequency, 1.0f, 8.0f);
+            EditorGUI.EndDisabledGroup();
+
+            EditorGUI.EndDisabledGroup();
+
+            EditorGUILayout.Space(5);
+
+            // ── Reset button ──────────────────────────────────────────────────────────
+            if (GUILayout.Button(new GUIContent(
+                    "Reset to Defaults",
+                    "Restore all Supercontinent Config V2 parameters to their default values.\n" +
+                    "This does not regenerate the planet — click 'Randomize' afterwards.")))
+            {
+                _supercontinentV2Config = SupercontinentGeneratorV2Config.Default;
+            }
+
             EditorGUI.indentLevel--;
         }
         #endregion
@@ -1227,9 +1548,7 @@ namespace Basanos.Editor {
     [InitializeOnLoad]
     static class SelectionColorUpdater {
         static InteractionController _controller;
-        static PlanetRenderer _renderer;
         static bool _timelineSubscribed;
-        static bool _featuresSubscribed;
 
         static SelectionColorUpdater() {
             EditorApplication.delayCall += Initialize;
@@ -1239,7 +1558,6 @@ namespace Basanos.Editor {
         static void OnPlayModeStateChanged(PlayModeStateChange state) {
             if (state == PlayModeStateChange.EnteredEditMode || state == PlayModeStateChange.EnteredPlayMode) {
                 _timelineSubscribed = false;
-                _featuresSubscribed = false;
                 EditorApplication.delayCall += Initialize;
             }
         }
@@ -1261,58 +1579,15 @@ namespace Basanos.Editor {
                 Timeline.Instance.OnTimeChanged += OnTimelineChanged;
                 _timelineSubscribed = true;
             }
-            
-            // Subscribe to feature removal events
-            if (!_featuresSubscribed && FeaturesManager.Instance != null) {
-                FeaturesManager.Instance.OnFeatureRemoved += OnFeatureRemoved;
-                _featuresSubscribed = true;
-            }
         }
 
         static void OnSelectionChanged(CellRegionSpec? spec, HashSet<int> cells, int anchorCell, Double3 anchorPosition) {
-            UpdateCellColors(cells);
+            GridColorRefreshService.RequestRefresh(GridColorRefreshReason.SelectionChanged);
         }
 
         static void OnTimelineChanged(double newTime) {
-            // Invalidate feature color cache when timeline changes
-            CellColor.InvalidateFeatureColorCache();
-            
-            // Update colors with current selection
-            HashSet<int> selectedCells = null;
-            if (_controller != null && _controller.SelectedRegionCells.Count > 0) {
-                selectedCells = _controller.SelectedRegionCells;
-            }
-            UpdateCellColors(selectedCells);
-        }
-        
-        static void OnFeatureRemoved(string featureID) {
-            // Invalidate feature color cache when a feature is removed
-            CellColor.InvalidateFeatureColorCache();
-            
-            // Update colors with current selection
-            HashSet<int> selectedCells = null;
-            if (_controller != null && _controller.SelectedRegionCells.Count > 0) {
-                selectedCells = _controller.SelectedRegionCells;
-            }
-            UpdateCellColors(selectedCells);
-        }
-
-        static void UpdateCellColors(HashSet<int> selectedCells) {
-            // Find the PlanetRenderer
-            _renderer = Object.FindFirstObjectByType<PlanetRenderer>();
-            if (_renderer == null) return;
-
-            // Get settings
-            var meshSettings = AssetDatabase.LoadAssetAtPath<PlanetMeshSettings>(PlanetSettingsWindow.MESH_SETTINGS_PATH);
-            if (meshSettings == null) return;
-
-            // Compute and apply colors
-            Color[] cellColors = _renderer.ComputeCellsColors(meshSettings.Resolution, meshSettings.ColorMode, selectedCells);
-            _renderer.UpdateCellColors(cellColors);
-
-            SceneView.RepaintAll();
+            GridColorRefreshService.RequestRefresh(GridColorRefreshReason.TimelineChanged);
         }
     }
     #endregion
 }
-

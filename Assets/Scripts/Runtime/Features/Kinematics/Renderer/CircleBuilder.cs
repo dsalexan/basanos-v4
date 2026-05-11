@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Visualization;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 using Basanos.Utilities.Unity;
 using Basanos.Utilities.Utilities.Unity;
 using UnityEngine;
@@ -16,14 +15,14 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
         /// <summary>
         /// Builds a single circle marker.
         /// </summary>
-        public void Build(PlanetProjectionDefinition projection, Double3 center, float markerRadius, Color color) {
-            Build(projection, new List<Double3> { center }, markerRadius, color);
+        public void Build(VisualizationContext context, Double3 center, float markerRadius, Color color) {
+            Build(context, new List<Double3> { center }, markerRadius, color);
         }
         
         /// <summary>
         /// Builds multiple circle markers into a single mesh (batch mode).
         /// </summary>
-        public void Build(PlanetProjectionDefinition projection, List<Double3> centers, float markerRadius, Color color) {
+        public void Build(VisualizationContext context, List<Double3> centers, float markerRadius, Color color) {
             var meshFilter = gameObject.GetComponent<MeshFilter>();
             if (meshFilter == null) meshFilter = gameObject.AddComponent<MeshFilter>();
             
@@ -37,10 +36,10 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
             };
 
             foreach (var center in centers) {
-                if (projection.Projection == SphereProjectionType.Orthographic3D) {
-                    BuildMesh_3D(indices, center, markerRadius, projection.Radius);
+                if (context.IsSphere) {
+                    BuildMesh_3D(indices, center, markerRadius, VisualizationService.GetLayerSphereRadius(context, VisualizationLayer.Analysis));
                 } else {
-                    BuildMesh_2D(indices, center, markerRadius, projection.Radius);
+                    BuildMesh_2D(indices, context, center, markerRadius);
                 }
             }
             
@@ -81,16 +80,15 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 int cur = baseIdx + 1 + i;
                 int next = baseIdx + 1 + (i + 1) % segments;
                 
-                // CCW winding
+                // Counter-clockwise when viewed from +Z, so the front face reads from -Z.
                 indices.Triangles.Add(baseIdx);
                 indices.Triangles.Add(next);
                 indices.Triangles.Add(cur);
             }
         }
 
-        private void BuildMesh_2D(MeshIndices indices, Double3 center, float markerRadius, float sphereRadius) {
-            Vector2 proj = Mollweide.Project(center) * sphereRadius;
-            Vector3 centerPos = new Vector3(proj.x, proj.y, -0.01f); // Layer slightly above
+        private void BuildMesh_2D(MeshIndices indices, VisualizationContext context, Double3 center, float markerRadius) {
+            Vector3 centerPos = VisualizationService.ProjectDirectionToWorld(context, center, VisualizationLayer.Analysis);
             
             int segments = 16;
             int baseIdx = indices.Vertices.Count;
@@ -108,7 +106,7 @@ namespace Basanos.Runtime.Features.Kinematics.Renderer {
                 int cur = baseIdx + 1 + i;
                 int next = baseIdx + 1 + (i + 1) % segments;
                 
-                // CCW winding
+                // Counter-clockwise when viewed from +Z, so the front face reads from -Z.
                 indices.Triangles.Add(baseIdx);
                 indices.Triangles.Add(next);
                 indices.Triangles.Add(cur);

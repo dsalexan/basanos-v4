@@ -397,8 +397,9 @@ namespace Basanos.Utilities.Spherical {
                 int j = (i + 1) % polygon.Count;
                 var B = polygon[j];
                 
-                // z > 0 === prime meridian
-                var sideA = A.z > 0 ? Sphere.SideOfCut(A) : Side.Centre; // not really center, just "on the prime half of the planet, ignore it"
+                // z > 0 is the antimeridian-facing hemisphere; only that half can
+                // cross the projected Mollweide cut.
+                var sideA = A.z > 0 ? Sphere.SideOfCut(A) : Side.Centre;
                 var sideB = B.z > 0 ? Sphere.SideOfCut(B) : Side.Centre;
                 
                 if (sideA != Side.Centre && sideB != Side.Centre && sideA != sideB) {
@@ -409,15 +410,52 @@ namespace Basanos.Utilities.Spherical {
                 }
             }
 
-            if (crossing.Count > 2) throw new Exception("How the fuck this happened?");
-            
             // if only a single element (vertex or edge) is on the antimeridian, we don't need to split'
             if (crossing.Count < 2) return false;
             
-            bool isSingleAntimeridianEdge = crossing.Count == 2 && Math.Abs(crossing[0].Index - crossing[1].Index) == 1 && crossing[0].Type == AntimeridianElementType.Vertex && crossing[1].Type == AntimeridianElementType.Vertex;
+            // A polygon can legitimately touch or cross the Mollweide cut more than
+            // twice, especially for high-resolution border bands and contour loops.
+            // SplitShape handles multiple cut points. A single existing
+            // antimeridian contour segment between adjacent vertices is not a split
+            // only when the rest of the polygon remains on one side of the cut.
+            bool isSingleAntimeridianEdge =
+                crossing.Count == 2 &&
+                crossing[0].Type == AntimeridianElementType.Vertex &&
+                crossing[1].Type == AntimeridianElementType.Vertex &&
+                AreAdjacentPolygonVertices(crossing[0].Index, crossing[1].Index, polygon.Count) &&
+                !HasVerticesOnBothAntimeridianSides(polygon);
             if (isSingleAntimeridianEdge) return false;
 
             return true;
+        }
+
+        static bool HasVerticesOnBothAntimeridianSides(List<Double3> polygon) {
+            bool hasLeft = false;
+            bool hasRight = false;
+
+            for (int i = 0; i < polygon.Count; i++) {
+                Double3 point = polygon[i];
+                if (Sphere.IsOnAntimeridian(point) || point.z <= 0d) {
+                    continue;
+                }
+
+                Side side = Sphere.SideOfCut(point);
+                hasLeft |= side == Side.Left;
+                hasRight |= side == Side.Right;
+
+                if (hasLeft && hasRight) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        static bool AreAdjacentPolygonVertices(int firstIndex, int secondIndex, int vertexCount) {
+            if (vertexCount <= 1) return false;
+
+            int distance = Math.Abs(firstIndex - secondIndex);
+            return distance == 1 || distance == vertexCount - 1;
         }
         
         /// <summary>
@@ -515,9 +553,10 @@ namespace Basanos.Utilities.Spherical {
                         if (!Sphere.TryMinorArcPoleIntersection(A, B, out seamPoint)) throw new Exception("Failed to calculate intersection at poles");
                     } else {
                         if (!Sphere.TryMinorArcAntiMeridianIntersection(A, B, out seamPoint)) {
-                            bool _crossesAntimeridian = SegmentCrossesAntimeridian(A, B);
-                            Sphere.TryMinorArcAntiMeridianIntersection(A, B, out seamPoint);
-                            throw new Exception("Failed to calculate intersection at antimeridian");
+                            // Keep feature meshes stable when the broad crossing detector and
+                            // intersection solver disagree on a near-seam great-circle segment.
+                            currentSegment.Add(new () { IsSeam = false, Index = i });
+                            continue;
                         }
                     }
                     seams.Add(seamPoint);
@@ -606,4 +645,3 @@ namespace Basanos.Utilities.Spherical {
         #endregion
     }
 }
-

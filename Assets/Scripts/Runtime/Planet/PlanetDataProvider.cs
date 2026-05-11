@@ -70,6 +70,11 @@ namespace Basanos.Runtime.Planet {
         /// Throws if no store is configured.
         /// </summary>
         public int DataResolution => GlobalStore.DataResolution;
+
+        /// <summary>
+        /// Returns true when a global store is configured and cell data can be queried safely.
+        /// </summary>
+        public bool HasGlobalStore => _globalStore != null;
         
         #endregion
         
@@ -105,6 +110,19 @@ namespace Basanos.Runtime.Planet {
         /// <exception cref="InvalidOperationException">Thrown if no global store is configured.</exception>
         public MaterialData GetCellData(int cellIndex, int queryResolution) {
             return GlobalStore.GetDataAtResolution(cellIndex, queryResolution);
+        }
+
+        /// <summary>
+        /// Attempts to get cell data without throwing when no global store is configured.
+        /// </summary>
+        public bool TryGetCellData(int cellIndex, int queryResolution, out MaterialData data) {
+            if (_globalStore == null) {
+                data = default;
+                return false;
+            }
+
+            data = _globalStore.GetDataAtResolution(cellIndex, queryResolution);
+            return true;
         }
         
         /// <summary>
@@ -175,6 +193,19 @@ namespace Basanos.Runtime.Planet {
         /// <returns>A query context for efficient repeated queries.</returns>
         public QueryContext CreateQueryContext(int queryResolution) {
             return new QueryContext(this, queryResolution);
+        }
+
+        /// <summary>
+        /// Attempts to create a query context without throwing when no global store is configured.
+        /// </summary>
+        public bool TryCreateQueryContext(int queryResolution, out QueryContext context) {
+            if (_globalStore == null) {
+                context = null;
+                return false;
+            }
+
+            context = new QueryContext(this, queryResolution);
+            return true;
         }
         
         #endregion

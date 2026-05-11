@@ -9,6 +9,7 @@ namespace Basanos.Utilities.Mathematics.Projection {
     public struct ProjectionOptions {
         public double? Longitude;
         public double? CentralMeridianOffset; // radians
+        public double? EquatorOffset; // radians
     }
     
     /// <summary>
@@ -65,7 +66,7 @@ namespace Basanos.Utilities.Mathematics.Projection {
         /// <param name="forceLongitude">Optional longitude in radians [-π, π]. If provided, overrides the calculated longitude for ambiguous points on the antimeridian.</param>
         /// <returns>Projected 2D point in Mollweide space.</returns>
         public static Vector2 Project(Double3 vector, ProjectionOptions? options = null) {
-            Double3 u = options is { CentralMeridianOffset: not null } ? RotateAroundY(vector, -options.Value.CentralMeridianOffset ?? 0.0) : vector;
+            Double3 u = ApplyProjectionFrame(vector, options);
             
             double phi = System.Math.Asin(Math.Clamp(u.y, -1f, 1f));
             double lam = options?.Longitude ?? System.Math.Atan2(u.x, -u.z);
@@ -78,6 +79,11 @@ namespace Basanos.Utilities.Mathematics.Projection {
             float x = (float)((TWO_SQRT2 / PI) * lam * System.Math.Cos(theta));
             float y = (float)(SQRT2 * System.Math.Sin(theta));
             return new Vector2(x, y);
+        }
+
+        public static Vector3 ProjectToWorld(Double3 vector, float radius, ProjectionOptions? options = null, float zOffset = 0f) {
+            Vector2 projected = Project(vector, options);
+            return new Vector3(projected.x * radius, projected.y * radius, zOffset);
         }
 
         /// <summary>
@@ -112,7 +118,7 @@ namespace Basanos.Utilities.Mathematics.Projection {
         /// <param name="x">Normalized x coordinate in Mollweide space (range approximately [-2√2/π, 2√2/π]).</param>
         /// <param name="y">Normalized y coordinate in Mollweide space (range [-√2, √2]).</param>
         /// <returns>Unit vector on the sphere, or null if coordinates are outside valid Mollweide bounds.</returns>
-        public static Double3? Unproject(double x, double y) {
+        public static Double3? Unproject(double x, double y, ProjectionOptions? options = null) {
             // From y = sqrt(2) * sin(theta), solve for theta
             double sinTheta = y / SQRT2;
             if (sinTheta < -1.0 || sinTheta > 1.0) return null;
@@ -132,11 +138,17 @@ namespace Basanos.Utilities.Mathematics.Projection {
 
             // Convert lat/lon (radians) to 3D unit vector
             double cosLat = System.Math.Cos(lat);
-            return new Double3(
+            Double3 result = new Double3(
                 System.Math.Sin(lon) * cosLat,
                 System.Math.Sin(lat),
                 -System.Math.Cos(lon) * cosLat
             );
+
+            if (options.HasValue) {
+                result = RemoveProjectionFrame(result, options);
+            }
+
+            return result.normalized;
         }
 
         /// <summary>
@@ -146,7 +158,8 @@ namespace Basanos.Utilities.Mathematics.Projection {
         /// <param name="planeY">Y position on the projection plane.</param>
         /// <param name="scale">Scale factor used for projection (typically radius).</param>
         /// <returns>Unit vector on the sphere, or null if coordinates are outside valid Mollweide bounds.</returns>
-        public static Double3? UnprojectScaled(double planeX, double planeY, double scale) => Unproject(planeX / scale, planeY / scale);
+        public static Double3? UnprojectScaled(double planeX, double planeY, double scale, ProjectionOptions? options = null)
+            => Unproject(planeX / scale, planeY / scale, options);
 
         #endregion
         
@@ -172,6 +185,66 @@ namespace Basanos.Utilities.Mathematics.Projection {
             );
         }
         
+        public static Double3 RotateAroundYRadians(Double3 point, double angleRad) {
+            if (Math.Abs(angleRad) < 1e-9) return point;
+
+            double cosAngle = Math.Cos(angleRad);
+            double sinAngle = Math.Sin(angleRad);
+
+            return new Double3(
+                point.x * cosAngle - point.z * sinAngle,
+                point.y,
+                point.x * sinAngle + point.z * cosAngle
+            );
+        }
+
+        public static Double3 RotateAroundXRadians(Double3 point, double angleRad) {
+            if (Math.Abs(angleRad) < 1e-9) return point;
+
+            double cosAngle = Math.Cos(angleRad);
+            double sinAngle = Math.Sin(angleRad);
+
+            return new Double3(
+                point.x,
+                point.y * cosAngle - point.z * sinAngle,
+                point.y * sinAngle + point.z * cosAngle
+            );
+        }
+
+        public static Double3 RotateIntoProjectionFrame(Double3 point, double centralMeridianOffsetDegrees, double equatorOffsetDegrees) {
+            Double3 rotated = RotateAroundY(point, -centralMeridianOffsetDegrees);
+            return RotateAroundXRadians(rotated, -equatorOffsetDegrees * Double3.Deg2Rad);
+        }
+
+        public static Double3 RotateOutOfProjectionFrame(Double3 point, double centralMeridianOffsetDegrees, double equatorOffsetDegrees) {
+            Double3 rotated = RotateAroundXRadians(point, equatorOffsetDegrees * Double3.Deg2Rad);
+            return RotateAroundY(rotated, centralMeridianOffsetDegrees);
+        }
+
+        private static Double3 ApplyProjectionFrame(Double3 point, ProjectionOptions? options) {
+            if (!options.HasValue) return point;
+
+            ProjectionOptions value = options.Value;
+            Double3 rotated = value.CentralMeridianOffset.HasValue
+                ? RotateAroundYRadians(point, -(value.CentralMeridianOffset ?? 0.0))
+                : point;
+            return value.EquatorOffset.HasValue
+                ? RotateAroundXRadians(rotated, -(value.EquatorOffset ?? 0.0))
+                : rotated;
+        }
+
+        private static Double3 RemoveProjectionFrame(Double3 point, ProjectionOptions? options) {
+            if (!options.HasValue) return point;
+
+            ProjectionOptions value = options.Value;
+            Double3 rotated = value.EquatorOffset.HasValue
+                ? RotateAroundXRadians(point, value.EquatorOffset ?? 0.0)
+                : point;
+            return value.CentralMeridianOffset.HasValue
+                ? RotateAroundYRadians(rotated, value.CentralMeridianOffset ?? 0.0)
+                : rotated;
+        }
+
         #endregion
 
         #region Interpolation
@@ -256,7 +329,16 @@ namespace Basanos.Utilities.Mathematics.Projection {
         /// </summary>
         public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary, double centralMeridianOffsetDegrees) {
             // Apply rotation to all boundary points before determining quadrant (negative to shift center eastward)
-            List<Double3> rotatedBoundary = centralMeridianOffsetDegrees == 0 ? boundary : boundary.ConvertAll(point => Mollweide.RotateAroundY(point, -centralMeridianOffsetDegrees));
+            return ProjectSimplePolygon(boundary, centralMeridianOffsetDegrees, 0d);
+        }
+
+        /// <summary>
+        /// Project an entire polygon to Mollweide with central-meridian and equator offsets.
+        /// </summary>
+        public static List<Vector2> ProjectSimplePolygon(List<Double3> boundary, double centralMeridianOffsetDegrees, double equatorOffsetDegrees) {
+            List<Double3> rotatedBoundary = centralMeridianOffsetDegrees == 0d && equatorOffsetDegrees == 0d
+                ? boundary
+                : boundary.ConvertAll(point => RotateIntoProjectionFrame(point, centralMeridianOffsetDegrees, equatorOffsetDegrees));
             double quadrant = rotatedBoundary.ConvertAll(position => position.x < 0 ? -1 : 1).Average() >= 0 ? Math.PI : -Math.PI;
 
             List<Vector2> projected = new List<Vector2>();
@@ -264,7 +346,10 @@ namespace Basanos.Utilities.Mathematics.Projection {
                 var A = rotatedBoundary[i];
 
                 bool isOnSeam = Sphere.IsOnAntimeridian(A);
-                var options = new ProjectionOptions() { CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad };
+                var options = new ProjectionOptions() {
+                    CentralMeridianOffset = centralMeridianOffsetDegrees * Double3.Deg2Rad,
+                    EquatorOffset = equatorOffsetDegrees * Double3.Deg2Rad
+                };
                 if (isOnSeam) options.Longitude = quadrant;
                 
                 Vector2 projectedA = Project(boundary[i], options);
@@ -275,13 +360,19 @@ namespace Basanos.Utilities.Mathematics.Projection {
         }
 
         public static List<Vector2>[] ProjectPolygon(Double3 centre, List<Double3> boundary, double centralMeridianOffsetDegrees) {
-            // 1. Offset central medirian
-            var offsetCentre = centralMeridianOffsetDegrees == 0 ? centre : Mollweide.RotateAroundY(centre, -centralMeridianOffsetDegrees);
-            var offsetBoundary = centralMeridianOffsetDegrees == 0 ? boundary : boundary.ConvertAll(position => Mollweide.RotateAroundY(position, -centralMeridianOffsetDegrees));
+            return ProjectPolygon(centre, boundary, centralMeridianOffsetDegrees, 0d);
+        }
+
+        public static List<Vector2>[] ProjectPolygon(Double3 centre, List<Double3> boundary, double centralMeridianOffsetDegrees, double equatorOffsetDegrees) {
+            _ = centre;
+            // 1. Offset the projection frame.
+            var offsetBoundary = centralMeridianOffsetDegrees == 0d && equatorOffsetDegrees == 0d
+                ? boundary
+                : boundary.ConvertAll(position => RotateIntoProjectionFrame(position, centralMeridianOffsetDegrees, equatorOffsetDegrees));
 
             // 2. Check if it crosses the antimeridian
-            bool crossesAntimeridian = Sphere.CrossesAntimeridian(boundary, out var crossingData);
-            if (!crossesAntimeridian) return new []{ Mollweide.ProjectSimplePolygon(offsetBoundary, centralMeridianOffsetDegrees) };
+            bool crossesAntimeridian = Sphere.CrossesAntimeridian(offsetBoundary, out var crossingData);
+            if (!crossesAntimeridian) return new []{ Mollweide.ProjectSimplePolygon(boundary, centralMeridianOffsetDegrees, equatorOffsetDegrees) };
 
             // 3. Parse spherical polygons into mollweide projections
             var isLoop = Sphere.SplitShape(offsetBoundary, out var seams, out var shapes);
@@ -436,4 +527,3 @@ namespace Basanos.Utilities.Mathematics.Projection {
         #endregion
     }
 }
-

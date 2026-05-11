@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Basanos.Runtime.Features.Data;
-using Basanos.Runtime.Features.Kinematics.Drivers;
 using Basanos.Runtime.Features.Timeline;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
@@ -388,7 +387,8 @@ namespace Basanos.Runtime.Features.Tectonics {
                     ID = Guid.NewGuid().ToString(),
                     ParentID = null,
                     Type = FeatureType.Plate,
-                    VisualColor = plateColors[p % plateColors.Length],
+                    FillColor = plateColors[p % plateColors.Length],
+                    UseFillColor = true,
                     TemporalRange = new TemporalRange { StartTimestamp = 0, EndTimestamp = double.MaxValue },
                     SeedCell = plateSeeds[p]
                 };
@@ -620,17 +620,26 @@ namespace Basanos.Runtime.Features.Tectonics {
             };
         }
         
-        // Static velocity resolver instance for boundary classification
-        private static readonly VelocityResolver _velocityResolver = new();
-        
         /// <summary>
-        /// Computes the effective angular velocity (Omega) for a plate from its driver children.
-        /// Uses VelocityResolver for proper handling of all driver types.
+        /// Computes the effective angular velocity (Omega) for a plate from its rotational driver children.
         /// </summary>
         private static Vector3 GetPlateAngularVelocity(TectonicsState state, string plateFeatureId) {
             var plate = state.GetPlateFeature(plateFeatureId);
             if (plate == null) return Vector3.zero;
-            return (Vector3)_velocityResolver.ComputeAngularVelocity(plate);
+
+            Double3 omega = Double3.zero;
+            foreach (Feature driverFeature in plate.GetDriverChildren()) {
+                if (!driverFeature.HasDriverData) {
+                    continue;
+                }
+
+                if (driverFeature.DriverData is RotationalAxisDriverData rotational) {
+                    double angularSpeed = rotational.Velocity / Earth.RadiusCm;
+                    omega += rotational.Axis * angularSpeed;
+                }
+            }
+
+            return (Vector3)omega;
         }
         
         #endregion

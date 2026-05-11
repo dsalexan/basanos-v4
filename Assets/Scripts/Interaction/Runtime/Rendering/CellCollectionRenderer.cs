@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Basanos.Runtime.Visualization;
+using Basanos.Runtime.Visualization.Projection;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Mathematics.Projection;
@@ -80,120 +82,167 @@ namespace Basanos.Interaction.Runtime.Rendering {
         /// </summary>
         /// <param name="collection">The cell collection to render.</param>
         public void Draw(CellCollection collection) {
-            if (settings == null) return;
-            if (collection == null || true) {
+            if (collection == null) {
                 Hide();
                 return;
             }
-            
 
             gameObject.SetActive(true);
 
-            var contour = collection.TraceContour(true);
-            if (contour.Count == 0) {
+            var contourCorridors = collection.TraceContourCorridors();
+            if (contourCorridors == null || contourCorridors.Count == 0) {
                 Hide();
                 return;
             }
 
-            float radius = GetRadius();
-            var projectionType = GetProjectionType();
-            var options = GetProjectionOptions();
-            var width = lineWidth / radius;
-            
-            // Calculate standard cell spacing for vector normalization
+            VisualizationContext context = GetVisualizationContext();
+            float baseRadius = GetBaseSphereRadius();
+            float surfaceRadius = GetLayerSphereRadius();
+            float mapDepth = GetLayerMapDepth();
+            float width = lineWidth / Mathf.Max(baseRadius, 0.0001f);
+
             int resolution = collection.Dual.Resolution;
-            int frequency = collection.Dual.Frequency;
-            double cellSpacing = (1.051 / Math.Max(1, frequency)) * 0.75;
 
             _centroids.Clear();
 
-            if (projectionType == SphereProjectionType.Mollweide) { 
-                // Extract positions from contour
-                var positions = contour.Select(c => c.Position).ToList();
+            if (context.IsMollweide) {
+                var projectedPieces = new List<(ProjectedPolyline.Piece Piece, bool CloseLoop)>();
+                foreach (var corridor in contourCorridors) {
+                    if (corridor.OuterLoop.Count < 2) continue;
 
-                // Split shape at antimeridian and poles
-                var isLoop = Sphere.SplitShape(positions, out var seams, out var shapes);
+                    var positions = corridor.OuterLoop.Samples.Select(sample => sample.Position).ToList();
+                    ProjectedPolyline projected = VisualizationService.ProjectPolyline(
+                        positions,
+                        new ProjectedShapeOptions(
+                            VisualizationLayer.InteractionPreview,
+                            closedLoop: true,
+                            duplicateLoopClosureVertex: false));
 
-                EnsureMeshRendererCount(shapes.Count);
+                    foreach (ProjectedPolyline.Piece piece in projected.Pieces) {
+                        if (piece.VertexCount >= 2) {
+                            projectedPieces.Add((piece, !projected.IsSplit));
+                        }
+                    }
+                }
 
-                for (int shapeIdx = 0; shapeIdx < shapes.Count; shapeIdx++) {
-                    var shape = shapes[shapeIdx];
+                if (projectedPieces.Count == 0) {
+                    Hide();
+                    return;
+                }
+
+                EnsureMeshRendererCount(projectedPieces.Count);
+
+                for (int shapeIdx = 0; shapeIdx < projectedPieces.Count; shapeIdx++) {
+                    ProjectedPolyline.Piece piece = projectedPieces[shapeIdx].Piece;
+                    bool closeLoop = projectedPieces[shapeIdx].CloseLoop;
                     var meshRenderer = _meshRenderers[shapeIdx];
                     var mesh = _meshes[shapeIdx];
 
-                    // Resolve shape points to cartesian coordinates
-                    var shapePoints = shape.Select(seg => seg.IsSeam ? seams[seg.Index] : positions[seg.Index]).ToList();
-                    
-                    // // Calculate centroid for vector computation
-                    // Double3 vectorCentroid;
-                    // if (isLoop) {
-                    //     // Average of all points
-                    //     vectorCentroid = Double3.zero;
-                    //     foreach (var pt in shapePoints) vectorCentroid += pt;
-                    //     vectorCentroid = (vectorCentroid / shapePoints.Count).normalized;
-                    // } else {
-                    //     // Slerp midpoint between first and last positions
-                    //     vectorCentroid = Double3.Slerp(shapePoints[0], shapePoints[^1], 0.5).normalized;
-                    // }
-                    //
-                    // // Calculate vectors from centroid to each point, normalized to cell spacing
-                    // var shapeVectors = new List<Double3>(shapePoints.Count);
-                    // foreach (var pt in shapePoints) {
-                    //     var dir = (pt - vectorCentroid).normalized;
-                    //     shapeVectors.Add(dir * cellSpacing);
-                    // }
-                    //
-                    // // Store centroid for external use
-                    // _centroids.Add(vectorCentroid);
+                    int vertexCount = piece.VertexCount;
+                    int segmentCount = closeLoop ? vertexCount : vertexCount - 1;
+                    if (segmentCount <= 0) {
+                        meshRenderer.enabled = false;
+                        continue;
+                    }
 
-                    // Generate mesh for this shape
-                    int segmentCount = shapePoints.Count;
-                    var cartesianVertices = new Double3[segmentCount * 2];
-                    var vertices = new Vector3[segmentCount * 2];
-                    var triangles = new int[(isLoop ? segmentCount : segmentCount - 1) * 6];
-                    var colors = new Color[segmentCount * 2];
+                    var vertices = new Vector3[vertexCount * 2];
+                    var triangles = new int[segmentCount * 6];
+                    var colors = new Color[vertexCount * 2];
 
-                    // First pass: Calculate vertex positions
-                    var geographic = Geographic.ProjectPolyline(shapePoints);
-                    var projection = geographic.Select((latitudinal, index) => Mollweide.Project(latitudinal.latitude, latitudinal.longitude)).ToArray();
-                    var vectors = Mollweide.ComputeOutwardStrokeVectors(projection);
-                    for (int i = 0; i < segmentCount; i++) {
+                    Vector2[] projectedVertices = new Vector2[vertexCount];
+                    for (int i = 0; i < vertexCount; i++) {
+                        projectedVertices[i] = new Vector2(
+                            piece.WorldVertices[i].x / Mathf.Max(baseRadius, 0.0001f),
+                            piece.WorldVertices[i].y / Mathf.Max(baseRadius, 0.0001f));
+                    }
+
+                    Vector2[] vectors = ComputeMapStrokeVectors(projectedVertices, closeLoop);
+                    float strokeDenominator = 25f * Mathf.Max(1f, Mathf.Log(Mathf.Max(2, resolution), 2f));
+                    for (int i = 0; i < vertexCount; i++) {
                         int vertexBase = i * 2;
-                        
-                        // var pos = shapePoints[i];
-                        // var vec = shapeVectors[i];
-                        // var offsetPos = pos + vec * (contourOffset * width);
-                        //
-                        // cartesianVertices[vertexBase + 0] = shapePoints[i];
-                        // cartesianVertices[vertexBase + 1] = offsetPos;
+                        Vector2 projectedVertex = projectedVertices[i];
+                        Vector2 projectedOffset = projectedVertex + (vectors[i] / strokeDenominator);
 
-                        var projected = projection[i];
-                        var projectedOffset = projected + vectors[i] / (25f * Mathf.Log(resolution, 2)); 
-                        
-                        vertices[vertexBase + 0] = new Vector3((float)(projected.x * radius), (float)(projected.y * radius), zOffset);
-                        vertices[vertexBase + 1] = new Vector3(projectedOffset.x * radius, projectedOffset.y * radius, zOffset);
+                        vertices[vertexBase + 0] = piece.WorldVertices[i];
+                        vertices[vertexBase + 1] = new Vector3(projectedOffset.x * baseRadius, projectedOffset.y * baseRadius, mapDepth);
 
                         colors[vertexBase + 0] = color;
                         colors[vertexBase + 1] = color;
                     }
 
-                    // // Project to geographic coordinates for proper Mollweide projection
-                    // var geographic = Geographic.ProjectPolyline(cartesianVertices);
-                    // for (int i = 0; i < segmentCount; i++) {
-                    //     int vertexBase = i * 2;
-                    //     var geo = geographic[vertexBase + 0];
-                    //     var geoOffset = geographic[vertexBase + 1];
-                    //     
-                    //     var projected = Mollweide.Project(geo.latitude, geo.longitude);
-                    //     var projectedOffset = Mollweide.Project(geoOffset.latitude, geoOffset.longitude);
-                    //     
-                    //     vertices[vertexBase + 0] = new Vector3((float)(projected.x * radius), (float)(projected.y * radius), zOffset);
-                    //     vertices[vertexBase + 1] = new Vector3(projectedOffset.x * radius, projectedOffset.y * radius, zOffset);
-                    // }
+                    for (int i = 0; i < segmentCount; i++) {
+                        int next = closeLoop ? (i + 1) % vertexCount : i + 1;
+                        int v0 = i * 2;
+                        int v1 = i * 2 + 1;
+                        int v2 = next * 2 + 1;
+                        int v3 = next * 2;
+
+                        int triangleBase = i * 6;
+                        triangles[triangleBase + 0] = v0;
+                        triangles[triangleBase + 1] = v1;
+                        triangles[triangleBase + 2] = v2;
+                        triangles[triangleBase + 3] = v0;
+                        triangles[triangleBase + 4] = v2;
+                        triangles[triangleBase + 5] = v3;
+                    }
+
+                    // Update mesh
+                    mesh.Clear();
+                    mesh.vertices = vertices;
+                    mesh.triangles = triangles;
+                    mesh.colors = colors;
+                    mesh.RecalculateBounds();
+                    mesh.UploadMeshData(false);
+
+                    meshRenderer.enabled = true;
+                }
+
+                for (int i = projectedPieces.Count; i < _meshRenderers.Count; i++)
+                    _meshRenderers[i].enabled = false;
+            } else {
+                var contourLoops = contourCorridors
+                    .Where(corridor => corridor.OuterLoop.Count >= 2)
+                    .Select(corridor => corridor.OuterLoop)
+                    .ToList();
+
+                if (contourLoops.Count == 0) {
+                    Hide();
+                    return;
+                }
+
+                EnsureMeshRendererCount(contourLoops.Count);
+
+                for (int shapeIdx = 0; shapeIdx < contourLoops.Count; shapeIdx++) {
+                    var contour = contourLoops[shapeIdx];
+                    var meshRenderer = _meshRenderers[shapeIdx];
+                    var mesh = _meshes[shapeIdx];
+
+                    // Calculate centroid
+                    var centroid = Double3.zero;
+                    foreach (var c in contour.Samples) centroid += c.Position;
+                    if (contour.Count > 0) centroid = (centroid / contour.Count).normalized;
+                    _centroids.Add(centroid);
+
+                    int segmentCount = contour.Count;
+                    var vertices = new Vector3[segmentCount * 2];
+                    var triangles = new int[segmentCount * 6];
+                    var colors = new Color[segmentCount * 2];
+
+                    // First pass: Calculate vertex positions
+                    for (int i = 0; i < segmentCount; i++) {
+                        var CA = contour.Samples[i];
+                        var A = CA.Position + CA.Vector * (contourOffset * width * (2d * Mathf.Log(resolution, 2)));
+
+                        int vertexBase = i * 2;
+                        vertices[vertexBase + 0] = CA.Position.ToVector3() * surfaceRadius;
+                        vertices[vertexBase + 1] = A.ToVector3() * surfaceRadius;
+
+                        colors[vertexBase + 0] = color;
+                        colors[vertexBase + 1] = color;
+                    }
 
                     // Second pass: Create triangles
-                    int triangleCount = isLoop ? segmentCount : segmentCount - 1;
-                    for (int i = 0; i < triangleCount; i++) {
+                    for (int i = 0; i < segmentCount; i++) {
                         int next = (i + 1) % segmentCount;
 
                         int v0 = i * 2;
@@ -222,69 +271,7 @@ namespace Basanos.Interaction.Runtime.Rendering {
                 }
 
                 // Disable unused mesh renderers
-                for (int i = shapes.Count; i < _meshRenderers.Count; i++)
-                    _meshRenderers[i].enabled = false;
-            } else {
-                // 3D sphere projection - no splitting needed, render as single mesh
-                EnsureMeshRendererCount(1);
-
-                var meshRenderer = _meshRenderers[0];
-                var mesh = _meshes[0];
-
-                // Calculate centroid
-                var centroid = Double3.zero;
-                foreach (var c in contour) centroid += c.Position;
-                if (contour.Count > 0) centroid = (centroid / contour.Count).normalized;
-                _centroids.Add(centroid);
-
-                int segmentCount = contour.Count;
-                var vertices = new Vector3[segmentCount * 2];
-                var triangles = new int[segmentCount * 6];
-                var colors = new Color[segmentCount * 2];
-
-                // First pass: Calculate vertex positions
-                for (int i = 0; i < segmentCount; i++) {
-                    var CA = contour[i];
-                    var A = CA.Position + CA.Vector * (contourOffset * width * (2d * Mathf.Log(resolution, 2)));
-
-                    int vertexBase = i * 2;
-                    vertices[vertexBase + 0] = CA.Position.ToVector3() * (radius + zOffset);
-                    vertices[vertexBase + 1] = A.ToVector3() * (radius + zOffset);
-
-                    colors[vertexBase + 0] = color;
-                    colors[vertexBase + 1] = color;
-                }
-
-                // Second pass: Create triangles
-                for (int i = 0; i < segmentCount; i++) {
-                    int next = (i + 1) % segmentCount;
-
-                    int v0 = i * 2;
-                    int v1 = i * 2 + 1;
-                    int v2 = next * 2 + 1;
-                    int v3 = next * 2;
-
-                    int triangleBase = i * 6;
-                    triangles[triangleBase + 0] = v0;
-                    triangles[triangleBase + 1] = v1;
-                    triangles[triangleBase + 2] = v2;
-                    triangles[triangleBase + 3] = v0;
-                    triangles[triangleBase + 4] = v2;
-                    triangles[triangleBase + 5] = v3;
-                }
-
-                // Update mesh
-                mesh.Clear();
-                mesh.vertices = vertices;
-                mesh.triangles = triangles;
-                mesh.colors = colors;
-                mesh.RecalculateBounds();
-                mesh.UploadMeshData(false);
-
-                meshRenderer.enabled = true;
-
-                // Disable unused mesh renderers
-                for (int i = 1; i < _meshRenderers.Count; i++)
+                for (int i = contourLoops.Count; i < _meshRenderers.Count; i++)
                     _meshRenderers[i].enabled = false;
             }
         }
@@ -323,6 +310,48 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #endregion
 
         #region Private Methods
+
+        private static Vector2[] ComputeMapStrokeVectors(Vector2[] points, bool closedLoop) {
+            if (points == null || points.Length == 0) {
+                return Array.Empty<Vector2>();
+            }
+
+            if (closedLoop && points.Length >= 3) {
+                return Mollweide.ComputeOutwardStrokeVectors(points);
+            }
+
+            if (points.Length == 1) {
+                return new[] { Vector2.up };
+            }
+
+            Vector2[] normals = new Vector2[points.Length];
+            for (int i = 0; i < points.Length; i++) {
+                Vector2 normal = Vector2.zero;
+
+                if (i > 0) {
+                    normal += Perpendicular(points[i] - points[i - 1]);
+                }
+
+                if (i < points.Length - 1) {
+                    normal += Perpendicular(points[i + 1] - points[i]);
+                }
+
+                normals[i] = normal.sqrMagnitude <= float.Epsilon
+                    ? Vector2.up
+                    : normal.normalized;
+            }
+
+            return normals;
+        }
+
+        private static Vector2 Perpendicular(Vector2 direction) {
+            if (direction.sqrMagnitude <= float.Epsilon) {
+                return Vector2.zero;
+            }
+
+            Vector2 normalized = direction.normalized;
+            return new Vector2(-normalized.y, normalized.x);
+        }
 
         /// <summary>
         /// Ensures the shared material exists.
@@ -399,4 +428,3 @@ namespace Basanos.Interaction.Runtime.Rendering {
         #endregion
     }
 }
-

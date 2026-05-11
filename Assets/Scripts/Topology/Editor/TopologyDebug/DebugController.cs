@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Data;
 using Basanos.Runtime.Planet;
+using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
@@ -175,6 +176,22 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             var rect = new Rect(12f, 12f, 380f, 42f);
             EditorGUI.HelpBox(rect, message, MessageType.Warning);
             Handles.EndGUI();
+        }
+
+        static VisualizationContext ResolveVisualizationContext(DebugSettings settings) {
+            VisualizationContext current = VisualizationService.GetCurrentContext();
+            return new VisualizationContext(
+                current.PlanetSettings,
+                settings.Radius,
+                settings.Resolution,
+                current.DisplayMode,
+                current.ProjectionType,
+                current.CentralMeridianOffsetDegrees,
+                current.EquatorOffsetDegrees,
+                current.SphereLayerScaleStep,
+                current.MapLayerDepthStep,
+                current.SharedGridEdgeBandCount,
+                current.SharedGridEdgeBandWidthFraction);
         }
 
         #endregion

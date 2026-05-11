@@ -17,11 +17,11 @@ MonoBehaviour:
   AutoSyncFromInteraction: 1
   _resolution: 5
   _radius: 1
-  _gridMode: 0
+  _topology: 0
   Seed: -1
-  FaceID: 16
-  I: 11
-  J: 2
+  FaceID: 7
+  I: 7
+  J: 13
   _growthRadius: 0
   _growthRandomness: 0
   DrawVertex: 0

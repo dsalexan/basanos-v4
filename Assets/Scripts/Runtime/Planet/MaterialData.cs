@@ -64,6 +64,16 @@ namespace Basanos.Runtime.Planet {
         /// Returns true if this is cratonic (stable continental core).
         /// </summary>
         public bool IsCraton => CrustalBasement == CrustalBasementType.Continental && ContinentalKind == ContinentalKind.Craton;
+
+        /// <summary>
+        /// Returns true if this is orogenic continental crust.
+        /// </summary>
+        public bool IsOrogen => CrustalBasement == CrustalBasementType.Continental && ContinentalKind == ContinentalKind.Orogen;
+
+        /// <summary>
+        /// Returns true when an oceanic-age value is available in the repository's current age units.
+        /// </summary>
+        public bool HasOceanicAge => IsOceanic && OceanAge >= 0f;
         
         #endregion
         

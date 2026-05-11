@@ -2,6 +2,7 @@ using System;
 using Basanos.Runtime.Features.Data;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
+using UnityEngine;
 
 namespace Basanos.Editor.Features.Utilities {
     /// <summary>
@@ -190,14 +191,25 @@ namespace Basanos.Editor.Features.Utilities {
             EditorGUILayout.Space(5);
             
             // Polarity
-            EditorGUILayout.LabelField("Subduction Polarity", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Fallback Polarity", EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
-            bool isLeftSide = EditorGUILayout.Toggle("Left Side Subducts", data.IsLeftSideSubducting);
+            bool isLeftSide = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Fallback Downgoing Side",
+                    "Used when trench-side geology is unavailable or ambiguous. Enabled means the left side of trench direction is treated as downgoing."),
+                data.IsLeftSideSubducting);
             if (EditorGUI.EndChangeCheck()) {
                 data.IsLeftSideSubducting = isLeftSide;
                 modified = true;
             }
-            EditorGUILayout.HelpBox(isLeftSide ? "Left of trench direction subducts" : "Right of trench direction subducts", UnityEditor.MessageType.None);
+            EditorGUILayout.HelpBox(
+                isLeftSide
+                    ? "Fallback polarity: left of trench direction is treated as downgoing and right is treated as overriding."
+                    : "Fallback polarity: right of trench direction is treated as downgoing and left is treated as overriding.",
+                UnityEditor.MessageType.None);
+            EditorGUILayout.HelpBox(
+                "These values author a trench-centered tangential surface-velocity field in cm/yr. They do not define a solved force law, and downstream arrows visualize the resulting motion after these terms and falloff are evaluated.",
+                UnityEditor.MessageType.None);
             
             EditorGUILayout.Space(5);
             
@@ -205,38 +217,58 @@ namespace Basanos.Editor.Features.Utilities {
             EditorGUILayout.LabelField("Convergence", EditorStyles.boldLabel);
             
             EditorGUI.BeginChangeCheck();
-            double convRate = EditorGUILayout.DoubleField("Convergence Rate (cm/yr)", data.ConvergenceRate);
+            double convRate = EditorGUILayout.DoubleField(
+                new GUIContent(
+                    "Downgoing Convergence Toward Trench (cm/yr)",
+                    "Trench-normal surface velocity prescribed on the downgoing side. This contributes to the resulting tangential motion field; it is not a literal force value."),
+                data.ConvergenceRate);
             if (EditorGUI.EndChangeCheck()) {
                 data.ConvergenceRate = convRate;
                 modified = true;
             }
             
             EditorGUI.BeginChangeCheck();
-            float subShare = EditorGUILayout.Slider("Subducting Share", (float)data.SubductingShare, 0f, 1f);
+            float coupling = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Overriding Compression Coupling",
+                    "Fraction of downgoing trench-normal convergence reused as overriding-side trenchward velocity before rollback and trench-parallel shear are applied."),
+                (float)data.OverridingCompressionCoupling,
+                0f,
+                1f);
             if (EditorGUI.EndChangeCheck()) {
-                data.SubductingShare = subShare;
+                data.OverridingCompressionCoupling = coupling;
                 modified = true;
             }
-            EditorGUILayout.HelpBox($"Subducting plate: {subShare * 100:F0}% | Overriding: {(1 - subShare) * 100:F0}%", UnityEditor.MessageType.None);
+            EditorGUILayout.HelpBox(
+                $"Downgoing-side motion uses 100% of the convergence rate. Overriding-side trenchward surface velocity uses {coupling * 100:F0}% of that convergence before rollback and shear are added.",
+                UnityEditor.MessageType.None);
             
             EditorGUILayout.Space(5);
             
             // Rollback / back-arc
             EditorGUILayout.LabelField("Rollback / Back-Arc", EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
-            double rollback = EditorGUILayout.DoubleField("Rollback Rate (cm/yr)", data.RollbackRate);
+            double rollback = EditorGUILayout.DoubleField(
+                new GUIContent(
+                    "Overriding Rollback / Back-Arc Extension (cm/yr)",
+                    "Positive values move the overriding side away from the trench, adding overriding-side rollback or back-arc extension to the resulting surface-motion field."),
+                data.RollbackRate);
             if (EditorGUI.EndChangeCheck()) {
                 data.RollbackRate = rollback;
                 modified = true;
             }
-            EditorGUILayout.HelpBox("Positive = overriding plate extends away from trench", UnityEditor.MessageType.None);
+            EditorGUILayout.HelpBox("Positive values add overriding-side motion away from the trench.", UnityEditor.MessageType.None);
             
             EditorGUILayout.Space(5);
             
             // Oblique shear
             EditorGUILayout.LabelField("Oblique Shear", EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
-            double shear = EditorGUILayout.DoubleField("Trench-Parallel Rate (cm/yr)", data.TrenchParallelRate);
+            double shear = EditorGUILayout.DoubleField(
+                new GUIContent(
+                    "Trench-Parallel Shear (cm/yr)",
+                    "Tangential surface velocity applied parallel to the trench on both sides."),
+                data.TrenchParallelRate);
             if (EditorGUI.EndChangeCheck()) {
                 data.TrenchParallelRate = shear;
                 modified = true;
@@ -248,7 +280,11 @@ namespace Basanos.Editor.Features.Utilities {
             EditorGUILayout.LabelField("Influence Zone", EditorStyles.boldLabel);
             
             EditorGUI.BeginChangeCheck();
-            double width = EditorGUILayout.DoubleField("Influence Width (rad)", data.InfluenceWidth);
+            double width = EditorGUILayout.DoubleField(
+                new GUIContent(
+                    "Influence Width (rad)",
+                    "Gaussian width of the trench-centered direct applied-motion envelope. Smaller values keep the prescribed motion field closer to the trench."),
+                data.InfluenceWidth);
             if (EditorGUI.EndChangeCheck()) {
                 data.InfluenceWidth = System.Math.Max(0.01, width);
                 modified = true;
@@ -256,7 +292,11 @@ namespace Basanos.Editor.Features.Utilities {
             EditorGUILayout.LabelField($"≈ {data.InfluenceWidth * 57.2958:F1}°", EditorStyles.miniLabel);
             
             EditorGUI.BeginChangeCheck();
-            double maxInf = EditorGUILayout.DoubleField("Max Influence (rad)", data.MaxInfluence);
+            double maxInf = EditorGUILayout.DoubleField(
+                new GUIContent(
+                    "Max Influence (rad)",
+                    "Hard angular cutoff beyond which the trench contributes no direct applied motion."),
+                data.MaxInfluence);
             if (EditorGUI.EndChangeCheck()) {
                 data.MaxInfluence = System.Math.Max(data.InfluenceWidth, maxInf);
                 modified = true;

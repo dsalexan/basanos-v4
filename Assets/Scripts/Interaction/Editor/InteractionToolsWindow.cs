@@ -5,8 +5,6 @@ using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 using UnityEditor;
 using UnityEngine;
 
@@ -247,19 +245,9 @@ namespace Basanos.Interaction.Editor {
 
             _settingsSO.Update();
 
-            SerializedProperty projection = _settingsSO.FindProperty("ProjectionType");
             SerializedProperty entity = _settingsSO.FindProperty("EntityType");
-            SerializedProperty centralMeridian = _settingsSO.FindProperty("CentralMeridianOffset");
-
-            var (newProjection, newEntity, newCentralMeridian) = InteractionToolsWindowUI.DrawVisualization(
-                (SphereProjectionType)projection.enumValueIndex,
-                (EntityType)entity.enumValueIndex,
-                centralMeridian.doubleValue
-            );
-
-            projection.enumValueIndex = (int)newProjection;
+            EntityType newEntity = InteractionToolsWindowUI.DrawVisualization((EntityType)entity.enumValueIndex);
             entity.enumValueIndex = (int)newEntity;
-            centralMeridian.doubleValue = newCentralMeridian;
 
             _settingsSO.ApplyModifiedProperties();
         }
@@ -482,4 +470,3 @@ namespace Basanos.Interaction.Editor {
         #endregion
     }
 }
-

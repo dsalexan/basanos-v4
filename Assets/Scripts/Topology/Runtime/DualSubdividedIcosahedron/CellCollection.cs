@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
@@ -594,195 +594,895 @@ namespace Basanos.Topology.Runtime.DualSubdividedIcosahedron {
             var sorted = SortByPolarAngleWithData(boundarySet.ToList(), i => Dual.GetCell(i).Centre);
             return sorted.ConvertAll(index => index);
         }
-        
-        
+
         /// <summary>
-        /// Traces the outer contour by extracting the external vertices of a cell's polygon.
-        /// Returns vertices with their associated outward cell reference for offset calculations.
+        /// Canonical single-loop convenience accessor.
+        /// Resolves from the deterministic perimeter-loop walk and currently selects the
+        /// first loop from the shared loop ordering for compatibility with single-loop callers.
         /// </summary>
-        /// <param name="Dual"></param>
-        /// <param name="Boundary"></param>
-        /// <returns>List of vertices with their outward cell indices (B cell)</returns>
-        public List<(Double3 Position, int Cell, Double3 Vector)> TraceContour(bool outer = true) {
-            // 1. Extract frontier edges from cell boundary
-            var boundarySet = new HashSet<int>(Boundary);
-            var edges = new List<(int a, int b, int d0, int d1)>(); // ABD -> BCD, D is the cell center, the rest are D's neighbours
-            
-            var referenceCellToEdges = new Dictionary<int, List<int>>(); // maps each reference cell to the edge index that touches it
-            void RecordEdge(int a, int b, int d, int d1) {
-                int edgeIndex = edges.Count;
-                
-                // int d1 = boundarySet.Contains(d) ? d : -1;
-                // store canonical form
-                edges.Add((a, b, d0: d, d1));
-                
-                if (!referenceCellToEdges.ContainsKey(a)) referenceCellToEdges[a] = new List<int>();
-                referenceCellToEdges[a].Add(edgeIndex);
+        public List<int> TraceOrderedBoundary() => TraceOrderedBoundary(Dual, Set);
 
-                if (d1 != -1) {
-                    if (!referenceCellToEdges.ContainsKey(b)) referenceCellToEdges[b] = new List<int>();
-                    referenceCellToEdges[b].Add(edgeIndex);
+        /// <summary>
+        /// Returns deterministic ordered perimeter loops for the region.
+        /// Each disconnected exterior or hole loop keeps its own loop identity.
+        /// </summary>
+        public List<List<int>> TraceOrderedBoundaryLoops() => TraceOrderedBoundaryLoops(Dual, Set);
+
+        /// <summary>
+        /// Canonical single-loop convenience accessor.
+        /// Resolves from the deterministic perimeter-loop walk and currently selects the
+        /// first loop from the shared loop ordering for compatibility with single-loop callers.
+        /// </summary>
+        public static List<int> TraceOrderedBoundary(Dual dual, HashSet<int> set) {
+            List<PerimeterLoop> loops = BuildCanonicalPerimeterLoops(dual, set);
+            return loops.Count == 0
+                ? new List<int>()
+                : new List<int>(loops[0].OrderedCells);
+        }
+
+        /// <summary>
+        /// Returns deterministic ordered perimeter loops for the region.
+        /// Each disconnected exterior or hole loop keeps its own loop identity.
+        /// </summary>
+        public static List<List<int>> TraceOrderedBoundaryLoops(Dual dual, HashSet<int> set) {
+            List<PerimeterLoop> loops = BuildCanonicalPerimeterLoops(dual, set);
+            return loops.ConvertAll(loop => new List<int>(loop.OrderedCells));
+        }
+
+        readonly struct BoundaryVertexKey : IEquatable<BoundaryVertexKey> {
+            public BoundaryVertexKey(int a, int b, int c) {
+                if (a > b) (a, b) = (b, a);
+                if (b > c) (b, c) = (c, b);
+                if (a > b) (a, b) = (b, a);
+
+                A = a;
+                B = b;
+                C = c;
+            }
+
+            public int A { get; }
+            public int B { get; }
+            public int C { get; }
+
+            public bool Equals(BoundaryVertexKey other) => A == other.A && B == other.B && C == other.C;
+            public override bool Equals(object obj) => obj is BoundaryVertexKey other && Equals(other);
+            public override int GetHashCode() => HashCode.Combine(A, B, C);
+        }
+
+        readonly struct BoundarySide {
+            public BoundarySide(
+                int cell,
+                int neighbourIndex,
+                int outsideCell,
+                BoundaryVertexKey startVertex,
+                BoundaryVertexKey endVertex) {
+                Cell = cell;
+                NeighbourIndex = neighbourIndex;
+                OutsideCell = outsideCell;
+                StartVertex = startVertex;
+                EndVertex = endVertex;
+            }
+
+            public int Cell { get; }
+            public int NeighbourIndex { get; }
+            public int OutsideCell { get; }
+            public BoundaryVertexKey StartVertex { get; }
+            public BoundaryVertexKey EndVertex { get; }
+
+            public BoundarySide Reverse() => new(Cell, NeighbourIndex, OutsideCell, EndVertex, StartVertex);
+        }
+
+        readonly struct OrientedBoundarySide {
+            public OrientedBoundarySide(int sideIndex, bool forward) {
+                SideIndex = sideIndex;
+                Forward = forward;
+            }
+
+            public int SideIndex { get; }
+            public bool Forward { get; }
+        }
+
+        readonly struct PerimeterLoop {
+            public PerimeterLoop(List<BoundarySide> orderedSides, List<int> orderedCells) {
+                OrderedSides = orderedSides ?? new List<BoundarySide>();
+                OrderedCells = orderedCells ?? new List<int>();
+                UniqueCellCount = OrderedCells.Count == 0 ? 0 : new HashSet<int>(OrderedCells).Count;
+            }
+
+            public List<BoundarySide> OrderedSides { get; }
+            public List<int> OrderedCells { get; }
+            public int UniqueCellCount { get; }
+        }
+
+        public readonly struct ContourSample {
+            public ContourSample(Double3 position, int cell, Double3 vector, int sourceIndex) {
+                Position = position;
+                Cell = cell;
+                Vector = vector;
+                SourceIndex = sourceIndex;
+            }
+
+            public Double3 Position { get; }
+            public int Cell { get; }
+            public Double3 Vector { get; }
+            public int SourceIndex { get; }
+        }
+
+        public readonly struct ContourLoop {
+            public ContourLoop(
+                int loopId,
+                IReadOnlyList<int> boundaryCells,
+                IReadOnlyList<ContourSample> samples,
+                IReadOnlyList<int> sourceIndices) {
+                LoopId = loopId;
+                BoundaryCells = boundaryCells ?? Array.Empty<int>();
+                Samples = samples ?? Array.Empty<ContourSample>();
+                SourceIndices = sourceIndices ?? Array.Empty<int>();
+            }
+
+            public int LoopId { get; }
+            public IReadOnlyList<int> BoundaryCells { get; }
+            public IReadOnlyList<ContourSample> Samples { get; }
+            public IReadOnlyList<int> SourceIndices { get; }
+            public int Count => Samples?.Count ?? 0;
+        }
+
+        public readonly struct ContourCorridor {
+            public ContourCorridor(int loopId, IReadOnlyList<int> boundaryCells, ContourLoop outerLoop, ContourLoop innerLoop) {
+                LoopId = loopId;
+                BoundaryCells = boundaryCells ?? Array.Empty<int>();
+                OuterLoop = outerLoop;
+                InnerLoop = innerLoop;
+            }
+
+            public int LoopId { get; }
+            public IReadOnlyList<int> BoundaryCells { get; }
+            public ContourLoop OuterLoop { get; }
+            public ContourLoop InnerLoop { get; }
+            public int Count => Math.Min(OuterLoop.Count, InnerLoop.Count);
+        }
+
+        static readonly ContourCorridor EmptyContourCorridor = new(
+            -1,
+            Array.Empty<int>(),
+            new ContourLoop(-1, Array.Empty<int>(), Array.Empty<ContourSample>(), Array.Empty<int>()),
+            new ContourLoop(-1, Array.Empty<int>(), Array.Empty<ContourSample>(), Array.Empty<int>()));
+
+        /// <summary>
+        /// Builds canonical perimeter loops from exposed cell sides and the boundary-vertex
+        /// topology they induce. Later contour phases should consume the ordered side walk
+        /// rather than reconstructing loop ownership from cell-only convenience lists.
+        /// </summary>
+        static List<PerimeterLoop> BuildCanonicalPerimeterLoops(Dual dual, HashSet<int> set) {
+            if (dual == null || set == null || set.Count == 0) {
+                return new List<PerimeterLoop>();
+            }
+
+            List<BoundarySide> boundarySides = BuildBoundarySides(dual, set, out Dictionary<BoundaryVertexKey, List<int>> vertexToSideIndices);
+            if (boundarySides.Count == 0) {
+                return new List<PerimeterLoop>();
+            }
+
+            bool[] visitedSides = new bool[boundarySides.Count];
+            List<PerimeterLoop> loops = new();
+
+            while (true) {
+                int seedSideIndex = FindNextUnvisitedSideIndex(visitedSides);
+                if (seedSideIndex < 0) {
+                    break;
                 }
-                
-                
-                // if (!referenceCellToEdges.ContainsKey(c)) referenceCellToEdges[c] = new List<int>();
-                // referenceCellToEdges[c].Add(edge);
-            }
 
-            (int index, int offset) previousB = (-1, 0);
-            for (int i = 0; i < Boundary.Count; i++) {
-                int D = Boundary[i];
-                var neighbours = Dual.Neighbourhood[D];
+                List<OrientedBoundarySide> forward = TraversePerimeterLoop(
+                    dual,
+                    set,
+                    boundarySides,
+                    vertexToSideIndices,
+                    seedSideIndex,
+                    forward: true);
+                List<OrientedBoundarySide> backward = TraversePerimeterLoop(
+                    dual,
+                    set,
+                    boundarySides,
+                    vertexToSideIndices,
+                    seedSideIndex,
+                    forward: false);
 
-                // Find starting index: if previousB exists in neighbours, start from there
-                int startIndex = 0;
-                for (int offset = 0; offset < neighbours.Length; offset++) {
-                    int a = (startIndex + offset) % neighbours.Length;
-                    int b = (a + 1) % neighbours.Length;
+                List<OrientedBoundarySide> chosenTraversal =
+                    CompareTraversalSignatures(forward, backward, boundarySides) <= 0
+                        ? forward
+                        : backward;
 
-                    int A = neighbours[a];
-                    int B = neighbours[b];
-
-                    // find neighbouring vertex across edge ABD->BCD
-                    // ... wouldnt this just be "B"?
-
-                    // if neighbor is outside region => this edge is a boundary edge
-                    // C is only relevant if we want the NEXT vertex too, to get the edge
-                    // since we are sorting by polar angle at the end, not relevant here
-
-                    // counter reference === cell reference "B" to calculate centroid
-                    bool isContourReference = outer ? !Set.Contains(B) : (!boundarySet.Contains(B) && Set.Contains(B));
-                    if (!isContourReference) continue;
-
-                    // if "A" is part of the boundary, consider it as secondary cell centre for vector calculation
-                    int D1 = boundarySet.Contains(A) ? A : -1;
-                    RecordEdge(A, B, D, D1); // build edge adjacency structure for ordered walking
-
-                    previousB = (B, D1 != -1 ? -1 : 0);
+                foreach (OrientedBoundarySide step in chosenTraversal) {
+                    visitedSides[step.SideIndex] = true;
                 }
-            }
-            boundarySet.Clear();
-            
-            var contour = new List<(Double3 Position, int Cell, Double3 Vector)>();
-            void AddToContour((int a, int b, int d0, int d1) edge) {
-                var A = Dual.Cells[edge.a].Centre;
-                var B = Dual.Cells[edge.b].Centre;
-                var D = Dual.Cells[edge.d0].Centre;
-                // ABD -> BCD
-                var v1 = ((A + B + D) / 3d).normalized;
-                
-                // Calculate average cell centre for vector
-                Double3 D1 = edge.d1 == -1 ? Double3.zero : Dual.Cells[edge.d1].Centre;
-                double N = edge.d1 == -1 ? 1 : 2;
-                Double3 V0 = (D + D1) / N;
-                var V = (v1 - V0) * N;
-                
-                // Store vertex with its outward cell reference (B cell)
-                contour.Add((Position: v1, Cell: edge.d0, Vector: V));
+
+                loops.Add(BuildPerimeterLoop(chosenTraversal, boundarySides));
             }
 
-            int iteration = -1;
-            int currentEdge = 0;
-            var visited = new HashSet<int>();
-            while (visited.Count < edges.Count) {
-                iteration++;
-                
-                var edge = edges[currentEdge];
-                if (visited.Add(currentEdge)) AddToContour(edge);
-                
-                // choose next edge
-                int nextReferenceCell = edge.b;
-                int nextEdge = -1;
-                if (referenceCellToEdges.TryGetValue(nextReferenceCell, out List<int> nextEdges)) {
-                    List<int> sameCell = new List<int>();
-                    List<int> differentCell = new List<int>();
+            loops.Sort(ComparePerimeterLoops);
+            return loops;
+        }
 
-                    var _nextEdges = nextEdges.ConvertAll(index => edges[index]);
-                    foreach (var index in nextEdges) {
-                        if (visited.Contains(index)) continue;
-                        if (edges[index].d0 == edge.d0 || edges[index].d1 == edge.d0) sameCell.Add(index);
-                        else differentCell.Add(index);
+        static List<BoundarySide> BuildBoundarySides(
+            Dual dual,
+            HashSet<int> set,
+            out Dictionary<BoundaryVertexKey, List<int>> vertexToSideIndices) {
+            List<BoundarySide> boundarySides = new();
+            vertexToSideIndices = new Dictionary<BoundaryVertexKey, List<int>>();
+
+            foreach (int cell in set.OrderBy(index => index)) {
+                int[] neighbours = dual.Neighbourhood[cell];
+                if (neighbours == null || neighbours.Length == 0) {
+                    continue;
+                }
+
+                for (int neighbourIndex = 0; neighbourIndex < neighbours.Length; neighbourIndex++) {
+                    int outsideCell = neighbours[neighbourIndex];
+                    if (set.Contains(outsideCell)) {
+                        continue;
                     }
 
-                    var unvisited = new List<int>(sameCell);
-                    unvisited.AddRange(differentCell);
-                    
-                    if (unvisited.Count > 0) nextEdge = unvisited[0];
+                    int prevNeighbour = neighbours[(neighbourIndex - 1 + neighbours.Length) % neighbours.Length];
+                    int nextNeighbour = neighbours[(neighbourIndex + 1) % neighbours.Length];
+
+                    BoundarySide side = new(
+                        cell,
+                        neighbourIndex,
+                        outsideCell,
+                        new BoundaryVertexKey(cell, prevNeighbour, outsideCell),
+                        new BoundaryVertexKey(cell, outsideCell, nextNeighbour));
+
+                    int sideIndex = boundarySides.Count;
+                    boundarySides.Add(side);
+                    AddIncidentSide(vertexToSideIndices, side.StartVertex, sideIndex);
+                    AddIncidentSide(vertexToSideIndices, side.EndVertex, sideIndex);
                 }
-                
-                if (nextEdge == -1) {
-                    if (visited.Count < edges.Count) {
-                        for (int i = 0; i < edges.Count; i++) {
-                            if (visited.Contains(i)) continue;
-                            nextEdge = i;
+            }
+
+            return boundarySides;
+        }
+
+        static void AddIncidentSide(
+            Dictionary<BoundaryVertexKey, List<int>> vertexToSideIndices,
+            BoundaryVertexKey vertex,
+            int sideIndex) {
+            if (!vertexToSideIndices.TryGetValue(vertex, out List<int> indices)) {
+                indices = new List<int>();
+                vertexToSideIndices[vertex] = indices;
+            }
+
+            indices.Add(sideIndex);
+        }
+
+        static int FindNextUnvisitedSideIndex(bool[] visitedSides) {
+            for (int sideIndex = 0; sideIndex < visitedSides.Length; sideIndex++) {
+                if (!visitedSides[sideIndex]) {
+                    return sideIndex;
+                }
+            }
+
+            return -1;
+        }
+
+        static List<OrientedBoundarySide> TraversePerimeterLoop(
+            Dual dual,
+            HashSet<int> set,
+            IReadOnlyList<BoundarySide> boundarySides,
+            IReadOnlyDictionary<BoundaryVertexKey, List<int>> vertexToSideIndices,
+            int seedSideIndex,
+            bool forward) {
+            List<OrientedBoundarySide> traversal = new();
+            int currentSideIndex = seedSideIndex;
+            bool currentForward = forward;
+
+            for (int guard = 0; guard <= boundarySides.Count; guard++) {
+                traversal.Add(new OrientedBoundarySide(currentSideIndex, currentForward));
+
+                BoundarySide currentSide = boundarySides[currentSideIndex];
+                BoundaryVertexKey exitVertex = currentForward ? currentSide.EndVertex : currentSide.StartVertex;
+                (int nextSideIndex, bool nextForward) = GetNextTraversalStep(
+                    dual,
+                    set,
+                    boundarySides,
+                    vertexToSideIndices,
+                    currentSideIndex,
+                    currentForward,
+                    exitVertex);
+
+                if (nextSideIndex == seedSideIndex && nextForward == forward) {
+                    return traversal;
+                }
+
+                currentSideIndex = nextSideIndex;
+                currentForward = nextForward;
+            }
+
+            throw new InvalidOperationException("Deterministic perimeter walk failed to close a loop.");
+        }
+
+        static (int SideIndex, bool Forward) GetNextTraversalStep(
+            Dual dual,
+            HashSet<int> set,
+            IReadOnlyList<BoundarySide> boundarySides,
+            IReadOnlyDictionary<BoundaryVertexKey, List<int>> vertexToSideIndices,
+            int currentSideIndex,
+            bool currentForward,
+            BoundaryVertexKey sharedVertex) {
+            if (!vertexToSideIndices.TryGetValue(sharedVertex, out List<int> incidentSides) || incidentSides.Count < 2) {
+                throw new InvalidOperationException("Perimeter walk encountered an open boundary vertex.");
+            }
+
+            BoundarySide currentSide = boundarySides[currentSideIndex];
+            int[] neighbours = dual.Neighbourhood[currentSide.Cell];
+            int continuationOutsideCell;
+            int continuationCell;
+            if (currentForward) {
+                int nextNeighbour = neighbours[(currentSide.NeighbourIndex + 1) % neighbours.Length];
+                bool continueIntoAdjacentBoundaryCell = set.Contains(nextNeighbour);
+                continuationCell = continueIntoAdjacentBoundaryCell ? nextNeighbour : currentSide.Cell;
+                continuationOutsideCell = continueIntoAdjacentBoundaryCell ? currentSide.OutsideCell : nextNeighbour;
+            } else {
+                int previousNeighbour = neighbours[(currentSide.NeighbourIndex - 1 + neighbours.Length) % neighbours.Length];
+                bool continueIntoAdjacentBoundaryCell = set.Contains(previousNeighbour);
+                continuationCell = continueIntoAdjacentBoundaryCell ? previousNeighbour : currentSide.Cell;
+                continuationOutsideCell = continueIntoAdjacentBoundaryCell ? currentSide.OutsideCell : previousNeighbour;
+            }
+
+            int nextSideIndex = -1;
+            bool nextForward = true;
+            for (int index = 0; index < incidentSides.Count; index++) {
+                int candidateIndex = incidentSides[index];
+                if (candidateIndex == currentSideIndex) {
+                    continue;
+                }
+
+                BoundarySide candidate = boundarySides[candidateIndex];
+                if (candidate.Cell != continuationCell || candidate.OutsideCell != continuationOutsideCell) {
+                    continue;
+                }
+
+                nextSideIndex = candidateIndex;
+                if (candidate.StartVertex.Equals(sharedVertex)) {
+                    nextForward = true;
+                    return (nextSideIndex, nextForward);
+                }
+
+                if (candidate.EndVertex.Equals(sharedVertex)) {
+                    nextForward = false;
+                    return (nextSideIndex, nextForward);
+                }
+            }
+
+            if (nextSideIndex < 0) {
+                // Fallback to the old deterministic tie-breaker if a degenerate boundary
+                // configuration does not match the expected continuation rule exactly.
+                for (int index = 0; index < incidentSides.Count; index++) {
+                    int candidateIndex = incidentSides[index];
+                    if (candidateIndex == currentSideIndex) {
+                        continue;
+                    }
+
+                    BoundarySide candidate = boundarySides[candidateIndex];
+                    nextSideIndex = candidateIndex;
+                    if (candidate.StartVertex.Equals(sharedVertex)) {
+                        return (nextSideIndex, true);
+                    }
+
+                    if (candidate.EndVertex.Equals(sharedVertex)) {
+                        return (nextSideIndex, false);
+                    }
+                }
+
+                throw new InvalidOperationException("Perimeter walk could not resolve the next boundary side.");
+            }
+
+            return (nextSideIndex, nextForward);
+        }
+
+        static PerimeterLoop BuildPerimeterLoop(
+            IReadOnlyList<OrientedBoundarySide> traversal,
+            IReadOnlyList<BoundarySide> boundarySides) {
+            List<BoundarySide> orderedSides = new(traversal.Count);
+            for (int index = 0; index < traversal.Count; index++) {
+                OrientedBoundarySide step = traversal[index];
+                BoundarySide side = boundarySides[step.SideIndex];
+                orderedSides.Add(step.Forward ? side : side.Reverse());
+            }
+
+            List<int> orderedCells = new();
+            for (int index = 0; index < orderedSides.Count; index++) {
+                int cell = orderedSides[index].Cell;
+                if (orderedCells.Count == 0 || orderedCells[^1] != cell) {
+                    orderedCells.Add(cell);
+                }
+            }
+
+            if (orderedCells.Count > 1 && orderedCells[0] == orderedCells[^1]) {
+                orderedCells.RemoveAt(orderedCells.Count - 1);
+            }
+
+            return new PerimeterLoop(orderedSides, orderedCells);
+        }
+
+        static int ComparePerimeterLoops(PerimeterLoop left, PerimeterLoop right) {
+            int cellCountComparison = right.UniqueCellCount.CompareTo(left.UniqueCellCount);
+            if (cellCountComparison != 0) {
+                return cellCountComparison;
+            }
+
+            int sideCountComparison = right.OrderedSides.Count.CompareTo(left.OrderedSides.Count);
+            if (sideCountComparison != 0) {
+                return sideCountComparison;
+            }
+
+            int sideComparison = CompareBoundarySideSequences(left.OrderedSides, right.OrderedSides);
+            if (sideComparison != 0) {
+                return sideComparison;
+            }
+
+            return CompareIntSequences(left.OrderedCells, right.OrderedCells);
+        }
+
+        static int CompareTraversalSignatures(
+            IReadOnlyList<OrientedBoundarySide> left,
+            IReadOnlyList<OrientedBoundarySide> right,
+            IReadOnlyList<BoundarySide> boundarySides) {
+            int count = Math.Min(left.Count, right.Count);
+            for (int index = 0; index < count; index++) {
+                BoundarySide leftSide = left[index].Forward
+                    ? boundarySides[left[index].SideIndex]
+                    : boundarySides[left[index].SideIndex].Reverse();
+                BoundarySide rightSide = right[index].Forward
+                    ? boundarySides[right[index].SideIndex]
+                    : boundarySides[right[index].SideIndex].Reverse();
+
+                int sideComparison = CompareBoundarySides(leftSide, rightSide);
+                if (sideComparison != 0) {
+                    return sideComparison;
+                }
+            }
+
+            return left.Count.CompareTo(right.Count);
+        }
+
+        static int CompareBoundarySideSequences(
+            IReadOnlyList<BoundarySide> left,
+            IReadOnlyList<BoundarySide> right) {
+            int count = Math.Min(left.Count, right.Count);
+            for (int index = 0; index < count; index++) {
+                int comparison = CompareBoundarySides(left[index], right[index]);
+                if (comparison != 0) {
+                    return comparison;
+                }
+            }
+
+            return left.Count.CompareTo(right.Count);
+        }
+
+        static int CompareBoundarySides(BoundarySide left, BoundarySide right) {
+            int cellComparison = left.Cell.CompareTo(right.Cell);
+            if (cellComparison != 0) {
+                return cellComparison;
+            }
+
+            int outsideComparison = left.OutsideCell.CompareTo(right.OutsideCell);
+            if (outsideComparison != 0) {
+                return outsideComparison;
+            }
+
+            int neighbourComparison = left.NeighbourIndex.CompareTo(right.NeighbourIndex);
+            if (neighbourComparison != 0) {
+                return neighbourComparison;
+            }
+
+            int startComparison = CompareBoundaryVertexKeys(left.StartVertex, right.StartVertex);
+            if (startComparison != 0) {
+                return startComparison;
+            }
+
+            return CompareBoundaryVertexKeys(left.EndVertex, right.EndVertex);
+        }
+
+        static int CompareBoundaryVertexKeys(BoundaryVertexKey left, BoundaryVertexKey right) {
+            int aComparison = left.A.CompareTo(right.A);
+            if (aComparison != 0) {
+                return aComparison;
+            }
+
+            int bComparison = left.B.CompareTo(right.B);
+            if (bComparison != 0) {
+                return bComparison;
+            }
+
+            return left.C.CompareTo(right.C);
+        }
+
+        static int CompareIntSequences(IReadOnlyList<int> left, IReadOnlyList<int> right) {
+            int count = Math.Min(left.Count, right.Count);
+            for (int index = 0; index < count; index++) {
+                int comparison = left[index].CompareTo(right[index]);
+                if (comparison != 0) {
+                    return comparison;
+                }
+            }
+
+            return left.Count.CompareTo(right.Count);
+        }
+
+        /// <summary>
+        /// Historical cutover stub retained only to keep the phase-2 edit small.
+        /// This delegates straight back to the canonical perimeter walk and should be
+        /// deleted once the later border-corridor phases stop needing nearby diff context.
+        /// </summary>
+        static List<int> TraceOrderedBoundaryHistoricalStub(Dual dual, HashSet<int> set) {
+            return TraceOrderedBoundary(dual, set);
+#if false
+
+            // Build boundary set
+            var boundarySet = new HashSet<int>();
+            foreach (int cellIndex in set) {
+                int[] neighbourhood = dual.Neighbourhood[cellIndex];
+                for (int i = 0; i < neighbourhood.Length; i++) {
+                    if (!set.Contains(neighbourhood[i])) {
+                        boundarySet.Add(cellIndex);
+                        break;
+                    }
+                }
+            }
+
+            if (boundarySet.Count == 0) return new List<int>();
+            if (boundarySet.Count == 1) return new List<int>(boundarySet);
+
+            // Walk via adjacency — find connected components and return the largest
+            var visited = new HashSet<int>();
+            List<int> largestComponent = null;
+
+            foreach (int seed in boundarySet) {
+                if (visited.Contains(seed)) continue;
+
+                // Walk one connected boundary component starting from seed
+                var component = new List<int>();
+                int current = seed;
+
+                while (true) {
+                    component.Add(current);
+                    visited.Add(current);
+
+                    // Find an unvisited boundary neighbour
+                    int next = -1;
+                    int[] neighbours = dual.Neighbourhood[current];
+                    for (int i = 0; i < neighbours.Length; i++) {
+                        if (boundarySet.Contains(neighbours[i]) && !visited.Contains(neighbours[i])) {
+                            next = neighbours[i];
                             break;
                         }
                     }
-                    
-                    if (nextEdge == -1) break; // All edges visited or no more edges to process
+
+                    if (next == -1) break; // no unvisited boundary neighbour — end of component
+                    current = next;
                 }
-                // nextEdge = currentEdge + 1;
-                currentEdge = nextEdge;
-            }
-            
-            return contour;
-            
-            // 2. Walk the boundary edges in order to build ordered contour
-            // while (visited.Count < edges.Count) {
-            //     if (!visited.Add(currentEdge)) break;
-            //
-            //     // Calculate vertex for current edge (keep existing logic)
-            //     var edge = edges[currentEdge];
-            //     var A = dualMesh.Cells[edge.a].Centre;
-            //     var B = dualMesh.Cells[edge.b].Centre;
-            //     var D = dualMesh.Cells[edge.d0].Centre;
-            //     // ABD -> BCD
-            //     var v1 = ((A + B + D) / 3d).normalized;
-            //     
-            //     // Calculate average cell centre for vector
-            //     Double3 D1 = edge.d1 == -1 ? Double3.zero : dualMesh.Cells[edge.d1].Centre;
-            //     double N = edge.d1 == -1 ? 1 : 2;
-            //     Double3 V0 = (D + D1) / N;
-            //     var V = (v1 - V0) * N;
-            //     
-            //     // Store vertex with its outward cell reference (B cell)
-            //     contour.Add((Position: v1, Cell: edge.d0, Vector: V));
-            //     
-            //     // Find next edge: where nextEdge.a == currentEdge.b
-            //     int nextReferenceCell = edge.b;
-            //     int nextEdge = -1;
-            //     if (referenceCellToEdges.TryGetValue(nextReferenceCell, out List<int> nextEdges)) {
-            //         foreach (var candidate in nextEdges) {
-            //             if (!visited.Contains(candidate) && edges[candidate].a == nextReferenceCell) {
-            //                 nextEdge = candidate;
-            //                 break;
-            //             }
-            //         }
-            //     }
-            //
-            //     if (nextEdge == -1) {
-            //         // End of current chain - check if there are unvisited edges
-            //         if (visited.Count < edges.Count) {
-            //             // Find first unvisited edge and continue from there
-            //             for (int i = 0; i < edges.Count; i++) {
-            //                 if (!visited.Contains(i)) {
-            //                     nextEdge = i;
-            //                     break;
-            //                 }
-            //             }
-            //         }
-            //         
-            //         if (nextEdge == -1) break; // All edges visited or no more edges to process
-            //     }
-            //     currentEdge = nextEdge;
-            // }
 
-            if (visited.Count < edges.Count) {
-                throw new Exception("Contour walk failed!");
+                if (largestComponent == null || component.Count > largestComponent.Count)
+                    largestComponent = component;
             }
 
+            return largestComponent ?? new List<int>();
+#endif
+        }
+
+        /// <summary>
+        /// Historical cutover stub retained only to keep the phase-2 edit small.
+        /// This delegates straight back to the canonical perimeter walk and should be
+        /// deleted once the later border-corridor phases stop needing nearby diff context.
+        /// </summary>
+        static List<List<int>> TraceOrderedBoundaryLoopsHistoricalStub(Dual dual, HashSet<int> set) {
+            return TraceOrderedBoundaryLoops(dual, set);
+#if false
+
+            var boundarySet = new HashSet<int>();
+            foreach (int cellIndex in set) {
+                int[] neighbourhood = dual.Neighbourhood[cellIndex];
+                for (int i = 0; i < neighbourhood.Length; i++) {
+                    if (!set.Contains(neighbourhood[i])) {
+                        boundarySet.Add(cellIndex);
+                        break;
+                    }
+                }
+            }
+
+            if (boundarySet.Count == 0) return new List<List<int>>();
+            if (boundarySet.Count == 1) return new List<List<int>> { new(boundarySet) };
+
+            var visited = new HashSet<int>();
+            List<List<int>> components = new();
+
+            foreach (int seed in boundarySet) {
+                if (visited.Contains(seed)) continue;
+
+                var component = new List<int>();
+                int current = seed;
+
+                while (true) {
+                    component.Add(current);
+                    visited.Add(current);
+
+                    int next = -1;
+                    int[] neighbours = dual.Neighbourhood[current];
+                    for (int i = 0; i < neighbours.Length; i++) {
+                        if (boundarySet.Contains(neighbours[i]) && !visited.Contains(neighbours[i])) {
+                            next = neighbours[i];
+                            break;
+                        }
+                    }
+
+                    if (next == -1) break;
+                    current = next;
+                }
+
+                if (component.Count > 0) {
+                    components.Add(component);
+                }
+            }
+
+            components.Sort((a, b) => b.Count.CompareTo(a.Count));
+            return components;
+#endif
+        }
+        
+        
+        /// <summary>
+        /// Returns canonical contour corridors for every deterministic perimeter loop in the region.
+        /// Each corridor keeps the perimeter-loop identity plus shared source sample indices for its
+        /// paired outer and inner loops, so downstream border stitching never has to infer ownership
+        /// back from projected positions or flat run reconstruction.
+        /// </summary>
+        public List<ContourCorridor> TraceContourCorridors() => TraceContourCorridors(Dual, Set);
+
+        /// <summary>
+        /// Returns feature-border contour corridors that preserve the historical
+        /// border-ribbon geometry (boundary-triangle centroids plus outward offset
+        /// targets) while consuming the canonical deterministic perimeter loops.
+        /// </summary>
+        public List<ContourCorridor> TraceFeatureBorderCorridors() => TraceFeatureBorderCorridors(Dual, Set);
+
+        /// <summary>
+        /// Returns the canonical contour corridor for the current Boundary selection.
+        /// This preserves the single-loop caller contract while selecting from the shared multi-loop result.
+        /// </summary>
+        public ContourCorridor TraceContourCorridor() => TraceContourCorridor(Dual, Set, Boundary);
+
+        public static List<ContourCorridor> TraceContourCorridors(Dual dual, HashSet<int> set) {
+            List<PerimeterLoop> loops = BuildCanonicalPerimeterLoops(dual, set);
+            List<ContourCorridor> corridors = new(loops.Count);
+
+            for (int loopIndex = 0; loopIndex < loops.Count; loopIndex++) {
+                corridors.Add(BuildContourCorridor(dual, set, loopIndex, loops[loopIndex]));
+            }
+
+            return corridors;
+        }
+
+        public static List<ContourCorridor> TraceFeatureBorderCorridors(Dual dual, HashSet<int> set) {
+            List<PerimeterLoop> loops = BuildCanonicalPerimeterLoops(dual, set);
+            List<ContourCorridor> corridors = new(loops.Count);
+
+            for (int loopIndex = 0; loopIndex < loops.Count; loopIndex++) {
+                corridors.Add(BuildFeatureBorderContourCorridor(dual, loopIndex, loops[loopIndex]));
+            }
+
+            return corridors;
+        }
+
+        public static ContourCorridor TraceContourCorridor(Dual dual, HashSet<int> set, IReadOnlyList<int> boundarySelection) {
+            List<PerimeterLoop> loops = BuildCanonicalPerimeterLoops(dual, set);
+            if (loops.Count == 0) {
+                return EmptyContourCorridor;
+            }
+
+            int selectedLoopIndex = ResolveContourLoopIndex(loops, boundarySelection);
+            return BuildContourCorridor(dual, set, selectedLoopIndex, loops[selectedLoopIndex]);
+        }
+
+        static int ResolveContourLoopIndex(IReadOnlyList<PerimeterLoop> loops, IReadOnlyList<int> boundarySelection) {
+            if (boundarySelection == null || boundarySelection.Count == 0) {
+                return 0;
+            }
+
+            for (int loopIndex = 0; loopIndex < loops.Count; loopIndex++) {
+                if (LoopMatchesBoundarySelection(loops[loopIndex].OrderedCells, boundarySelection)) {
+                    return loopIndex;
+                }
+            }
+
+            return 0;
+        }
+
+        static bool LoopMatchesBoundarySelection(IReadOnlyList<int> orderedCells, IReadOnlyList<int> boundarySelection) {
+            if (orderedCells == null || boundarySelection == null || orderedCells.Count != boundarySelection.Count) {
+                return false;
+            }
+
+            int count = orderedCells.Count;
+            for (int startIndex = 0; startIndex < count; startIndex++) {
+                if (orderedCells[startIndex] != boundarySelection[0]) {
+                    continue;
+                }
+
+                bool forwardMatches = true;
+                for (int offset = 0; offset < count; offset++) {
+                    if (orderedCells[(startIndex + offset) % count] != boundarySelection[offset]) {
+                        forwardMatches = false;
+                        break;
+                    }
+                }
+
+                if (forwardMatches) {
+                    return true;
+                }
+
+                bool reverseMatches = true;
+                for (int offset = 0; offset < count; offset++) {
+                    int orderedIndex = (startIndex - offset + count) % count;
+                    if (orderedCells[orderedIndex] != boundarySelection[offset]) {
+                        reverseMatches = false;
+                        break;
+                    }
+                }
+
+                if (reverseMatches) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        static ContourCorridor BuildContourCorridor(Dual dual, HashSet<int> set, int loopId, PerimeterLoop loop) {
+            List<int> boundaryCells = new(loop.OrderedCells);
+            List<ContourSample> outerSamples = new(loop.OrderedSides.Count);
+            List<ContourSample> innerSamples = new(loop.OrderedSides.Count);
+            List<int> sourceIndices = new(loop.OrderedSides.Count);
+
+            for (int sampleIndex = 0; sampleIndex < loop.OrderedSides.Count; sampleIndex++) {
+                BoundarySide side = loop.OrderedSides[sampleIndex];
+                Double3 outerPosition = GetBoundaryVertexPosition(dual, side.StartVertex);
+                Double3 innerPosition = GetInteriorVertexPosition(dual, set, side.StartVertex, side.Cell);
+                Double3 direction = outerPosition - innerPosition;
+
+                if (direction.sqrMagnitude <= Double3.kEpsilon) {
+                    direction = outerPosition - dual.Cells[side.Cell].Centre;
+                }
+
+                outerSamples.Add(new ContourSample(
+                    outerPosition,
+                    side.Cell,
+                    direction,
+                    sampleIndex));
+                innerSamples.Add(new ContourSample(
+                    innerPosition,
+                    side.Cell,
+                    -direction,
+                    sampleIndex));
+                sourceIndices.Add(sampleIndex);
+            }
+
+            return new ContourCorridor(
+                loopId,
+                boundaryCells,
+                new ContourLoop(loopId, boundaryCells, outerSamples, sourceIndices),
+                new ContourLoop(loopId, boundaryCells, innerSamples, sourceIndices));
+        }
+
+        static ContourCorridor BuildFeatureBorderContourCorridor(Dual dual, int loopId, PerimeterLoop loop) {
+            List<int> boundaryCells = new(loop.OrderedCells);
+            HashSet<int> boundaryCellSet = new(boundaryCells);
+            List<ContourSample> outerSamples = new(loop.OrderedSides.Count);
+            List<ContourSample> innerSamples = new(loop.OrderedSides.Count);
+            List<int> sourceIndices = new(loop.OrderedSides.Count);
+
+            for (int sampleIndex = 0; sampleIndex < loop.OrderedSides.Count; sampleIndex++) {
+                BoundarySide side = loop.OrderedSides[sampleIndex];
+                int previousReferenceCell = GetThirdVertexCell(side.StartVertex, side.Cell, side.OutsideCell);
+
+                Double3 previous = dual.Cells[previousReferenceCell].Centre;
+                Double3 outside = dual.Cells[side.OutsideCell].Centre;
+                Double3 inside = dual.Cells[side.Cell].Centre;
+                Double3 centroid = ((previous + outside + inside) / 3d).normalized;
+
+                Double3 outwardTarget = boundaryCellSet.Contains(previousReferenceCell)
+                    ? outside
+                    : CalculateMidpoint(centroid, previous, outside).normalized;
+
+                outerSamples.Add(new ContourSample(
+                    outwardTarget.normalized,
+                    side.Cell,
+                    outwardTarget - centroid,
+                    sampleIndex));
+                innerSamples.Add(new ContourSample(
+                    centroid,
+                    side.Cell,
+                    centroid - outwardTarget,
+                    sampleIndex));
+                sourceIndices.Add(sampleIndex);
+            }
+
+            return new ContourCorridor(
+                loopId,
+                boundaryCells,
+                new ContourLoop(loopId, boundaryCells, outerSamples, sourceIndices),
+                new ContourLoop(loopId, boundaryCells, innerSamples, sourceIndices));
+        }
+
+        static Double3 GetBoundaryVertexPosition(Dual dual, BoundaryVertexKey vertex) {
+            Double3 sum = dual.Cells[vertex.A].Centre +
+                          dual.Cells[vertex.B].Centre +
+                          dual.Cells[vertex.C].Centre;
+            return sum.sqrMagnitude > Double3.kEpsilon
+                ? sum.normalized
+                : dual.Cells[vertex.A].Centre;
+        }
+
+        static Double3 GetInteriorVertexPosition(
+            Dual dual,
+            HashSet<int> set,
+            BoundaryVertexKey vertex,
+            int fallbackCell) {
+            Double3 sum = Double3.zero;
+            int insideCount = 0;
+
+            if (set.Contains(vertex.A)) {
+                sum += dual.Cells[vertex.A].Centre;
+                insideCount++;
+            }
+
+            if (set.Contains(vertex.B)) {
+                sum += dual.Cells[vertex.B].Centre;
+                insideCount++;
+            }
+
+            if (set.Contains(vertex.C)) {
+                sum += dual.Cells[vertex.C].Centre;
+                insideCount++;
+            }
+
+            if (insideCount == 0) {
+                return dual.Cells[fallbackCell].Centre;
+            }
+
+            return (sum / insideCount).normalized;
+        }
+
+        static int GetThirdVertexCell(BoundaryVertexKey vertex, int knownA, int knownB) {
+            if (vertex.A != knownA && vertex.A != knownB) {
+                return vertex.A;
+            }
+
+            if (vertex.B != knownA && vertex.B != knownB) {
+                return vertex.B;
+            }
+
+            if (vertex.C != knownA && vertex.C != knownB) {
+                return vertex.C;
+            }
+
+            throw new InvalidOperationException("Boundary vertex key did not contain a distinct third cell.");
+        }
+
+        /// <summary>
+        /// Compatibility accessor that flattens the selected canonical contour loop back into the
+        /// legacy tuple form used by older contour consumers. New border code should use the richer
+        /// corridor result instead so loop identity and source indices stay explicit.
+        /// </summary>
+        public List<(Double3 Position, int Cell, Double3 Vector)> TraceContour(bool outer = true) {
+            ContourCorridor corridor = TraceContourCorridor();
+            ContourLoop loop = outer ? corridor.OuterLoop : corridor.InnerLoop;
+            List<(Double3 Position, int Cell, Double3 Vector)> contour = new(loop.Count);
+            for (int index = 0; index < loop.Samples.Count; index++) {
+                ContourSample sample = loop.Samples[index];
+                contour.Add((sample.Position, sample.Cell, sample.Vector));
+            }
+
             return contour;
-            // return SortByPolarAngleWithData(contour, p => p.Position);
         }
 
         public List<(Double3 Centroid, Double3 Offset)> _TraceContour(bool outer, double offset) {

@@ -1,11 +1,9 @@
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Features.Data;
-using Basanos.Runtime.Planet;
+using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
-using Basanos.Utilities.Projection;
 using UnityEditor;
 using UnityEngine;
 
@@ -74,20 +72,52 @@ namespace Basanos.Interaction.Editor.UI {
         }
 
         /// <summary>
-        /// Draws visualization settings.
+        /// Draws the readonly shared visualization banner plus interaction-local entity semantics.
         /// </summary>
-        public static (SphereProjectionType projection, EntityType entityType, double centralMeridian) DrawVisualization(
-            SphereProjectionType projection,
-            EntityType entityType,
-            double centralMeridian) {
-            EditorGUILayout.LabelField("Visualization", EditorStyles.boldLabel);
-            var newProjection = (SphereProjectionType)EditorGUILayout.EnumPopup("Projection", projection);
-            var newEntityType = (EntityType)EditorGUILayout.EnumPopup("Entity Type", entityType);
-            double newCentralMeridian = centralMeridian;
-            if (newProjection == SphereProjectionType.Mollweide)
-                newCentralMeridian = EditorGUILayout.DoubleField("Central Meridian Offset", centralMeridian);
+        public static EntityType DrawVisualization(EntityType entityType) {
+            EditorGUILayout.LabelField("Shared Visualization", EditorStyles.boldLabel);
+
+            try {
+                VisualizationContext context = VisualizationService.GetCurrentContext();
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
+                    EditorGUILayout.LabelField(
+                        new GUIContent("Projection", "Authoritative projection used by shared hit-testing, brush previews, and other projection-aware rendering."),
+                        new GUIContent(context.IsMollweide ? "Mollweide" : "Orthographic 3D"));
+
+                    if (context.IsMollweide) {
+                        EditorGUILayout.LabelField(
+                            new GUIContent("Central Meridian", "Longitude at the center of the shared Mollweide map, in degrees."),
+                            new GUIContent($"{context.CentralMeridianOffsetDegrees:F1} deg"));
+                        EditorGUILayout.LabelField(
+                            new GUIContent("Projection Equator", "Latitude treated as the centerline of the shared Mollweide map, in degrees."),
+                            new GUIContent($"{context.EquatorOffsetDegrees:F1} deg"));
+                    }
+
+                    EditorGUILayout.LabelField(
+                        new GUIContent("Authority", "Projection changes live in the shared visualization window so edit mode and play mode stay aligned."),
+                        new GUIContent("Tools > Planet > Visualization"));
+
+                    EditorGUILayout.LabelField(
+                        "Interaction follows this shared visualization state for picking, hover, and brush preview.",
+                        EditorStyles.wordWrappedMiniLabel);
+
+                    if (GUILayout.Button("Open Visualization")) {
+                        EditorApplication.ExecuteMenuItem("Tools/Planet/Visualization");
+                    }
+                }
+            } catch {
+                EditorGUILayout.HelpBox(
+                    "Visualization settings could not be resolved. Projection authority should live in Tools > Planet > Visualization.",
+                    MessageType.Warning);
+            }
+
             EditorGUILayout.Space(3);
-            return (newProjection, newEntityType, newCentralMeridian);
+            EditorGUILayout.LabelField("Selection Semantics", EditorStyles.boldLabel);
+            var newEntityType = (EntityType)EditorGUILayout.EnumPopup(
+                new GUIContent("Entity Type", "Interaction-local selection semantic. This does not own projection or map orientation."),
+                entityType);
+            EditorGUILayout.Space(3);
+            return newEntityType;
         }
 
         /// <summary>
@@ -279,4 +309,3 @@ namespace Basanos.Interaction.Editor.UI {
         }
     }
 }
-

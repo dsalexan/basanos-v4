@@ -10,15 +10,13 @@ namespace Basanos.Runtime.Planet {
     public class PlanetMeshSettings : ScriptableObject {
         #region Enums
         /// <summary>
-        /// Grid mode for mesh generation.
+        /// Spherical mesh topology used to lay out cells on the planet.
         /// </summary>
-        public enum GridMode {
+        public enum TopologyMode {
             /// <summary>Triangular grid (subdivided icosahedron).</summary>
             Triangular,
-            /// <summary>Hexagonal grid (dual subdivided icosahedron).</summary>
-            Hexagonal,
-            /// <summary>Mollweide projection (2D equal-area map).</summary>
-            Mollweide
+            /// <summary>Hexagonal / pentagonal dual grid (dual subdivided icosahedron).</summary>
+            Hexagonal
         }
 
         /// <summary>
@@ -71,17 +69,19 @@ namespace Basanos.Runtime.Planet {
             Plate,
             /// <summary>Color based on crust type (Continental/Oceanic/Craton).</summary>
             CrustType,
-            NormalStiffness,
-            TangentialStiffness,
-            LithosphereThickness,
+            NormalStiffness = 19,
+            TangentialStiffness = 20,
+            LithosphereThickness = 21,
             /// <summary>Color based on rigid upper mantle thickness.</summary>
-            RigidUpperMantleThickness,
+            RigidUpperMantleThickness = 22,
             /// <summary>Color based on geothermal gradient (°C/km). Blue=cold/low, Red=hot/high.</summary>
-            GeothermalGradient,
+            GeothermalGradient = 23,
             /// <summary>Color based on pore pressure ratio λ. Green=dry, Purple=overpressured.</summary>
-            PorePressureRatio,
+            PorePressureRatio = 24,
             /// <summary>Debug mode: passes through the Color field from MaterialData directly.</summary>
-            Debug
+            Debug = 25,
+            /// <summary>Transient analysis-driven surface coloring for Supercontinent Breakup.</summary>
+            SupercontinentBreakup = 27
         }
         
         /// <summary>
@@ -119,10 +119,12 @@ namespace Basanos.Runtime.Planet {
         public PlanetSettings PlanetSettings;
         
         [Header("Mesh Generation")]
-        [Tooltip("Grid topology for mesh generation.")]
-        public GridMode Mode = GridMode.Triangular;
+        [FormerlySerializedAs("Mode")]
+        [Tooltip("Spherical mesh topology for planet generation. This changes the cell layout on the sphere, not the active map projection.")]
+        public TopologyMode Topology = TopologyMode.Hexagonal;
 
         [FormerlySerializedAs("Subdivisions")]
+        [HideInInspector]
         [Tooltip("Grid resolution level (0-15). Higher values produce more detailed geometry.")]
         [Range(0, 15)]
         public int Resolution = 3;
@@ -130,10 +132,6 @@ namespace Basanos.Runtime.Planet {
         [Header("Options")]
         [Tooltip("Automatically regenerate mesh when settings change.")]
         public bool AutoRegenerateMesh = false;
-
-        [Tooltip("Central meridian offset in degrees for Mollweide projection. Positive values rotate eastward.")]
-        [Range(-180f, 180f)]
-        public float CentralMeridianOffset = 0f;
 
         [Header("Material")]
         [Tooltip("Material applied to the planet mesh. Uses URP/Lit default if null.")]
@@ -144,8 +142,20 @@ namespace Basanos.Runtime.Planet {
         public DisplayMode Display = DisplayMode.MeshOnly;
 
         [Header("Cell Coloring")]
+        [HideInInspector]
         [Tooltip("Method for determining cell colors.")]
         public CellColorMode ColorMode = CellColorMode.CellIndex;
         #endregion
+
+        private void OnValidate() {
+            Topology = NormalizeTopologyMode(Topology);
+        }
+
+        public static TopologyMode NormalizeTopologyMode(TopologyMode topology) {
+            return (int)topology == (int)TopologyMode.Triangular
+                ? TopologyMode.Triangular
+                : TopologyMode.Hexagonal;
+        }
+
     }
 }

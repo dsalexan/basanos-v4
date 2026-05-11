@@ -1,11 +1,10 @@
 using System.Collections.Generic;
+using Basanos.Runtime.Visualization;
 using Basanos.Utilities.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
 namespace Basanos.Topology.Editor.TopologyDebug {
-    using Basanos.Runtime.Planet;
-    using Basanos.Utilities.Mathematics.Projection;
     /// <summary>
     /// DebugController partial: Polygon point capture mode drawing.
     /// </summary>
@@ -19,10 +18,11 @@ namespace Basanos.Topology.Editor.TopologyDebug {
                 // Cyan color for target polygons
                 Handles.color = new Color(0f, 1f, 1f, 0.8f);
                 Handles.zTest = UnityEngine.Rendering.CompareFunction.LessEqual;
+                VisualizationContext visualizationContext = ResolveVisualizationContext(settings);
                 
                 foreach (var polygon in _captureTargetPolygons) {
                     if (polygon == null || polygon.Count < 2) continue;
-                    DrawCapturePolygonEdges(polygon, radius, 3f);
+                    DrawCapturePolygonEdges(polygon, radius, 3f, visualizationContext);
                 }
             }
             
@@ -32,11 +32,15 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             }
         }
 
-        static void DrawCapturePolygonEdges(List<Double3> polygon, float radius, float thickness) {
+        static void DrawCapturePolygonEdges(List<Double3> polygon, float radius, float thickness, VisualizationContext visualizationContext) {
             for (int i = 0; i < polygon.Count; i++) {
                 int next = (i + 1) % polygon.Count;
-                Vector3 p0 = (Vector3)(polygon[i] * radius);
-                Vector3 p1 = (Vector3)(polygon[next] * radius);
+                Vector3 p0 = visualizationContext.IsMollweide
+                    ? VisualizationService.ProjectDirectionToWorld(visualizationContext, polygon[i], VisualizationLayer.Overlay)
+                    : (Vector3)(polygon[i] * radius);
+                Vector3 p1 = visualizationContext.IsMollweide
+                    ? VisualizationService.ProjectDirectionToWorld(visualizationContext, polygon[next], VisualizationLayer.Overlay)
+                    : (Vector3)(polygon[next] * radius);
                 Handles.DrawLine(p0, p1, thickness);
             }
         }
@@ -45,16 +49,12 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             float radius = settings.Radius;
             Vector3 worldPos;
             Vector3 normal;
+            VisualizationContext visualizationContext = ResolveVisualizationContext(settings);
             
-            if (settings.GridMode == PlanetMeshSettings.GridMode.Mollweide) {
-                // Projection mode
-                float offset = settings.UsePlanetSettings ? PlanetSettings.GetInstance().GetCentralMeridianOffset() : 0f;
-                var projected = Mollweide.Project(point, new ProjectionOptions { CentralMeridianOffset = offset * Double3.Deg2Rad });
-                worldPos = new Vector3(projected.x * radius, projected.y * radius, 0f);
-
+            if (visualizationContext.IsMollweide) {
+                worldPos = VisualizationService.ProjectDirectionToWorld(visualizationContext, point, VisualizationLayer.Overlay);
                 normal = Vector3.back;
             } else {
-                // Spherical mode
                 worldPos = (Vector3)(point * (radius + Rendering.Layering.DebugOverlay));
                 normal = point.ToVector3().normalized;
             }

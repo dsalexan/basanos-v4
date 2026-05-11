@@ -6,8 +6,15 @@ using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
 using Basanos.Utilities.Planet;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Basanos.Runtime.Features.Data {
+
+    public enum FeatureBorderContourMode {
+        Inner,
+        Centre,
+        Outer
+    }
     
     /// <summary>
     /// Represents a geological feature on the planet surface.
@@ -29,9 +36,14 @@ namespace Basanos.Runtime.Features.Data {
         public string ParentID;
 
         /// <summary>
-        /// Visual color for rendering this feature.
+        /// Visual color for rendering this feature's fill area.
         /// </summary>
-        public Color VisualColor;
+        [FormerlySerializedAs("VisualColor")]
+        public Color FillColor;
+        public bool UseFillColor = true;
+        public Color BorderColor = Color.black;
+        public bool UseBorderColor = true;
+        public FeatureBorderContourMode BorderContourMode = FeatureBorderContourMode.Inner;
 
         /// <summary>
         /// The type of feature (geometry, container, or driver).
@@ -72,10 +84,16 @@ namespace Basanos.Runtime.Features.Data {
         public PlanetMeshSettings.EdgeColorMode EdgeColorMode = PlanetMeshSettings.EdgeColorMode.SameAsCell;
 
         /// <summary>
-        /// Inset distance for cell edge borders as percentage of cell radius (0-1).
+        /// Display/readability width of the feature perimeter ribbon as a fraction of current cell size.
         /// </summary>
         [Range(0.01f, 0.5f)]
-        public float EdgeInsetPercentage = 0.2f;
+        public float PerimeterRibbonWidthFraction = 0.2f;
+
+        // Temporary migration shim for older serialized assets and runtime JSON that still
+        // carry the pre-phase-5 EdgeInsetPercentage field name.
+        [FormerlySerializedAs("EdgeInsetPercentage")]
+        [SerializeField, HideInInspector]
+        private float _legacyPerimeterRibbonWidthFraction = -1f;
 
         #endregion
         
@@ -218,6 +236,25 @@ namespace Basanos.Runtime.Features.Data {
         
         #endregion
 
+        #region Edge Feature Data
+        
+        /// <summary>
+        /// Edge feature data. Only used when Type is an edge feature type (RiftZone, SubductionZone, TransformFault).
+        /// </summary>
+        [SerializeReference]
+        public EdgeFeatureData EdgeData;
+        
+        /// <summary>Gets whether this feature has valid edge data.</summary>
+        public bool HasEdgeData => EdgeData != null && Type.IsEdgeFeature();
+        
+        /// <summary>Gets whether this is an edge feature type.</summary>
+        public bool IsEdgeFeature => Type.IsEdgeFeature();
+        
+        /// <summary>Gets whether this edge feature also drives kinematics.</summary>
+        public bool IsKinematicEdgeFeature => Type.IsKinematicEdgeFeature();
+        
+        #endregion
+
         #region Constructors
 
         /// <summary>
@@ -227,7 +264,7 @@ namespace Basanos.Runtime.Features.Data {
             ID = Guid.NewGuid().ToString();
             ParentID = null;
             Type = FeatureType.Craton;
-            VisualColor = Color.gray;
+            FillColor = Color.gray;
             SphericalPolygons = new List<List<Double3>>();
             TemporalRange = new();
             Children = new List<Feature>();
@@ -240,7 +277,7 @@ namespace Basanos.Runtime.Features.Data {
             ID = id;
             ParentID = null;
             Type = type;
-            VisualColor = color;
+            FillColor = color;
             SphericalPolygons = new List<List<Double3>> { sphericalPolygon };
             TemporalRange = new TemporalRange() {
                 StartTimestamp = temporalRange.StartTimestamp,
@@ -258,7 +295,7 @@ namespace Basanos.Runtime.Features.Data {
             ID = id;
             ParentID = null;
             Type = driverType;
-            VisualColor = driverData?.Color ?? Color.white;
+            FillColor = driverData?.Color ?? Color.white;
             SphericalPolygons = new List<List<Double3>>();
             TemporalRange = temporalRange;
             DriverData = driverData;
@@ -272,7 +309,7 @@ namespace Basanos.Runtime.Features.Data {
             ID = id;
             ParentID = null;
             Type = FeatureType.Plate;
-            VisualColor = color;
+            FillColor = color;
             SphericalPolygons = new List<List<Double3>>();
             TemporalRange = temporalRange;
             Children = new List<Feature>();
@@ -323,6 +360,17 @@ namespace Basanos.Runtime.Features.Data {
             foreach (var child in Children) {
                 child.ParentID = ID;
             }
+
+            MigrateLegacyPerimeterRibbonWidth();
+        }
+
+        private void MigrateLegacyPerimeterRibbonWidth() {
+            if (_legacyPerimeterRibbonWidthFraction < 0.01f) {
+                return;
+            }
+
+            PerimeterRibbonWidthFraction = Mathf.Clamp(_legacyPerimeterRibbonWidthFraction, 0.01f, 0.5f);
+            _legacyPerimeterRibbonWidthFraction = -1f;
         }
 
         #endregion

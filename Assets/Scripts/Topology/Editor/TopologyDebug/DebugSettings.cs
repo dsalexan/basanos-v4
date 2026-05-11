@@ -1,9 +1,11 @@
 using System.IO;
 using Basanos.Runtime.Planet;
+using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Basanos.Topology.Editor.TopologyDebug {
     /// <summary>
@@ -21,7 +23,8 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         // Planet settings (used when UsePlanetSettings is false)
         [SerializeField] int _resolution = 5;
         [SerializeField] float _radius = 1f;
-        [SerializeField] PlanetMeshSettings.GridMode _gridMode = PlanetMeshSettings.GridMode.Triangular;
+        [FormerlySerializedAs("_gridMode")]
+        [SerializeField] PlanetMeshSettings.TopologyMode _topology = PlanetMeshSettings.TopologyMode.Triangular;
         
         // Random settings
         public int Seed = -1;
@@ -64,11 +67,13 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         }
 
         /// <summary>
-        /// GridMode - conditionally reads from PlanetSettings.
+        /// Mesh topology - conditionally reads from PlanetSettings or the local debug override.
         /// </summary>
-        public PlanetMeshSettings.GridMode GridMode {
-            get => UsePlanetSettings ? PlanetSettings.GetInstance().GetGridMode() : _gridMode;
-            set => _gridMode = value;
+        public PlanetMeshSettings.TopologyMode Topology {
+            get => UsePlanetSettings
+                ? PlanetSettings.GetInstance().GetTopologyMode()
+                : PlanetMeshSettings.NormalizeTopologyMode(_topology);
+            set => _topology = PlanetMeshSettings.NormalizeTopologyMode(value);
         }
 
         /// <summary>
@@ -101,6 +106,10 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         public int Frequency => 1 << Mathf.Max(0, Resolution);
         
         #endregion
+
+        private void OnValidate() {
+            _topology = PlanetMeshSettings.NormalizeTopologyMode(_topology);
+        }
 
         #region API
         

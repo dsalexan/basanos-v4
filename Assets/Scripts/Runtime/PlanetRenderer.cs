@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
+using Basanos.Runtime.Planet.Coloring;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using UnityEngine;
+using UnityObject = UnityEngine.Object;
 
 namespace Basanos.Runtime.Planet {
     /// <summary>
@@ -13,8 +16,14 @@ namespace Basanos.Runtime.Planet {
         MeshRenderer _meshRenderer;
         ComputeBuffer _cellColorBuffer;
         ComputeBuffer _cellIndexBuffer;
+        ComputeBuffer _cellHatchBuffer;
+        ComputeBuffer _borderColorBuffer;
         Color[] _cellColors;
         int[] _cellIndices;
+        bool _analysisSurfaceEnabled;
+        bool _borderSurfaceEnabled;
+        float _borderVisibleDepthFraction = 1f;
+        int _borderBandCount = 1;
 
         /// <summary>
         /// Gets the current sphere radius based on mesh bounds or a default value.
@@ -32,7 +41,9 @@ namespace Basanos.Runtime.Planet {
 
         void OnEnable() {
             EnsureComponents();
+            GridColorRefreshService.EnsureInitialized();
             UpdateMaterialBuffer();
+            GridColorRefreshService.RequestRefresh(GridColorRefreshReason.ManualRecoveryRebuild);
         }
 
         void OnDisable() {
@@ -86,21 +97,10 @@ namespace Basanos.Runtime.Planet {
         /// <param name="selectedRegion">Optional set of selected cell indices (used for SelectedRegion mode).</param>
         /// <returns>Array of colors indexed by cell index.</returns>
         public Color[] ComputeCellsColors(int resolution, PlanetMeshSettings.CellColorMode colorMode, HashSet<int> selectedRegion = null) {
-            var dualMesh = Builder.GetOrBuild(resolution);
-                
-            // Build cell color array based on mode
-            var colors = new Color[dualMesh.Cells.Length];
-
-            // Build color for each cell
-            for (int cellIndex = 0; cellIndex < dualMesh.Cells.Length; cellIndex++) {
-                colors[cellIndex] = CellColor.Compute(dualMesh, cellIndex, new CellColor.ComputeOptions {
-                    IsSelected = selectedRegion == null ? null : selectedRegion.Contains,
-                    ColorMode = colorMode,
-                    Resolution = resolution
-                });
-            }
-
-            return colors;
+            GridColorRefreshService.ReportCompatibilityShimUsage(
+                "Legacy PlanetRenderer.ComputeCellsColors(...) compatibility path was used. Shared recolor callers should request GridColorRefreshService instead of reading raw color arrays.");
+            GridColorSurfaceState surfaceState = GridColorResolver.BuildSurfaceState(resolution, colorMode, selectedRegion);
+            return surfaceState?.CellFillColors ?? Array.Empty<Color>();
         }
 
         /// <summary>
@@ -118,6 +118,24 @@ namespace Basanos.Runtime.Planet {
         /// </summary>
         /// <param name="cellColors">Array of colors indexed by cell index.</param>
         public void UpdateCellColors(Color[] cellColors) {
+            GridColorRefreshService.ReportCompatibilityShimUsage(
+                "Legacy PlanetRenderer.UpdateCellColors(...) compatibility path was used. Shared recolor callers should upload full GridColorSurfaceState results through GridColorRefreshService instead.");
+            UploadCellColors(cellColors);
+            ReleaseSurfaceBuffers();
+            UpdateMaterialBuffer();
+        }
+
+        public void ApplySurfaceState(GridColorSurfaceState surfaceState) {
+            if (surfaceState == null) {
+                return;
+            }
+
+            UploadCellColors(surfaceState.CellFillColors);
+            UpdateSurfaceBuffers(surfaceState);
+            UpdateMaterialBuffer();
+        }
+
+        void UploadCellColors(Color[] cellColors) {
             if (cellColors == null || cellColors.Length == 0) return;
 
             _cellColors = cellColors;
@@ -137,8 +155,61 @@ namespace Basanos.Runtime.Planet {
                 colorData[i] = new Vector4(cellColors[i].r, cellColors[i].g, cellColors[i].b, cellColors[i].a);
             }
             _cellColorBuffer.SetData(colorData);
+        }
 
-            UpdateMaterialBuffer();
+        void UpdateSurfaceBuffers(GridColorSurfaceState surfaceState) {
+            if (surfaceState == null || surfaceState.CellCount <= 0) {
+                ReleaseSurfaceBuffers();
+                return;
+            }
+
+            Color[] borderColors = surfaceState.DirectedEdgeBandColors;
+            int expectedBorderColorCount =
+                surfaceState.CellCount * surfaceState.MaxEdgeSlotsPerCell * surfaceState.EdgeBandCount;
+            if (borderColors == null || borderColors.Length != expectedBorderColorCount) {
+                ReleaseSurfaceBuffers();
+                return;
+            }
+
+            if (_borderColorBuffer == null || _borderColorBuffer.count != borderColors.Length) {
+                if (_borderColorBuffer != null) {
+                    _borderColorBuffer.Release();
+                }
+
+                _borderColorBuffer = new ComputeBuffer(borderColors.Length, sizeof(float) * 4);
+            }
+
+            Vector4[] borderData = new Vector4[borderColors.Length];
+            for (int i = 0; i < borderColors.Length; i++) {
+                borderData[i] = new Vector4(borderColors[i].r, borderColors[i].g, borderColors[i].b, borderColors[i].a);
+            }
+
+            _borderColorBuffer.SetData(borderData);
+            _borderSurfaceEnabled = true;
+            _borderVisibleDepthFraction = surfaceState.AnalysisSurfaceEnabled
+                ? surfaceState.ActiveBorderBandThickness
+                : 1f;
+            _borderBandCount = Mathf.Max(1, surfaceState.EdgeBandCount);
+
+            float[] hatchFlags = surfaceState.BuildCellHatchFlags();
+            bool analysisSurfaceActive = surfaceState.AnalysisSurfaceEnabled &&
+                                         hatchFlags != null &&
+                                         hatchFlags.Length == surfaceState.CellCount;
+            if (analysisSurfaceActive) {
+                if (_cellHatchBuffer == null || _cellHatchBuffer.count != hatchFlags.Length) {
+                    if (_cellHatchBuffer != null) {
+                        _cellHatchBuffer.Release();
+                    }
+
+                    _cellHatchBuffer = new ComputeBuffer(hatchFlags.Length, sizeof(float));
+                }
+
+                _cellHatchBuffer.SetData(hatchFlags);
+                _analysisSurfaceEnabled = true;
+            } else {
+                ReleaseCellHatchBuffer();
+                _analysisSurfaceEnabled = false;
+            }
         }
 
         /// <summary>
@@ -152,6 +223,31 @@ namespace Basanos.Runtime.Planet {
             if (_cellColorBuffer != null) {
                 _meshRenderer.sharedMaterial.SetBuffer("_CellColors", _cellColorBuffer);
                 _meshRenderer.sharedMaterial.SetInt("_CellCount", _cellColors != null ? _cellColors.Length : 0);
+            }
+
+            bool borderSurfaceActive =
+                _borderSurfaceEnabled &&
+                _borderColorBuffer != null;
+            _meshRenderer.sharedMaterial.SetInt("_BorderSurfaceEnabled", borderSurfaceActive ? 1 : 0);
+            _meshRenderer.sharedMaterial.SetFloat(
+                "_BorderVisibleDepthFraction",
+                _borderVisibleDepthFraction);
+            _meshRenderer.sharedMaterial.SetInt(
+                "_BorderBandCount",
+                _borderBandCount);
+            _meshRenderer.sharedMaterial.SetInt(
+                "_BorderMaxEdgeSlots",
+                PlanetMeshSurfaceMetadata.MaxEdgeSlotsPerCell);
+            _meshRenderer.sharedMaterial.SetInt(
+                "_AnalysisSurfaceEnabled",
+                _analysisSurfaceEnabled && _cellHatchBuffer != null ? 1 : 0);
+
+            if (borderSurfaceActive) {
+                _meshRenderer.sharedMaterial.SetBuffer("_BorderColors", _borderColorBuffer);
+            }
+
+            if (_analysisSurfaceEnabled && _cellHatchBuffer != null) {
+                _meshRenderer.sharedMaterial.SetBuffer("_CellHatchFlags", _cellHatchBuffer);
             }
         }
 
@@ -167,6 +263,27 @@ namespace Basanos.Runtime.Planet {
                 _cellIndexBuffer.Release();
                 _cellIndexBuffer = null;
             }
+            ReleaseSurfaceBuffers();
+        }
+
+        void ReleaseSurfaceBuffers() {
+            if (_borderColorBuffer != null) {
+                _borderColorBuffer.Release();
+                _borderColorBuffer = null;
+            }
+
+            ReleaseCellHatchBuffer();
+            _analysisSurfaceEnabled = false;
+            _borderSurfaceEnabled = false;
+            _borderVisibleDepthFraction = 1f;
+            _borderBandCount = 1;
+        }
+
+        void ReleaseCellHatchBuffer() {
+            if (_cellHatchBuffer != null) {
+                _cellHatchBuffer.Release();
+                _cellHatchBuffer = null;
+            }
         }
 
         /// <summary>
@@ -178,6 +295,11 @@ namespace Basanos.Runtime.Planet {
             if (_meshFilter == null) _meshFilter = gameObject.AddComponent<MeshFilter>();
             if (_meshRenderer == null) _meshRenderer = gameObject.AddComponent<MeshRenderer>();
         }
+
+        public static void RefreshActivePlanetRenderer() {
+            GridColorRefreshService.ReportCompatibilityShimUsage(
+                "Legacy PlanetRenderer.RefreshActivePlanetRenderer() compatibility path was used. Shared planet recolor ownership lives on GridColorRefreshService.");
+            GridColorRefreshService.RequestRefresh(GridColorRefreshReason.ManualRecoveryRebuild);
+        }
     }
 }
-

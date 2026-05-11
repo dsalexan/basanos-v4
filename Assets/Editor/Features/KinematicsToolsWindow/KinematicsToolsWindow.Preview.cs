@@ -41,7 +41,11 @@ namespace Basanos.Editor.Features {
             EditorGUILayout.Space(5);
             EditorGUI.BeginChangeCheck();
             var currentMode = Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.VelocityVisualizationMode;
-            var newMode = (Basanos.Runtime.Features.Kinematics.Renderer.VelocityVisualizationMode)EditorGUILayout.EnumPopup("Velocity Arrows", currentMode);
+            var newMode = (Basanos.Runtime.Features.Kinematics.Renderer.VelocityVisualizationMode)EditorGUILayout.EnumPopup(
+                new GUIContent(
+                    "Velocity Arrows",
+                    "Preview arrows visualize the resulting surface-motion direction implied by the active driver. The arc length is derived from the driver's velocity in cm/yr over the preview time window."),
+                currentMode);
             if (EditorGUI.EndChangeCheck()) {
                 Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.VelocityVisualizationMode = newMode;
                 UpdatePreview();
@@ -49,10 +53,23 @@ namespace Basanos.Editor.Features {
 
             EditorGUI.BeginChangeCheck();
             var fixedLength = Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.FixedVelocityLength;
-            var newFixedLength = EditorGUILayout.Toggle("Fix Arrow Length (Cell Diameter)", fixedLength);
+            var newFixedLength = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Fix Arrow Length (Cell Diameter)",
+                    "When enabled, each visible preview arrow is drawn at a fixed reference length instead of using magnitude. Direction remains faithful, but arrow size stops being a velocity readout."),
+                fixedLength);
             if (EditorGUI.EndChangeCheck()) {
                 Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.FixedVelocityLength = newFixedLength;
                 UpdatePreview();
+            }
+
+            EditorGUILayout.HelpBox(
+                $"Preview arrows are velocity arcs, not force glyphs. They show the driver-implied surface motion over the current preview window of {Basanos.Runtime.Features.Kinematics.Renderer.Drivers.KinematicDriverBuilder.MotionPreviewTimeMy:F1} Myr.",
+                MessageType.None);
+            if (newFixedLength) {
+                EditorGUILayout.HelpBox(
+                    "Fixed arrow length is enabled, so arrow size is currently normalized for readability rather than magnitude.",
+                    MessageType.Warning);
             }
             
             EditorGUILayout.HelpBox("Use visibility toggles (✓) next to each driver to show/hide individual drivers.", MessageType.None);

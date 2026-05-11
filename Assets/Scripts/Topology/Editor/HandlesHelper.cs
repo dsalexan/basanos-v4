@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Basanos.Runtime.Visualization;
+using Basanos.Runtime.Visualization.Projection;
 using Basanos.Topology.Icosahedron;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
 using Basanos.Utilities.Spherical;
 using JetBrains.Annotations;
 using Unity.Mathematics;
@@ -309,8 +310,7 @@ namespace Basanos.Topology.Editor {
         
         #region Mollweide
         
-        public static void DrawHexagonMollweide(float radius, double centralMeridianOffsetDegrees, Vertex anchor) {
-            // Get central meridian offset from state (negative to shift center eastward)
+        public static void DrawHexagonMollweide(VisualizationContext visualizationContext, Vertex anchor) {
             var dual = Runtime.DualSubdividedIcosahedron.Builder.GetOrBuild(anchor.Resolution);
             var primal = dual.Primal;
             
@@ -319,49 +319,33 @@ namespace Basanos.Topology.Editor {
             var cell = dual.GetCellByVertex(anchor);
             var centre = dual.Cells[cell.Index].Centre;
             var boundary = dual.Cells[cell.Index].Boundary;
-            
-            // 1. Offset central medirian
-            var offsetCentre = centralMeridianOffsetDegrees == 0 ? centre : Mollweide.RotateAroundY(centre, -centralMeridianOffsetDegrees);
-            var offsetBoundary = centralMeridianOffsetDegrees == 0 ? boundary : boundary.ConvertAll(position => Mollweide.RotateAroundY(position, -centralMeridianOffsetDegrees));
+            var projected = VisualizationService.ProjectPolygon(
+                visualizationContext,
+                centre,
+                boundary,
+                new ProjectedShapeOptions(VisualizationLayer.Overlay));
 
-            // 2. Check if it crosses the antimeridian
-            var isLoop = Sphere.SplitShape(offsetBoundary, out var seams, out var shapes);
+            for (int pieceIndex = 0; pieceIndex < projected.Pieces.Count; pieceIndex++) {
+                var piece = projected.Pieces[pieceIndex];
+                if (piece.VertexCount == 0) {
+                    continue;
+                }
 
-            // (draw seam AT ORTHOGRAPHIC just to make sure it is creating the seams in the correct place)
-            for (int i = 0; i < seams.Count; i++) {
-                var seam = seams[i];
-                Handles.color = Color.Lerp(COLORS[i % COLORS.Length], Color.white, 0.75f);
-                Handles.DrawSolidDisc(seam.ToVector3() * radius, Vector3.back, radius * 0.005f);
-            }
-            
-            for (int s = 0; s < shapes.Count; s++) {
-                var shape = shapes[s];
+                for (int index = 0; index < piece.VertexCount; index++) {
+                    Vector3 projectedA = piece.WorldVertices[index];
+                    Vector3 projectedB = piece.WorldVertices[(index + 1) % piece.VertexCount];
 
-                var cartesian = shape.Select(point => point.IsSeam ? seams[point.Index] : offsetBoundary[point.Index]);
-                var geographic = Geographic.ProjectPolyline(cartesian);
-                    
-                // Project geographic coordinates
-                for (int index = 0; index < geographic.Count; index++) {
-                    var entry = shape[index];
-                    
-                    var A = geographic[index];
-                    var B = geographic[(index + 1) % geographic.Count];
-
-                    var projectedA = Mollweide.Project(A.latitude, A.longitude);
-                    var projectedB = Mollweide.Project(B.latitude, B.longitude);
-
-                    // Handles.color = i == 0 ? Color.black : i < 0 ? Color.white : COLOkRS[i-1];
-                    Handles.color = entry.IsSeam ? Color.Lerp(COLORS[entry.Index % COLORS.Length], Color.white, 0.75f) : COLORS[entry.Index % COLORS.Length];
-                    Handles.DrawSolidDisc(projectedA * radius, Vector3.back, radius * 0.0125f);
-
-                    // Handles.color = Color.Lerp(COLORS[index % list.Count], Color.black, 0.4f);
                     Handles.color = COLORS[index % COLORS.Length];
-                    Handles.DrawLine(projectedA * radius, projectedB * radius);
+                    Handles.DrawSolidDisc(projectedA, Vector3.back, visualizationContext.SphereRadius * 0.0125f);
+                    Handles.DrawLine(projectedA, projectedB);
                 }
             }
             
             var vertexIndex = primal.GetVertexIndex(anchor.Face, anchor.i, anchor.j);
-            Vector3 position = (primal.GetCartesian(anchor) * radius).ToVector3();
+            Vector3 position = VisualizationService.ProjectDirectionToWorld(
+                visualizationContext,
+                primal.GetCartesian(anchor),
+                VisualizationLayer.Overlay);
             DrawLabel(position, $"V{vertexIndex}\nR{anchor.Resolution}:F{anchor.Face}\n({anchor.i},{anchor.j},{anchor.k})", new () { });
         }
         

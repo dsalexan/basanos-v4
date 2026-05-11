@@ -23,7 +23,14 @@ namespace Basanos.Runtime.Features.Data {
     /// </summary>
     public class FeatureCacheEntry {
         public CellCollection CellCollection;
-        public List<int> Boundary;
+        // Canonical perimeter ownership lives here: all deterministic boundary loops
+        // for the feature at this resolution.
+        public List<List<int>> BoundaryLoops;
+        // Canonical contour-corridor ownership lives beside the cached perimeter loops
+        // so renderers do not reconstruct border truth locally.
+        public List<CellCollection.ContourCorridor> ContourCorridors;
+        // Explicit single-loop policy layer for consumers that still need one loop.
+        public List<int> PrimaryBoundaryLoop;
         public Dictionary<int, MaterialData> MaterialMap;
         public double AreaKm2;
         public int Resolution;
@@ -72,21 +79,119 @@ namespace Basanos.Runtime.Features.Data {
         }
         
         /// <summary>
-        /// Gets the boundary cells for a feature.
+        /// Gets the canonical ordered perimeter loops for a feature.
         /// </summary>
-        public static List<int> GetBoundary(Feature feature, int resolution) {
-            if (feature == null || !feature.HasGeometry) return new List<int>();
-            
+        public static List<List<int>> GetBoundaryLoops(Feature feature, int resolution) {
+            if (feature == null || !feature.HasGeometry) return new List<List<int>>();
+
             // Boundary depends on cells, so ensure cells are computed first
             var cellCollection = GetCellCollection(feature, resolution);
             var entry = GetEntry(feature.ID);
-            
-            if (IsDirty(feature.ID, FeatureCacheFlags.Boundary) || entry.Boundary == null) {
-                entry.Boundary = FeatureCompute.ComputeBoundary(cellCollection);
+
+            if (IsDirty(feature.ID, FeatureCacheFlags.Boundary) || entry.BoundaryLoops == null || entry.PrimaryBoundaryLoop == null) {
+                entry.BoundaryLoops = FeatureCompute.ComputeBoundaryLoops(cellCollection);
+                entry.PrimaryBoundaryLoop = FeatureCompute.SelectPrimaryBoundaryLoop(entry.BoundaryLoops);
+                entry.ContourCorridors = null;
                 ClearDirty(feature.ID, FeatureCacheFlags.Boundary);
             }
-            
-            return entry.Boundary;
+
+            cellCollection.Boundary = entry.PrimaryBoundaryLoop;
+            return entry.BoundaryLoops;
+        }
+
+        /// <summary>
+        /// Gets the primary single-loop boundary selection for a feature.
+        /// This is an explicit policy layer on top of the canonical cached loop data.
+        /// </summary>
+        public static List<int> GetPrimaryBoundaryLoop(Feature feature, int resolution) {
+            if (feature == null || !feature.HasGeometry) return new List<int>();
+
+            var cellCollection = GetCellCollection(feature, resolution);
+            var entry = GetEntry(feature.ID);
+            GetBoundaryLoops(feature, resolution);
+            cellCollection.Boundary = entry.PrimaryBoundaryLoop;
+            return entry.PrimaryBoundaryLoop;
+        }
+
+        /// <summary>
+        /// Gets the canonical contour corridors for a feature.
+        /// These corridors preserve the same loop ownership as the cached perimeter data.
+        /// </summary>
+        public static List<CellCollection.ContourCorridor> GetContourCorridors(Feature feature, int resolution) {
+            if (feature == null || !feature.HasGeometry) return new List<CellCollection.ContourCorridor>();
+
+            var cellCollection = GetCellCollection(feature, resolution);
+            var entry = GetEntry(feature.ID);
+
+            GetBoundaryLoops(feature, resolution);
+            if (entry.ContourCorridors == null) {
+                entry.ContourCorridors = FeatureCompute.ComputeContourCorridors(cellCollection);
+            }
+
+            cellCollection.Boundary = entry.PrimaryBoundaryLoop;
+            return entry.ContourCorridors;
+        }
+
+        /// <summary>
+        /// Gets a cell collection for a feature that may not own geometry directly.
+        /// Geometry features use their cached cells; container features merge all
+        /// geometry descendants into one collection.
+        /// </summary>
+        public static CellCollection GetCellCollectionForFeatureOrDescendants(Feature feature, int resolution) {
+            if (feature == null) return new CellCollection(resolution);
+
+            if (feature.HasGeometry) {
+                return GetCellCollection(feature, resolution);
+            }
+
+            var dual = Builder.GetOrBuild(resolution);
+            var aggregated = new CellCollection(dual, new HashSet<int>());
+
+            foreach (var descendant in feature.GetAllDescendants()) {
+                if (!descendant.HasGeometry) continue;
+
+                var childCells = GetCellCollection(descendant, resolution);
+                if (childCells?.Set == null || childCells.Set.Count == 0) continue;
+
+                aggregated.Set.UnionWith(childCells.Set);
+            }
+
+            return aggregated;
+        }
+
+        /// <summary>
+        /// Gets canonical ordered perimeter loops for a geometry feature or a container
+        /// feature whose geometry is defined by descendants.
+        /// </summary>
+        public static List<List<int>> GetBoundaryLoopsForFeatureOrDescendants(Feature feature, int resolution) {
+            if (feature == null) return new List<List<int>>();
+
+            if (feature.HasGeometry) {
+                return GetBoundaryLoops(feature, resolution);
+            }
+
+            var collection = GetCellCollectionForFeatureOrDescendants(feature, resolution);
+            if (collection.Set == null || collection.Set.Count == 0) return new List<List<int>>();
+
+            List<List<int>> boundaryLoops = FeatureCompute.ComputeBoundaryLoops(collection);
+            collection.Boundary = FeatureCompute.SelectPrimaryBoundaryLoop(boundaryLoops);
+            return boundaryLoops;
+        }
+
+        /// <summary>
+        /// Gets the primary single-loop boundary selection for a geometry feature or a
+        /// container feature whose geometry is defined by descendants.
+        /// This is an explicit policy layer on top of canonical loop data.
+        /// </summary>
+        public static List<int> GetPrimaryBoundaryLoopForFeatureOrDescendants(Feature feature, int resolution) {
+            if (feature == null) return new List<int>();
+
+            if (feature.HasGeometry) {
+                return GetPrimaryBoundaryLoop(feature, resolution);
+            }
+
+            List<List<int>> boundaryLoops = GetBoundaryLoopsForFeatureOrDescendants(feature, resolution);
+            return FeatureCompute.SelectPrimaryBoundaryLoop(boundaryLoops);
         }
         
         /// <summary>
@@ -126,8 +231,35 @@ namespace Basanos.Runtime.Features.Data {
                 entry.MaterialMap = FeatureCompute.ComputeMaterialMap(feature, cellCollection);
                 ClearDirty(feature.ID, FeatureCacheFlags.MaterialMap);
             }
-            
+
             return entry.MaterialMap;
+        }
+
+        /// <summary>
+        /// Gets a material map for a feature that may not own geometry directly.
+        /// Geometry features use their cached material map; container features merge all
+        /// geometry descendants into one map, with later descendants winning on overlap.
+        /// </summary>
+        public static Dictionary<int, MaterialData> GetMaterialMapForFeatureOrDescendants(Feature feature, int resolution) {
+            if (feature == null) return new Dictionary<int, MaterialData>();
+
+            if (feature.HasGeometry) {
+                return GetMaterialMap(feature, resolution);
+            }
+
+            var aggregated = new Dictionary<int, MaterialData>();
+            foreach (var descendant in feature.GetAllDescendants()) {
+                if (!descendant.HasGeometry) continue;
+
+                var childMap = GetMaterialMap(descendant, resolution);
+                if (childMap == null || childMap.Count == 0) continue;
+
+                foreach (var kvp in childMap) {
+                    aggregated[kvp.Key] = kvp.Value;
+                }
+            }
+
+            return aggregated;
         }
         
         #endregion

@@ -28,14 +28,37 @@ namespace Basanos.Runtime.Features.Data {
         }
         
         /// <summary>
-        /// Computes the boundary cells from a cell collection.
+        /// Computes the canonical ordered perimeter loops for a cell collection.
+        /// Loop ordering is deterministic and preserves disconnected exterior and hole loops.
         /// </summary>
-        public static List<int> ComputeBoundary(CellCollection cellCollection) {
-            if (cellCollection == null) return new List<int>();
-            
-            cellCollection.Boundary = cellCollection.TraceBoundary();
-            
-            return cellCollection.Boundary;
+        public static List<List<int>> ComputeBoundaryLoops(CellCollection cellCollection) {
+            if (cellCollection == null) return new List<List<int>>();
+
+            return cellCollection.TraceOrderedBoundaryLoops();
+        }
+
+        /// <summary>
+        /// Computes canonical contour corridors for a cell collection.
+        /// The returned corridors preserve perimeter-loop identity plus shared
+        /// source sample indices for downstream border rendering.
+        /// </summary>
+        public static List<CellCollection.ContourCorridor> ComputeContourCorridors(CellCollection cellCollection) {
+            if (cellCollection == null) return new List<CellCollection.ContourCorridor>();
+
+            return cellCollection.TraceFeatureBorderCorridors();
+        }
+
+        /// <summary>
+        /// Selects the primary single-loop convenience boundary from canonical loop data.
+        /// The selection is explicit: pick the first loop from the canonical loop ordering,
+        /// which currently prefers larger unique-cell perimeters before stable tie-breakers.
+        /// </summary>
+        public static List<int> SelectPrimaryBoundaryLoop(IReadOnlyList<List<int>> boundaryLoops) {
+            if (boundaryLoops == null || boundaryLoops.Count == 0 || boundaryLoops[0] == null) {
+                return new List<int>();
+            }
+
+            return new List<int>(boundaryLoops[0]);
         }
         
         /// <summary>

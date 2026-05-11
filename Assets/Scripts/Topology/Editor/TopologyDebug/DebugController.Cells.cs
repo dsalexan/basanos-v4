@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using Basanos.Interaction.Runtime;
 using Basanos.Runtime.Planet;
+using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 using Basanos.Topology.Runtime.SubdividedIcosahedron;
 using Basanos.Utilities.Mathematics;
-using Basanos.Utilities.Mathematics.Projection;
 using UnityEditor;
 using UnityEngine;
 using Builder = Basanos.Topology.Runtime.DualSubdividedIcosahedron.Builder;
@@ -18,9 +18,7 @@ namespace Basanos.Topology.Editor.TopologyDebug {
         
         static void DrawAllCells(SceneView sceneView, DebugSettings settings, Vertex _vertex) {
             var radius = settings.Radius;
-            var planetSettings = PlanetSettings.GetInstance();
-            var gridMode = settings.GridMode;
-            var centralMeridianOffset = planetSettings.GetCentralMeridianOffset();
+            VisualizationContext visualizationContext = ResolveVisualizationContext(settings);
             
             var dual = Builder.GetOrBuild(_vertex.Resolution);
             var primal = dual.Primal;
@@ -28,18 +26,18 @@ namespace Basanos.Topology.Editor.TopologyDebug {
             var vertexIndex = dual.GetCellByVertex(_vertex).Index;
             var vertex = dual.Cells[vertexIndex].Vertex;
 
-            if (gridMode == PlanetMeshSettings.GridMode.Mollweide) {
+            if (visualizationContext.IsMollweide) {
                 var position = dual.Cells[vertexIndex].Centre;
-
-                var projectedPosition = Mollweide.Project(position, new() {
-                    CentralMeridianOffset = centralMeridianOffset * Double3.Deg2Rad
-                });
+                Vector3 projectedPosition = VisualizationService.ProjectDirectionToWorld(
+                    visualizationContext,
+                    position,
+                    VisualizationLayer.Overlay);
 
                 if (!settings.DrawVertex) {
                     Handles.color = Color.black;
-                    Handles.DrawSolidDisc(projectedPosition * radius, Vector3.back, radius * 0.01f * 1f);
+                    Handles.DrawSolidDisc(projectedPosition, Vector3.back, radius * 0.01f);
                 } else {
-                    HandlesHelper.DrawLabel(projectedPosition * radius, $"V{vertexIndex}\nR{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})", new() { });
+                    HandlesHelper.DrawLabel(projectedPosition, $"V{vertexIndex}\nR{vertex.Resolution}:F{vertex.Face}\n({vertex.i},{vertex.j},{vertex.k})", new() { });
                 }
             } else {
                 HandlesHelper.DrawVertex(radius, vertex, new HandlesHelper.VertexOptions {
@@ -51,8 +49,8 @@ namespace Basanos.Topology.Editor.TopologyDebug {
 
             if (settings.DrawFace) HandlesHelper.DrawFace(radius, vertex.Face, Color.Lerp(Color.gray, Color.black, 0.4f));
             if (settings.DrawDualCell) {
-                if (gridMode == PlanetMeshSettings.GridMode.Mollweide)
-                    HandlesHelper.DrawHexagonMollweide(radius, centralMeridianOffset, vertex);
+                if (visualizationContext.IsMollweide)
+                    HandlesHelper.DrawHexagonMollweide(visualizationContext, vertex);
                 else
                     HandlesHelper.DrawHexagon(radius, vertex, new HandlesHelper.HexagonOptions { ShowVertices = true });
             }
