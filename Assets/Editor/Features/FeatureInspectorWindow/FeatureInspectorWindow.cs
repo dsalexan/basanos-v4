@@ -40,6 +40,7 @@ namespace Basanos.Editor.Features {
             FeatureToolsWindowState.OnSelectionChanged += HandleSharedSelectionChanged;
 
             PolylineEditor_OnEnable();
+            FeatureMove_OnEnable();
 
             State.SyncWithManager(FeaturesManager.Instance);
             RestoreTransientReferences();
@@ -49,6 +50,7 @@ namespace Basanos.Editor.Features {
         private void OnDisable() {
             FeatureToolsWindowState.Instance.SaveToSession();
 
+            FeatureMove_OnDisable();
             PolylineEditor_OnDisable();
 
             UnsubscribeInteractionEvents();
@@ -135,6 +137,10 @@ namespace Basanos.Editor.Features {
         }
 
         private void HandleSharedSelectionChanged() {
+            if (_isFeatureMoveModeEnabled && State.SelectedFeatureId != _featureMoveFeatureId) {
+                ExitFeatureMoveMode(cancelActiveDrag: true);
+            }
+
             InvalidateResolvedSubductionContextCache();
             Repaint();
         }

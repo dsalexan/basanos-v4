@@ -15,6 +15,10 @@ namespace Basanos.Editor.Features {
 
     /// <summary>
     /// SessionState-backed editor state for the Supercontinent Breakup analysis shell.
+    /// Transmission fields control the cached field itself; cluster fields below are intentionally
+    /// separate so the window can allow cached-field rederivation when only cluster interpretation changes.
+    /// Defaults are sourced from runtime product constants so a domain reload, window reopen, or first
+    /// launch presents the same scientific assumptions that analysis execution will use.
     /// </summary>
     [Serializable]
     public sealed class SupercontinentBreakupAnalysisWindowState : AnalysisWindowState {
@@ -33,13 +37,75 @@ namespace Basanos.Editor.Features {
             TransmittedAppliedMotionExecutionProfile.DefaultRheologyRetentionMaximum;
         public double MinimumInterfaceRelativeMotionCmPerYear =
             SupercontinentBreakupAnalysisDefaults.DefaultMinimumInterfaceRelativeMotionCmPerYear;
+        public bool RunInterfaceDeformationDiagnostics = true;
+        public bool IncludeInterClusterDeformationPotential = true;
+        public bool IncludeIntraClusterDeformationPotential = true;
+        public bool UseOneRingDeformationPotentialSmoothing = true;
+        public double MinimumClusterRelativeMotionCmPerYear =
+            SupercontinentBreakupAnalysisDefaults.DefaultMinimumClusterRelativeMotionCmPerYear;
+        public double MinimumSourceContributionSpeedCmPerYear =
+            SupercontinentBreakupAnalysisDefaults.DefaultMinimumSourceContributionSpeedCmPerYear;
+        public double MinimumSourceDivergenceAngleDegrees =
+            SupercontinentBreakupAnalysisDefaults.DefaultMinimumSourceDivergenceAngleDegrees;
+        public double MinimumResidualTensionCmPerYear =
+            SupercontinentBreakupAnalysisDefaults.DefaultMinimumResidualTensionCmPerYear;
+        public bool UseGeologicalSusceptibilityWeighting =
+            SupercontinentBreakupAnalysisDefaults.DefaultUseGeologicalSusceptibilityWeighting;
+        public double RheologySusceptibilityInfluence =
+            SupercontinentBreakupAnalysisDefaults.DefaultRheologySusceptibilityInfluence;
+        public double MaterialContrastSusceptibilityInfluence =
+            SupercontinentBreakupAnalysisDefaults.DefaultMaterialContrastSusceptibilityInfluence;
+        public double WeakZoneSusceptibilityInfluence =
+            SupercontinentBreakupAnalysisDefaults.DefaultWeakZoneSusceptibilityInfluence;
+        public double ClusterSeparationSusceptibilityInfluence =
+            SupercontinentBreakupAnalysisDefaults.DefaultClusterSeparationSusceptibilityInfluence;
         public bool RunCompositionDeltaDiagnostic;
         public double CompositionDeltaDirectionThresholdDegrees =
             SupercontinentBreakupAnalysisDefaults.DefaultCompositionDeltaDirectionThresholdDegrees;
         public double CompositionDeltaFillMinimumVectorDeltaCmPerYear =
             SupercontinentBreakupAnalysisDefaults.DefaultCompositionDeltaFillMinimumVectorDeltaCmPerYear;
+        // Cluster controls are pre-run interpretation settings, not persisted result data. SessionState
+        // remembers the user's latest thresholds across editor domain reloads, while each analysis result
+        // records its own copied values so stale-setting warnings can compare pending UI against the run.
+        public SupercontinentBreakupClusterRunMode ClusterRunMode =
+            SupercontinentBreakupClusterRunMode.FieldWithClusters;
+        public SupercontinentBreakupClusterMetric ClusterMetric =
+            SupercontinentBreakupClusterMetric.FittedPoleDirectionResidual;
+        public bool ApplyRigidDomainPreclustering;
+        public bool UseRheologyAwareInterfaceCost;
+        public double ClusterCoMotionToleranceCmPerYear =
+            SupercontinentBreakupAnalysisDefaults.DefaultClusterCoMotionToleranceCmPerYear;
+        public double ClusterDirectionToleranceDegrees =
+            SupercontinentBreakupAnalysisDefaults.DefaultClusterDirectionToleranceDegrees;
+        public double SphericalFlowCoherenceToleranceDegrees =
+            SupercontinentBreakupAnalysisDefaults.DefaultSphericalFlowCoherenceToleranceDegrees;
+        public double ClusterSpeedToleranceCmPerYear =
+            SupercontinentBreakupAnalysisDefaults.DefaultClusterSpeedToleranceCmPerYear;
+        public double MinimumClusterTransmittedSpeedCmPerYear =
+            SupercontinentBreakupAnalysisDefaults.DefaultMinimumClusterTransmittedSpeedCmPerYear;
+        public bool ConsiderClusterSpeedMagnitude =
+            SupercontinentBreakupAnalysisDefaults.DefaultConsiderClusterSpeedMagnitude;
+        public double ClusterCohesionInfluence =
+            SupercontinentBreakupAnalysisDefaults.DefaultClusterCohesionInfluence;
+        public double MinimumClusterAreaKm2 =
+            SupercontinentBreakupAnalysisDefaults.DefaultMinimumClusterAreaKm2;
         public List<SupercontinentBreakupSubductionZoneConvergenceEntry> SubductionZoneConvergenceEntries = new();
+        // Visualization toggles are persisted as user display preferences. The runtime builder still
+        // gates cluster surfaces on an actually derived cluster result so runs with cluster derivation
+        // disabled cannot show stale cluster fills or internal cluster boundary border bands.
         public bool ShowCompositionDeltaFills;
+        public bool ShowClusterFills = true;
+        public bool ShowInternalClusterBoundaryBorderBands = true;
+        public bool ShowDeformationCandidateBorderBands = true;
+        public bool ShowAdjacentCellDeformationCandidateFills;
+        public double MinimumDeformationCandidateScore =
+            SupercontinentBreakupAnalysisDefaults.MinimumVisibleDeformationCandidateScore;
+        public bool ShowOpeningCandidates = true;
+        public bool ShowClosingCandidates = true;
+        public bool ShowShearCandidates = true;
+        public bool ShowMixedCandidates = true;
+        public bool ShowClusterNumberLabels = true;
+        public bool ShowClusterDirectionArrows = true;
         public bool ShowPlanetTransmittedMotionArrows = true;
         public bool ShowPlanetTransmittedMotionArrowsForOceanicCrustOnly;
         public bool ShowZeroMagnitudeTransmittedMotionArrows = true;
@@ -68,6 +134,45 @@ namespace Basanos.Editor.Features {
             SessionState.SetFloat(
                 SessionKeyPrefix + "MinimumInterfaceRelativeMotionCmPerYear",
                 (float)MinimumInterfaceRelativeMotionCmPerYear);
+            SessionState.SetBool(
+                SessionKeyPrefix + "RunInterfaceDeformationDiagnostics",
+                RunInterfaceDeformationDiagnostics);
+            SessionState.SetBool(
+                SessionKeyPrefix + "IncludeInterClusterDeformationPotential",
+                IncludeInterClusterDeformationPotential);
+            SessionState.SetBool(
+                SessionKeyPrefix + "IncludeIntraClusterDeformationPotential",
+                IncludeIntraClusterDeformationPotential);
+            SessionState.SetBool(
+                SessionKeyPrefix + "UseOneRingDeformationPotentialSmoothing",
+                UseOneRingDeformationPotentialSmoothing);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumClusterRelativeMotionCmPerYear",
+                (float)MinimumClusterRelativeMotionCmPerYear);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumSourceContributionSpeedCmPerYear",
+                (float)MinimumSourceContributionSpeedCmPerYear);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumSourceDivergenceAngleDegrees",
+                (float)MinimumSourceDivergenceAngleDegrees);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumResidualTensionCmPerYear",
+                (float)MinimumResidualTensionCmPerYear);
+            SessionState.SetBool(
+                SessionKeyPrefix + "UseGeologicalSusceptibilityWeighting",
+                UseGeologicalSusceptibilityWeighting);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "RheologySusceptibilityInfluence",
+                (float)RheologySusceptibilityInfluence);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MaterialContrastSusceptibilityInfluence",
+                (float)MaterialContrastSusceptibilityInfluence);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "WeakZoneSusceptibilityInfluence",
+                (float)WeakZoneSusceptibilityInfluence);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "ClusterSeparationSusceptibilityInfluence",
+                (float)ClusterSeparationSusceptibilityInfluence);
             SessionState.SetBool(SessionKeyPrefix + "RunCompositionDeltaDiagnostic", RunCompositionDeltaDiagnostic);
             SessionState.SetFloat(
                 SessionKeyPrefix + "CompositionDeltaDirectionThresholdDegrees",
@@ -75,12 +180,63 @@ namespace Basanos.Editor.Features {
             SessionState.SetFloat(
                 SessionKeyPrefix + "CompositionDeltaFillMinimumVectorDeltaCmPerYear",
                 (float)CompositionDeltaFillMinimumVectorDeltaCmPerYear);
+            SessionState.SetInt(SessionKeyPrefix + "ClusterRunMode", (int)ClusterRunMode);
+            SessionState.SetInt(SessionKeyPrefix + "ClusterMetric", (int)ClusterMetric);
+            SessionState.SetBool(
+                SessionKeyPrefix + "ApplyRigidDomainPreclustering",
+                ApplyRigidDomainPreclustering);
+            SessionState.SetBool(
+                SessionKeyPrefix + "UseRheologyAwareInterfaceCost",
+                UseRheologyAwareInterfaceCost);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "ClusterCoMotionToleranceCmPerYear",
+                (float)ClusterCoMotionToleranceCmPerYear);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "ClusterDirectionToleranceDegrees",
+                (float)ClusterDirectionToleranceDegrees);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "SphericalFlowCoherenceToleranceDegrees",
+                (float)SphericalFlowCoherenceToleranceDegrees);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "ClusterSpeedToleranceCmPerYear",
+                (float)ClusterSpeedToleranceCmPerYear);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumClusterTransmittedSpeedCmPerYear",
+                (float)MinimumClusterTransmittedSpeedCmPerYear);
+            SessionState.SetBool(
+                SessionKeyPrefix + "ConsiderClusterSpeedMagnitude",
+                ConsiderClusterSpeedMagnitude);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "ClusterCohesionInfluence",
+                (float)ClusterCohesionInfluence);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumClusterAreaKm2",
+                (float)MinimumClusterAreaKm2);
             SessionState.SetString(
                 SessionKeyPrefix + "SubductionZoneConvergenceEntries",
                 JsonUtility.ToJson(new SerializableSupercontinentBreakupSubductionZoneConvergenceEntryList {
                     Items = SubductionZoneConvergenceEntries ?? new List<SupercontinentBreakupSubductionZoneConvergenceEntry>()
                 }));
             SessionState.SetBool(SessionKeyPrefix + "ShowCompositionDeltaFills", ShowCompositionDeltaFills);
+            SessionState.SetBool(SessionKeyPrefix + "ShowClusterFills", ShowClusterFills);
+            SessionState.SetBool(
+                SessionKeyPrefix + "ShowInternalClusterBoundaryBorderBands",
+                ShowInternalClusterBoundaryBorderBands);
+            SessionState.SetBool(
+                SessionKeyPrefix + "ShowDeformationCandidateBorderBands",
+                ShowDeformationCandidateBorderBands);
+            SessionState.SetBool(
+                SessionKeyPrefix + "ShowAdjacentCellDeformationCandidateFills",
+                ShowAdjacentCellDeformationCandidateFills);
+            SessionState.SetFloat(
+                SessionKeyPrefix + "MinimumDeformationCandidateScore",
+                (float)MinimumDeformationCandidateScore);
+            SessionState.SetBool(SessionKeyPrefix + "ShowOpeningCandidates", ShowOpeningCandidates);
+            SessionState.SetBool(SessionKeyPrefix + "ShowClosingCandidates", ShowClosingCandidates);
+            SessionState.SetBool(SessionKeyPrefix + "ShowShearCandidates", ShowShearCandidates);
+            SessionState.SetBool(SessionKeyPrefix + "ShowMixedCandidates", ShowMixedCandidates);
+            SessionState.SetBool(SessionKeyPrefix + "ShowClusterNumberLabels", ShowClusterNumberLabels);
+            SessionState.SetBool(SessionKeyPrefix + "ShowClusterDirectionArrows", ShowClusterDirectionArrows);
             SessionState.SetBool(
                 SessionKeyPrefix + "ShowPlanetTransmittedMotionArrows",
                 ShowPlanetTransmittedMotionArrows);
@@ -152,6 +308,65 @@ namespace Basanos.Editor.Features {
                 SessionState.GetFloat(
                     SessionKeyPrefix + "MinimumInterfaceRelativeMotionCmPerYear",
                     (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumInterfaceRelativeMotionCmPerYear));
+            RunInterfaceDeformationDiagnostics = SessionState.GetBool(
+                SessionKeyPrefix + "RunInterfaceDeformationDiagnostics",
+                true);
+            IncludeInterClusterDeformationPotential = SessionState.GetBool(
+                SessionKeyPrefix + "IncludeInterClusterDeformationPotential",
+                true);
+            IncludeIntraClusterDeformationPotential = SessionState.GetBool(
+                SessionKeyPrefix + "IncludeIntraClusterDeformationPotential",
+                true);
+            UseOneRingDeformationPotentialSmoothing = SessionState.GetBool(
+                SessionKeyPrefix + "UseOneRingDeformationPotentialSmoothing",
+                true);
+            MinimumClusterRelativeMotionCmPerYear = Math.Max(
+                0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "MinimumClusterRelativeMotionCmPerYear",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumClusterRelativeMotionCmPerYear));
+            MinimumSourceContributionSpeedCmPerYear = Math.Max(
+                0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "MinimumSourceContributionSpeedCmPerYear",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumSourceContributionSpeedCmPerYear));
+            MinimumSourceDivergenceAngleDegrees = Math.Max(
+                0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "MinimumSourceDivergenceAngleDegrees",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumSourceDivergenceAngleDegrees));
+            MinimumResidualTensionCmPerYear = Math.Max(
+                0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "MinimumResidualTensionCmPerYear",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumResidualTensionCmPerYear));
+            UseGeologicalSusceptibilityWeighting = SessionState.GetBool(
+                SessionKeyPrefix + "UseGeologicalSusceptibilityWeighting",
+                SupercontinentBreakupAnalysisDefaults.DefaultUseGeologicalSusceptibilityWeighting);
+            RheologySusceptibilityInfluence =
+                SupercontinentBreakupAnalysisDefaults.NormalizeSusceptibilityInfluence(
+                    SessionState.GetFloat(
+                        SessionKeyPrefix + "RheologySusceptibilityInfluence",
+                        (float)SupercontinentBreakupAnalysisDefaults.DefaultRheologySusceptibilityInfluence),
+                    SupercontinentBreakupAnalysisDefaults.DefaultRheologySusceptibilityInfluence);
+            MaterialContrastSusceptibilityInfluence =
+                SupercontinentBreakupAnalysisDefaults.NormalizeSusceptibilityInfluence(
+                    SessionState.GetFloat(
+                        SessionKeyPrefix + "MaterialContrastSusceptibilityInfluence",
+                        (float)SupercontinentBreakupAnalysisDefaults.DefaultMaterialContrastSusceptibilityInfluence),
+                    SupercontinentBreakupAnalysisDefaults.DefaultMaterialContrastSusceptibilityInfluence);
+            WeakZoneSusceptibilityInfluence =
+                SupercontinentBreakupAnalysisDefaults.NormalizeSusceptibilityInfluence(
+                    SessionState.GetFloat(
+                        SessionKeyPrefix + "WeakZoneSusceptibilityInfluence",
+                        (float)SupercontinentBreakupAnalysisDefaults.DefaultWeakZoneSusceptibilityInfluence),
+                    SupercontinentBreakupAnalysisDefaults.DefaultWeakZoneSusceptibilityInfluence);
+            ClusterSeparationSusceptibilityInfluence =
+                SupercontinentBreakupAnalysisDefaults.NormalizeSusceptibilityInfluence(
+                    SessionState.GetFloat(
+                        SessionKeyPrefix + "ClusterSeparationSusceptibilityInfluence",
+                        (float)SupercontinentBreakupAnalysisDefaults.DefaultClusterSeparationSusceptibilityInfluence),
+                    SupercontinentBreakupAnalysisDefaults.DefaultClusterSeparationSusceptibilityInfluence);
             RunCompositionDeltaDiagnostic =
                 SessionState.GetBool(SessionKeyPrefix + "RunCompositionDeltaDiagnostic", false);
             CompositionDeltaDirectionThresholdDegrees = Math.Max(
@@ -164,6 +379,60 @@ namespace Basanos.Editor.Features {
                 SessionState.GetFloat(
                     SessionKeyPrefix + "CompositionDeltaFillMinimumVectorDeltaCmPerYear",
                     (float)SupercontinentBreakupAnalysisDefaults.DefaultCompositionDeltaFillMinimumVectorDeltaCmPerYear));
+            int storedClusterRunMode = SessionState.GetInt(
+                SessionKeyPrefix + "ClusterRunMode",
+                (int)SupercontinentBreakupClusterRunMode.FieldWithClusters);
+            ClusterRunMode = Enum.IsDefined(typeof(SupercontinentBreakupClusterRunMode), storedClusterRunMode)
+                ? (SupercontinentBreakupClusterRunMode)storedClusterRunMode
+                : SupercontinentBreakupClusterRunMode.FieldWithClusters;
+            int storedClusterMetric = SessionState.GetInt(
+                SessionKeyPrefix + "ClusterMetric",
+                (int)SupercontinentBreakupClusterMetric.FittedPoleDirectionResidual);
+            ClusterMetric = Enum.IsDefined(typeof(SupercontinentBreakupClusterMetric), storedClusterMetric)
+                ? (SupercontinentBreakupClusterMetric)storedClusterMetric
+                : SupercontinentBreakupClusterMetric.FittedPoleDirectionResidual;
+            ApplyRigidDomainPreclustering =
+                SessionState.GetBool(SessionKeyPrefix + "ApplyRigidDomainPreclustering", false);
+            UseRheologyAwareInterfaceCost =
+                SessionState.GetBool(SessionKeyPrefix + "UseRheologyAwareInterfaceCost", false);
+            ClusterCoMotionToleranceCmPerYear = Math.Max(
+                0.0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "ClusterCoMotionToleranceCmPerYear",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultClusterCoMotionToleranceCmPerYear));
+            ClusterDirectionToleranceDegrees = Math.Max(
+                0.0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "ClusterDirectionToleranceDegrees",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultClusterDirectionToleranceDegrees));
+            SphericalFlowCoherenceToleranceDegrees = Math.Max(
+                0.0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "SphericalFlowCoherenceToleranceDegrees",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultSphericalFlowCoherenceToleranceDegrees));
+            ClusterSpeedToleranceCmPerYear = Math.Max(
+                0.0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "ClusterSpeedToleranceCmPerYear",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultClusterSpeedToleranceCmPerYear));
+            MinimumClusterTransmittedSpeedCmPerYear = Math.Max(
+                0.0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "MinimumClusterTransmittedSpeedCmPerYear",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumClusterTransmittedSpeedCmPerYear));
+            ConsiderClusterSpeedMagnitude = SessionState.GetBool(
+                SessionKeyPrefix + "ConsiderClusterSpeedMagnitude",
+                SupercontinentBreakupAnalysisDefaults.DefaultConsiderClusterSpeedMagnitude);
+            ClusterCohesionInfluence =
+                SupercontinentBreakupAnalysisDefaults.NormalizeClusterCohesionInfluence(
+                    SessionState.GetFloat(
+                        SessionKeyPrefix + "ClusterCohesionInfluence",
+                        (float)SupercontinentBreakupAnalysisDefaults.DefaultClusterCohesionInfluence));
+            MinimumClusterAreaKm2 = Math.Max(
+                0.0d,
+                SessionState.GetFloat(
+                    SessionKeyPrefix + "MinimumClusterAreaKm2",
+                    (float)SupercontinentBreakupAnalysisDefaults.DefaultMinimumClusterAreaKm2));
             string subductionEntriesJson =
                 SessionState.GetString(SessionKeyPrefix + "SubductionZoneConvergenceEntries", string.Empty);
             if (!string.IsNullOrWhiteSpace(subductionEntriesJson)) {
@@ -177,6 +446,31 @@ namespace Basanos.Editor.Features {
             }
             ShowCompositionDeltaFills =
                 SessionState.GetBool(SessionKeyPrefix + "ShowCompositionDeltaFills", false);
+            ShowClusterFills =
+                SessionState.GetBool(SessionKeyPrefix + "ShowClusterFills", true);
+            ShowInternalClusterBoundaryBorderBands =
+                SessionState.GetBool(SessionKeyPrefix + "ShowInternalClusterBoundaryBorderBands", true);
+            ShowDeformationCandidateBorderBands =
+                SessionState.GetBool(SessionKeyPrefix + "ShowDeformationCandidateBorderBands", true);
+            ShowAdjacentCellDeformationCandidateFills =
+                SessionState.GetBool(SessionKeyPrefix + "ShowAdjacentCellDeformationCandidateFills", false);
+            MinimumDeformationCandidateScore =
+                SupercontinentBreakupVisualizationOptions.ClampDeformationCandidateScore(
+                    SessionState.GetFloat(
+                        SessionKeyPrefix + "MinimumDeformationCandidateScore",
+                        (float)SupercontinentBreakupAnalysisDefaults.MinimumVisibleDeformationCandidateScore));
+            ShowOpeningCandidates =
+                SessionState.GetBool(SessionKeyPrefix + "ShowOpeningCandidates", true);
+            ShowClosingCandidates =
+                SessionState.GetBool(SessionKeyPrefix + "ShowClosingCandidates", true);
+            ShowShearCandidates =
+                SessionState.GetBool(SessionKeyPrefix + "ShowShearCandidates", true);
+            ShowMixedCandidates =
+                SessionState.GetBool(SessionKeyPrefix + "ShowMixedCandidates", true);
+            ShowClusterNumberLabels =
+                SessionState.GetBool(SessionKeyPrefix + "ShowClusterNumberLabels", true);
+            ShowClusterDirectionArrows =
+                SessionState.GetBool(SessionKeyPrefix + "ShowClusterDirectionArrows", true);
             ShowPlanetTransmittedMotionArrows =
                 SessionState.GetBool(SessionKeyPrefix + "ShowPlanetTransmittedMotionArrows", true);
             ShowPlanetTransmittedMotionArrowsForOceanicCrustOnly =

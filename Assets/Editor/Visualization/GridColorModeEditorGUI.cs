@@ -122,7 +122,6 @@ namespace Basanos.Editor {
                 PlanetMeshSettings.CellColorMode.GeothermalGradient,
                 PlanetMeshSettings.CellColorMode.Hydration,
                 PlanetMeshSettings.CellColorMode.PorePressureRatio,
-                PlanetMeshSettings.CellColorMode.SupercontinentBreakup,
                 PlanetMeshSettings.CellColorMode.CellIndex,
                 PlanetMeshSettings.CellColorMode.Debug
             };
@@ -162,8 +161,7 @@ namespace Basanos.Editor {
                 return ThermalAndFluidsHeader;
             }
 
-            if (mode == PlanetMeshSettings.CellColorMode.SupercontinentBreakup ||
-                mode == PlanetMeshSettings.CellColorMode.CellIndex ||
+            if (mode == PlanetMeshSettings.CellColorMode.CellIndex ||
                 mode == PlanetMeshSettings.CellColorMode.Debug) {
                 return AnalysisAndDiagnosticsHeader;
             }

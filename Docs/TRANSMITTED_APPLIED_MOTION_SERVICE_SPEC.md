@@ -1,6 +1,6 @@
 # Transmitted Applied Motion Service Specification
 
-> **Document status:** Current as of `2026-05-09` Phase 7 documentation closeout
+> **Document status:** Current as of `2026-05-11` co-moving cluster retention-helper closeout
 > **Scope:** Canonical runtime infrastructure for transmitted applied-motion evaluation through the grid and geological medium
 > **Primary assembly:** `Basanos.Runtime`
 > **Legacy predecessor:** the removed pre-split `KinematicFieldService` runtime seam
@@ -254,6 +254,8 @@ The first Level 2 retention defaults are geologically motivated heuristics, not 
 The topological transfer weight remains the Level 1 neutral interface conductance, currently `0.25`, for Level 2. Composition affects pairwise coupling through the separate retention multiplier so high-retention interiors resist local direction and speed gradients, while low-retention interfaces allow differential motion.
 
 Level 3 uses continuous `MaterialData` fields to refine the same differential-motion resistance question. It keeps the neutral Level 1 topological transfer weight, starts from the Level 2 subtype baseline, then applies normalized strength, lithosphere-thickness, thermal-state, hydration, stiffness, mobility, and interface-contrast factors. Strong, cold, thick, stiff, low-mobility paired rheology couples neighboring tangent motion closer to the topology-only ceiling than the coarse subtype baseline and must not be damped below that subtype baseline; weak, hot, hydrated, mobile paired rheology can reduce coupling below the subtype baseline; high interface contrast damps coupling further only when the paired rheology is below the surfaced neutral preservation reference. Connected craton domains then blend solved motion toward one best-fit spherical rigid-motion field after each relaxation iteration, and the stored direction field receives the same craton-domain coherence after zero-magnitude fallback directions are assigned. The blend defaults to `1.00x` at `1.0x` composition influence and `0.00x` at `0.0x` influence. Craton-to-non-orogenic continental contacts also keep a stable continental transition floor, initially `0.78x`, so stable continental material around a craton does not show an artificial directional cliff; craton-to-orogen and craton-to-oceanic contacts remain lower-coupling deformation candidates. The first Level 3 clamp is `0.20x` to `1.00x`. This clamp, the craton rigidity coherence blend, and the craton-stable continental transition floor are surfaced geologically motivated interpretation envelopes: rheology may weaken or preserve pairwise coupling, craton cells are treated as effectively non-deformable at standard Level 3 influence, and the solve cannot exceed topology-only coupling or turn non-craton interfaces into perfect walls. The clamp values are editable Supercontinent Breakup run assumptions and travel with the execution profile, propagation-domain cache identity, whole-planet summary, diagnostics, stale-result checks, and assumptions UI. Missing or flat continuous rheology fields fall back to the Level 2 subtype baseline and are reported as limited rheology support.
+
+The shared runtime surface for this interface-retention interpretation is `TransmittedAppliedMotionMaterialRetentionHelper`. The propagation model uses it directly, and downstream analyses may ask the helper for the same Level 1, Level 2, or Level 3 material-retention result for a neighboring-cell interface without copying private transmitted-motion formulas. Supercontinent Breakup uses that shared result as a material-cohesion prior when deciding whether neighboring transmitted motions should remain in the same co-moving cluster; transmission still owns field propagation, while clustering owns the later interpretation of that field.
 
 The older runtime composition model based on conductance scaling, plate-coupling retention, and connected-craton block coherence has been replaced for Levels 1 through 3. Craton coherence in Level 3 should emerge from subtype and continuous-rheology coupling, not from a rigid craton constraint. If an explicit plate solver returns later, it should be introduced as a separately named higher-level model with its own surfaced assumptions.
 
@@ -510,4 +512,4 @@ It is the layer that makes offshore-source, coastal-margin, and through-the-grid
 
 ---
 
-*Last aligned with repo docs: `2026-05-09` Phase 7 documentation closeout.*
+*Last aligned with repo docs: `2026-05-11` co-moving cluster retention-helper closeout.*

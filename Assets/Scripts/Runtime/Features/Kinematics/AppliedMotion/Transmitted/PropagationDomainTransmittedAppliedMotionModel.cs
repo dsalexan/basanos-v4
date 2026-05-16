@@ -14,18 +14,6 @@ namespace Basanos.Runtime.Features.Kinematics.AppliedMotion {
         private const int MaximumIterationBudget = 1024;
         private const int DomainStateCacheCapacity = 8;
 
-        private static double ScaleCompositionValue(
-            double neutralValue,
-            double compositionValue,
-            double influence,
-            double minimumValue,
-            double maximumValue) {
-            double normalizedInfluence =
-                TransmittedAppliedMotionExecutionProfile.ResolveMaterialCompositionInfluence(influence);
-            double scaled = neutralValue + ((compositionValue - neutralValue) * normalizedInfluence);
-            return Math.Clamp(scaled, minimumValue, maximumValue);
-        }
-
         public TransmittedAppliedMotionResult Evaluate(TransmittedAppliedMotionModelContext context) {
             DirectAppliedMotionResult sampleDirectField = context?.SampleDirectField;
             DirectAppliedMotionResult readoutSupportDirectField = context?.ReadoutSupportDirectField;
@@ -1382,39 +1370,6 @@ namespace Basanos.Runtime.Features.Kinematics.AppliedMotion {
                     TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceRetention);
         }
 
-        private readonly struct RheologyRetentionProfile {
-            public RheologyRetentionProfile(
-                double preservation,
-                double strengthPreservation,
-                double lithosphereThickness,
-                double thermalPreservation,
-                double hydrationPreservation,
-                double stiffnessPreservation,
-                double lowMobilityPreservation) {
-                Preservation = preservation;
-                StrengthPreservation = strengthPreservation;
-                LithosphereThickness = lithosphereThickness;
-                ThermalPreservation = thermalPreservation;
-                HydrationPreservation = hydrationPreservation;
-                StiffnessPreservation = stiffnessPreservation;
-                LowMobilityPreservation = lowMobilityPreservation;
-            }
-
-            public double Preservation { get; }
-
-            public double StrengthPreservation { get; }
-
-            public double LithosphereThickness { get; }
-
-            public double ThermalPreservation { get; }
-
-            public double HydrationPreservation { get; }
-
-            public double StiffnessPreservation { get; }
-
-            public double LowMobilityPreservation { get; }
-        }
-
         private readonly struct NeighbourEdge {
             public NeighbourEdge(int domainIndex, double topologicalWeight, double materialRetention) {
                 DomainIndex = domainIndex;
@@ -1822,257 +1777,19 @@ namespace Basanos.Runtime.Features.Kinematics.AppliedMotion {
                 double materialCompositionInfluence,
                 double rheologyRetentionMinimum,
                 double rheologyRetentionMaximum) {
-                if (analysisLevel == TransmittedAppliedMotionAnalysisLevel.TopologyOnly ||
-                    materialCompositionInfluence <= 0d) {
-                    return InterfaceTransmission.Neutral;
-                }
-
-                if (analysisLevel == TransmittedAppliedMotionAnalysisLevel.SimpleCompositionRetention) {
-                    return new InterfaceTransmission(
-                        TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceConductance,
-                        ComputeLevel2SubtypeRetention(left, right, materialCompositionInfluence));
-                }
-
-                return new InterfaceTransmission(
-                    TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceConductance,
-                    ComputeLevel3RheologyRetention(
+                // The shared helper owns the material-retention policy and diagnostic basis so callers
+                // that need readouts can report the same retention interpretation used by propagation.
+                TransmittedAppliedMotionMaterialRetention retention =
+                    TransmittedAppliedMotionMaterialRetentionHelper.Evaluate(
                         left,
                         right,
-                        materialCompositionInfluence,
-                        rheologyRetentionMinimum,
-                        rheologyRetentionMaximum));
-            }
-
-            private static double ComputeLevel2SubtypeRetention(
-                MaterialData left,
-                MaterialData right,
-                double materialCompositionInfluence) {
-                double subtypeRetention = ResolveLevel2SubtypeRetention(left, right);
-                return ScaleCompositionValue(
-                    TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceRetention,
-                    subtypeRetention,
-                    materialCompositionInfluence,
-                    TransmittedAppliedMotionMediumDefaults.Level2MinimumRetention,
-                    TransmittedAppliedMotionMediumDefaults.Level2MaximumRetention);
-            }
-
-            private static double ResolveLevel2SubtypeRetention(MaterialData left, MaterialData right) {
-                if (!HasKnownMaterialClass(left) || !HasKnownMaterialClass(right)) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2UnknownMaterialRetention;
-                }
-
-                if (left.IsCraton && right.IsCraton) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2CratonToCratonRetention;
-                }
-
-                if (left.IsCraton || right.IsCraton) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2CratonContrastRetention;
-                }
-
-                if (left.IsOrogen || right.IsOrogen) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2OrogenInterfaceRetention;
-                }
-
-                if (left.CrustalBasement != right.CrustalBasement) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2ContinentalOceanicContrastRetention;
-                }
-
-                if (left.IsContinental && right.IsContinental) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2ContinentalToContinentalRetention;
-                }
-
-                if (left.IsOceanic && right.IsOceanic) {
-                    return TransmittedAppliedMotionMediumDefaults.Level2OceanicToOceanicRetention;
-                }
-
-                return TransmittedAppliedMotionMediumDefaults.Level2UnknownMaterialRetention;
-            }
-
-            private static double ComputeLevel3RheologyRetention(
-                MaterialData left,
-                MaterialData right,
-                double materialCompositionInfluence,
-                double rheologyRetentionMinimum,
-                double rheologyRetentionMaximum) {
-                double level2Baseline = ResolveLevel2SubtypeRetention(left, right);
-                if (IsCratonStableContinentalTransition(left, right)) {
-                    level2Baseline = Math.Max(
-                        level2Baseline,
-                        TransmittedAppliedMotionMediumDefaults.Level3CratonStableContinentalTransitionRetention);
-                }
-
-                if (!HasUsableRheologyData(left) || !HasUsableRheologyData(right)) {
-                    return ScaleCompositionValue(
-                        TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceRetention,
-                        level2Baseline,
+                        analysisLevel,
                         materialCompositionInfluence,
                         rheologyRetentionMinimum,
                         rheologyRetentionMaximum);
-                }
-
-                RheologyRetentionProfile leftProfile = ResolveRheologyRetentionProfile(left);
-                RheologyRetentionProfile rightProfile = ResolveRheologyRetentionProfile(right);
-                double pairedPreservation = Math.Sqrt(
-                    leftProfile.Preservation * rightProfile.Preservation);
-                double contrastPenalty = 1d - (
-                    ComputeRheologyContrast(leftProfile, rightProfile) *
-                    TransmittedAppliedMotionMediumDefaults.Level3InterfaceContrastPenaltyWeight);
-                double rheologyRetention = ResolveLevel3PropertyRetention(
-                    level2Baseline,
-                    pairedPreservation);
-                rheologyRetention *= Math.Clamp(contrastPenalty, 0d, 1d);
-                if (pairedPreservation >= TransmittedAppliedMotionMediumDefaults.Level3NeutralPreservationReference) {
-                    rheologyRetention = Math.Max(rheologyRetention, level2Baseline);
-                }
-
-                return ScaleCompositionValue(
-                    TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceRetention,
-                    rheologyRetention,
-                    materialCompositionInfluence,
-                    rheologyRetentionMinimum,
-                    rheologyRetentionMaximum);
-            }
-
-            private static double ResolveLevel3PropertyRetention(
-                double level2Baseline,
-                double pairedPreservation) {
-                double reference =
-                    TransmittedAppliedMotionMediumDefaults.Level3NeutralPreservationReference;
-                double clampedBaseline = Math.Clamp(
-                    level2Baseline,
-                    0d,
-                    TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceRetention);
-                double clampedPreservation = Math.Clamp(pairedPreservation, 0d, 1d);
-                if (clampedPreservation >= reference) {
-                    double strongFraction = reference < 1d
-                        ? (clampedPreservation - reference) / (1d - reference)
-                        : 0d;
-                    return clampedBaseline +
-                           ((TransmittedAppliedMotionMediumDefaults.Level1NeutralInterfaceRetention -
-                             clampedBaseline) *
-                            Math.Clamp(strongFraction, 0d, 1d) *
-                            TransmittedAppliedMotionMediumDefaults.Level3StrongRheologyPreservationWeight);
-                }
-
-                double weakFraction = reference > 0d
-                    ? (reference - clampedPreservation) / reference
-                    : 0d;
-                return clampedBaseline *
-                       (1d -
-                        (Math.Clamp(weakFraction, 0d, 1d) *
-                         TransmittedAppliedMotionMediumDefaults.Level3WeakRheologyAttenuationWeight));
-            }
-
-            private static RheologyRetentionProfile ResolveRheologyRetentionProfile(MaterialData material) {
-                double strengthPreservation = Average(
-                    NormalizeRange(material.OpeningTensileStrength, 0d, 10d),
-                    NormalizeRange(material.Cohesion, 0d, 30d),
-                    NormalizeRange(material.CompressYieldThreshold, 50d, 600d));
-                double lithosphereThickness = NormalizeRange(material.LithosphereThickness, 45d, 220d);
-                double thermalPreservation = 1d - NormalizeRange(material.Temperature, 300d, 900d);
-                double hydrationPreservation = 1d - NormalizeRange(material.Hydration, 20d, 500d);
-                double stiffnessPreservation = Average(
-                    NormalizeLogRange(material.NormalStiffness, 1e6d, 1e8d),
-                    NormalizeLogRange(material.TangentialStiffness, 1e6d, 1e8d));
-                double lowMobilityPreservation =
-                    1d - NormalizeLogRange(material.Mobility, 0.01d, 3d);
-
-                double preservation =
-                    (strengthPreservation * TransmittedAppliedMotionMediumDefaults.Level3StrengthPreservationWeight) +
-                    (lithosphereThickness * TransmittedAppliedMotionMediumDefaults.Level3LithosphereThicknessWeight) +
-                    (thermalPreservation * TransmittedAppliedMotionMediumDefaults.Level3ThermalPreservationWeight) +
-                    (hydrationPreservation * TransmittedAppliedMotionMediumDefaults.Level3HydrationPreservationWeight) +
-                    (stiffnessPreservation * TransmittedAppliedMotionMediumDefaults.Level3StiffnessPreservationWeight) +
-                    (lowMobilityPreservation * TransmittedAppliedMotionMediumDefaults.Level3LowMobilityPreservationWeight);
-
-                return new RheologyRetentionProfile(
-                    Math.Clamp(preservation, 0d, 1d),
-                    strengthPreservation,
-                    lithosphereThickness,
-                    thermalPreservation,
-                    hydrationPreservation,
-                    stiffnessPreservation,
-                    lowMobilityPreservation);
-            }
-
-            private static double ComputeRheologyContrast(
-                RheologyRetentionProfile left,
-                RheologyRetentionProfile right) {
-                double contrastSum =
-                    Math.Abs(left.StrengthPreservation - right.StrengthPreservation) +
-                    Math.Abs(left.LithosphereThickness - right.LithosphereThickness) +
-                    Math.Abs(left.ThermalPreservation - right.ThermalPreservation) +
-                    Math.Abs(left.HydrationPreservation - right.HydrationPreservation) +
-                    Math.Abs(left.StiffnessPreservation - right.StiffnessPreservation) +
-                    Math.Abs(left.LowMobilityPreservation - right.LowMobilityPreservation);
-                return Math.Clamp(contrastSum / 6d, 0d, 1d);
-            }
-
-            private static bool HasUsableRheologyData(MaterialData material) {
-                return material.CrustThickness > 0f &&
-                    material.RigidUpperMantleThickness > 0f &&
-                    material.Temperature > 0f &&
-                    material.OpeningTensileStrength > 0f &&
-                    material.Cohesion > 0f &&
-                    material.NormalStiffness > 0f &&
-                    material.TangentialStiffness > 0f;
-            }
-
-            private static double NormalizeRange(double value, double minimum, double maximum) {
-                if (double.IsNaN(value) || double.IsInfinity(value) || maximum <= minimum) {
-                    return 0d;
-                }
-
-                return Math.Clamp((value - minimum) / (maximum - minimum), 0d, 1d);
-            }
-
-            private static double NormalizeLogRange(double value, double minimum, double maximum) {
-                if (double.IsNaN(value) ||
-                    double.IsInfinity(value) ||
-                    value <= 0d ||
-                    minimum <= 0d ||
-                    maximum <= minimum) {
-                    return 0d;
-                }
-
-                double logMinimum = Math.Log10(minimum);
-                double logMaximum = Math.Log10(maximum);
-                return Math.Clamp((Math.Log10(value) - logMinimum) / (logMaximum - logMinimum), 0d, 1d);
-            }
-
-            private static double Average(double first, double second) {
-                return (first + second) * 0.5d;
-            }
-
-            private static double Average(double first, double second, double third) {
-                return (first + second + third) / 3d;
-            }
-
-            private static bool HasKnownMaterialClass(MaterialData material) {
-                if (!Enum.IsDefined(typeof(CrustalBasementType), material.CrustalBasement)) {
-                    return false;
-                }
-
-                return material.CrustalBasement != CrustalBasementType.Continental ||
-                       Enum.IsDefined(typeof(ContinentalKind), material.ContinentalKind);
-            }
-
-            private static bool IsCratonStableContinentalTransition(MaterialData left, MaterialData right) {
-                if (!HasKnownMaterialClass(left) || !HasKnownMaterialClass(right)) {
-                    return false;
-                }
-
-                bool leftCratonToStableContinental =
-                    left.IsCraton &&
-                    right.IsContinental &&
-                    !right.IsCraton &&
-                    !right.IsOrogen;
-                bool rightCratonToStableContinental =
-                    right.IsCraton &&
-                    left.IsContinental &&
-                    !left.IsCraton &&
-                    !left.IsOrogen;
-                return leftCratonToStableContinental || rightCratonToStableContinental;
+                return new InterfaceTransmission(
+                    retention.TopologicalWeight,
+                    retention.MaterialRetention);
             }
 
             private static int[][] BuildCratonRigidityDomains(

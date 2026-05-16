@@ -10,7 +10,32 @@ This file is the durable policy layer for agent behavior in this workspace. Keep
 - Mesh resolution is expected to grow over time.
 - Features and tools must preserve geological meaning as resolution changes.
 
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs are tracked as local markdown under `.scratch/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the default local label vocabulary. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository with durable domain/spec docs under `Docs/`. See `docs/agents/domain.md`.
+
 ## Non-Negotiable Doctrine
+
+### Annotation Comes First
+
+- Treat code annotation and commentary as a completion requirement, not optional polish. Code that changes behavior but does not leave the next reader with enough local explanation is unfinished.
+- Every materially changed production file must leave with accurate module, class, method, or local commentary for the touched flow. If the touched flow involves editor/runtime state, serialization, undo/redo, cache invalidation, persistence, projection, spherical math, analysis readouts, visualization, or geologic assumptions, annotation is mandatory.
+- Start non-trivial changes by identifying the durable workflow, side-effect boundary, state owner, validation rule, projection assumption, geologic meaning, or sequencing constraint that a future reader must understand.
+- Prefer clear XML doc comments, method-level summaries, named constants, and focused inline breadcrumbs over terse cleverness. Comments should explain why the code exists, what contract it preserves, what units or tangent frame it uses, and what side effects or refresh paths matter.
+- Preserve and improve existing comments, numbered breadcrumbs, XML docs, and local explanations when touching nearby code. Do not remove commentary merely to reduce visual noise if the behavior still benefits from local explanation.
+- Tests, editor tools, and debug utilities need commentary when they encode workflow policy, regression rationale, non-obvious fixtures, manual validation expectations, or projection/runtime sequencing.
+- Annotation is not a license to restate obvious syntax. Avoid comments that merely narrate the next line; document ownership, ordering, units, assumptions, edge cases, persistence rules, cache refresh requirements, and geological interpretation.
+- Before declaring a code change complete, re-read the touched scope and ask: "Can the next maintainer understand the changed flow without the conversation, commit history, or a call graph?" If not, add or refresh the missing commentary.
 
 ### Editor and Runtime Parity
 

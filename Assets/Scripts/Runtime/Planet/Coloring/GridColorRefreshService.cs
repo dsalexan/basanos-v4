@@ -1,8 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 
-using Basanos.Runtime.Features.Analysis.SupercontinentBreakup;
-
 using UnityEngine;
 using UnityObject = UnityEngine.Object;
 
@@ -80,11 +78,17 @@ namespace Basanos.Runtime.Planet.Coloring {
         }
 
         static void HandleColorModeChanged(PlanetMeshSettings.CellColorMode newMode) {
-            AnalysisVisualizationColorModeState.NoteAuthoredColorModeChanged(newMode);
+            // Authored color-mode changes always remain base-surface changes. Active analysis paint is
+            // reapplied by the registered runtime overlay provider during the refresh instead of by
+            // swapping in a fake analysis color mode.
             RequestRefresh(GridColorRefreshReason.ColorModeChanged);
         }
 
         static void HandleResolutionChanged(int _) {
+            // Runtime overlay providers own topology-addressed analysis caches such as cell fills and
+            // directed border bands. Authored resolution changes invalidate those addresses, so clear
+            // the active provider through the registry before resolving refresh inputs or rebuilding.
+            GridColorOverlayProviderRegistry.ClearActiveProvider(GridColorOverlayClearReason.ResolutionChanged);
             RequestRefresh(GridColorRefreshReason.ResolutionChanged);
         }
 
@@ -115,12 +119,11 @@ namespace Basanos.Runtime.Planet.Coloring {
             } catch {
             }
 
-            if (AnalysisVisualizationColorModeState.TryGetRequestedColorMode(out PlanetMeshSettings.CellColorMode analysisColorMode)) {
-                requestedColorMode = analysisColorMode;
-            }
-
-            if (SupercontinentBreakupSurfaceState.IsActive) {
-                resolution = SupercontinentBreakupSurfaceState.ActiveResolution;
+            // Active analysis overlays may be built against the run resolution that produced their
+            // topology-addressed paint. The provider owns that resolution contract, keeping shared
+            // refresh infrastructure independent of analysis-specific color modes or surface state.
+            if (GridColorOverlayProviderRegistry.TryGetActiveResolution(out int overlayResolution)) {
+                resolution = overlayResolution;
             }
 
             return resolution >= 0;

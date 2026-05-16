@@ -137,7 +137,7 @@ SupercontinentGeneratorV2Generator (static)
       referencing → Tectonics constants
 ```
 
-Closeout note as of `2026-04-21`: the diagram above still describes the store/provider relationship correctly, but the live shared colour application path now runs through `GridColorRefreshService` and `GridColorResolver` before `PlanetRenderer.ApplySurfaceState(...)`. `PlanetSettingsWindow` and `PlanetDataBrushWindow` still manage the data asset and provider wiring, but they are no longer the authoritative shared recolor owners, and neutral-grey material-data fallbacks now surface as diagnostics in `VisualizationWindow`.
+Closeout note as of `2026-04-21`: the diagram above still describes the store/provider relationship correctly, but the live shared colour application path now runs through `GridColorRefreshService` and `GridColorResolver` before `PlanetRenderer.ApplySurfaceState(...)`. `PlanetSettingsWindow` and `PlanetDataBrushWindow` still manage the data asset and provider wiring, but they are no longer the authoritative shared recolor owners, and neutral-grey material-data fallbacks now surface as diagnostics in `VisualizationWindow`. Authored `CellColorMode` entries define only the base cell fill generated from persistent planet or feature data; transient analysis overlay paint is applied afterward by a runtime grid color overlay provider and is not an authored color mode.
 
 ### 2.4 Partial Class Organization
 
@@ -711,6 +711,7 @@ From this point: PlanetDataProvider.Instance.GetCellData() works correctly.
 |--------|-------------|---------|
 | `CellColor` | `PlanetDataProvider.Instance.GetCellData()` | 20+ color modes that read `MaterialData` fields |
 | `PlanetSettingsWindow` | `PlanetDataStore`, `PlanetDataIO`, `PlanetDataProvider` | Editor management of planet data |
+| `GridColorOverlayProviderRegistry` | Runtime overlay provider metadata and paint hooks | Applies transient analysis overlay cell fills and border bands after authored base cell fill computation without changing the selected `CellColorMode` |
 | `SupercontinentGeneratorV2Generator` | `PlanetDataStore.SetData()`, `MaterialData.Create*()` | Populating planet data during generation |
 | `EdgeFailureAnalysis` (kinematics) | `QueryContext.*` (inferred — not confirmed by file reading) | Mechanical properties for failure classification |
 
@@ -895,7 +896,7 @@ var data = new MaterialData {
    data.MyNewField
    ```
 
-6. **(Optional) Add a `CellColorMode` entry** in `PlanetMeshSettings.cs` and a corresponding `Compute*` method in `CellColor.cs` if you want to visualize the new field.
+6. **(Optional) Add an authored base `CellColorMode` entry** in `PlanetMeshSettings.cs` and a corresponding `Compute*` method in `CellColor.cs` only if the new field should become a persistent user-selectable base cell fill. Do not use this path for transient analysis overlay paint.
 
 **What will break if you skip step 3:** Old CSV files will not round-trip correctly — exported files will have the new column but old loaded files won't have a value for it (falls back to default, which is correct behavior).
 
@@ -903,7 +904,9 @@ var data = new MaterialData {
 
 ---
 
-### 10.2 How to Add a New Color Visualization Mode
+### 10.2 How to Add a New Authored Base Color Visualization Mode
+
+Use this path only when a persistent planet-data, feature-data, or debug-data property should become a user-selectable authored base cell fill. Authored base color modes are the first layer in the shared planet surface. They are allowed to read persistent data through `CellColor`, but they must not represent a transient analysis result.
 
 1. **Add to `CellColorMode` enum in `PlanetMeshSettings.cs`:**
    ```csharp
@@ -931,6 +934,22 @@ var data = new MaterialData {
    ```
 
 4. **If the mode is meant to stay user-facing, add it to `GridColorModeCatalog.SelectableModes`, place it in the sectioned shared popup from `GridColorModeEditorGUI`, and update any shared legend/readout surface that explains the ramp.** Internal-only modes should stay out of authored dropdowns.
+
+Analysis-specific shared-surface paint must not follow this recipe. A future analysis that needs temporary cell fills, border bands, legends, diagnostics, active-resolution ownership, or clear behavior must register a runtime grid color overlay provider instead. The provider applies its analysis overlay after the authored base cell fill is computed and before selection overlay priority is applied.
+
+### 10.3 How to Add Runtime Analysis Overlay Paint
+
+Use a runtime grid color overlay provider when an analysis needs to paint the shared planet surface without becoming persistent planet configuration.
+
+Required shape:
+
+- keep the user's selected `CellColorMode` as the authored base cell fill;
+- keep analysis-owned cell fills, cluster fill colors, border bands, legend rows, diagnostics, active resolution, and cache invalidation inside the provider or the analysis-owned surface state;
+- register the provider only while the analysis overlay is active;
+- clear the provider when the analysis visualization is hidden, invalidated, closed, replaced, or when resolution changes; and
+- explain the active analysis overlay in the Planet Settings legend or an equivalent immediately visible readout.
+
+This keeps authored planet data/material visualization separate from transient analysis overlay state and prevents future analyses from adding dedicated analysis color modes such as a selectable Supercontinent Breakup mode.
 
 ---
 

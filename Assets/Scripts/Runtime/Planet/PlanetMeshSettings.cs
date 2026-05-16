@@ -30,7 +30,8 @@ namespace Basanos.Runtime.Planet {
         }
 
         /// <summary>
-        /// Mode for determining cell colors.
+        /// Authored base mode for determining planet cell colors. Runtime analysis visuals paint
+        /// through grid color overlay providers instead of adding analysis-specific enum values here.
         /// </summary>
         public enum CellColorMode {
             /// <summary>Color based on cell index (rainbow distribution). Selected cells show as blue gradient.</summary>
@@ -79,9 +80,7 @@ namespace Basanos.Runtime.Planet {
             /// <summary>Color based on pore pressure ratio λ. Green=dry, Purple=overpressured.</summary>
             PorePressureRatio = 24,
             /// <summary>Debug mode: passes through the Color field from MaterialData directly.</summary>
-            Debug = 25,
-            /// <summary>Transient analysis-driven surface coloring for Supercontinent Breakup.</summary>
-            SupercontinentBreakup = 27
+            Debug = 25
         }
         
         /// <summary>

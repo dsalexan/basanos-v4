@@ -79,6 +79,7 @@ Assets/Editor/Features/
 │   ├── FeatureInspectorWindow.cs              # Inspector window main: lifecycle, OnGUI
 │   ├── FeatureInspectorWindow.Selection.cs    # Cell selection info display
 │   ├── FeatureInspectorWindow.GeometryFeatures.cs  # Feature inspector, hierarchy ops, geometry grow/shrink
+│   ├── FeatureInspectorWindow.MoveFeature.cs       # Direct geometry footprint move mode
 │   ├── FeatureInspectorWindow.Drivers.cs      # Driver editing UI
 │   ├── FeatureInspectorWindow.MultiSelection.cs   # Multi-select batch operations
 │   ├── FeatureInspectorWindow.EdgeFeatures.cs # Edge feature inspector
@@ -113,13 +114,14 @@ _Last updated: 2026-03-06 (Phase 6, 0603-split-features-tools)_
 | `FeatureToolsWindow.PlanetData.cs` | Planet data import, mesh mode batch tools |
 | `FeatureToolsWindow.Helpers.cs` | AutoFindInteractionTargets, event subscription |
 
-**FeatureInspectorWindow** (6 partial class files):
+**FeatureInspectorWindow** (7 partial class files):
 
 | File | Responsibility |
 |------|----------------|
 | `FeatureInspectorWindow.cs` | Lifecycle, OnGUI (selection info + feature inspector) |
 | `FeatureInspectorWindow.Selection.cs` | Cell selection info from InteractionController |
 | `FeatureInspectorWindow.GeometryFeatures.cs` | Feature inspector, hierarchy ops, geometry grow/shrink |
+| `FeatureInspectorWindow.MoveFeature.cs` | SceneView move mode for one active direct geometry footprint |
 | `FeatureInspectorWindow.Drivers.cs` | Driver editing (Point/Trench/Rotational/SubductionZone) |
 | `FeatureInspectorWindow.MultiSelection.cs` | Batch set parent, batch reorder |
 | `FeatureInspectorWindow.Helpers.cs` | AutoFindInteractionTargets, event subscription |
@@ -477,6 +479,10 @@ For geometry features, `Border Contour` sits inside the `Border Color` controls.
 ```
 [Common Properties above]
 │
+├── Placement
+│   ├── [Move Feature] explicit SceneView toggle
+│   └── Help text explaining direct geometry footprint movement and child-data limits
+│
 ├── Growth Randomness: [Slider 0-1]
 │
 ├── Boundary Operations
@@ -490,6 +496,10 @@ For geometry features, `Border Contour` sits inside the `Border Color` controls.
 ├── Apply Changes Automatically: [Toggle]
 └── [Apply Changes] [Delete Feature] buttons
 ```
+
+`Move Feature` is shown only for a single selected direct geometry feature (`Craton`, `ContinentalCrust`, or `OceanicCrust`) that is active at the current timeline time and has a live `FeatureObject`. It is disabled for multi-selection, containers such as `Plate`, edge features, driver features, inactive features, and geometry without valid authored spherical polygons.
+
+When enabled, the SceneView handler uses `VisualizationService.TryRaycastSurface()` so both 3D sphere and Mollweide cursor hits resolve to normalized spherical directions. Mouse-down must occur inside the selected feature's current resolved cell footprint. The drag records one undo group, captures the original `SphericalPolygons`, and applies the shortest sphere-native rotation from the grab direction to the current cursor direction. Sphere view previews by rotating the live feature transform for responsiveness and writes authored geometry once on mouse-up. Mollweide previews by writing exact rotated spherical polygons and refreshing the projected visualization during drag because a rigid flat-map transform would not preserve the projection. Release commits through `FeaturesManager.NotifyFeatureModified()`, marks feature stats dirty, and lets cell fill, border band, perimeter, and cache consumers rebuild from the moved footprint. Child drivers, edge-feature polylines, and anchored contour data are intentionally not rewritten.
 
 #### 4.3.3 Driver Features (when driver is directly selected)
 
@@ -765,7 +775,37 @@ _featureStatsDirty = true
 SceneView.RepaintAll()
 ```
 
-### 6.4 SubductionZone Editing Flow
+### 6.4 Move Feature Flow
+
+```
+User enables Move Feature in Feature Inspector
+    ↓
+SceneView.duringSceneGui uses VisualizationService.TryRaycastSurface()
+    ↓
+MouseDown inside selected feature footprint:
+    ├── record one "Move Feature" undo group
+    ├── capture original normalized SphericalPolygons
+    ├── capture exact spherical grab direction
+    └── capture live FeatureObject transform for sphere preview reset
+    ↓
+MouseDrag:
+    ├── resolve current cursor to a normalized spherical direction
+    ├── compute shortest spherical rotation from grab direction to current direction
+    ├── sphere view: rotate the live FeatureObject transform only
+    └── Mollweide: write exact rotated spherical polygons and refresh projected visualization
+    ↓
+MouseUp:
+    ├── reset any sphere transform preview
+    ├── write final rotated normalized SphericalPolygons
+    ├── FeaturesManager.NotifyFeatureModified(feature.ID)
+    ├── mark Feature Inspector stats dirty
+    ├── collapse undo group
+    └── SceneView.RepaintAll()
+```
+
+Manual closeout proof for this workflow must cover edit mode and play mode on both 3D sphere and Mollweide. Check that drag starts only inside the selected footprint, preview follows the cursor, release does not jump, undo/redo restore the old and new footprint, disabled states stay disabled, selection remains stable, and cell fill / border band / perimeter visuals refresh after commit. For Mollweide, also check seam and pole-adjacent movement because the map-space preview is rebuilt from spherical data rather than a flat transform.
+
+### 6.5 SubductionZone Editing Flow
 
 ```
 User enters continuous append mode:

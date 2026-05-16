@@ -120,10 +120,27 @@ NON-NEGOTIABLE REQUIREMENTS:
 - Every plan must explain why the work matters from a user's or operator's perspective.
 - Every plan must target demonstrably working behavior, not merely code edits.
 - Plans must tell the truth about unfinished work. A phase is not complete while required cleanup, deletion, migration, or validation remains open.
+- Plans must treat `AGENTS.md` annotation doctrine as a completion gate. If a phase changes production behavior, editor tooling, tests, debug utilities, or durable docs, the phase instructions and acceptance criteria must require accurate local commentary for the touched flow before completion can be claimed.
 - Every plan must keep phase footprint small enough that each phase can be validated, resumed, or retried without dragging half the project with it.
 - A walkthrough, progress note, or deviation log must never silently weaken the plan's original acceptance criteria. If scope or acceptance changes, update `00-overview.md`, the affected phase file, and the `Decision Log` together.
 
 Purpose and intent come first. Begin by explaining, in a few sentences, why the work matters from a contributor, editor user, or simulation author perspective: what someone can do after the change that they could not do before, and how to see it working in Basanos.
+
+### Annotation Doctrine In Plans
+
+Every Implementation Plan must operationalize the `Annotation Comes First` section of `AGENTS.md`, not merely mention that `AGENTS.md` was read. The plan must tell the executor where commentary is expected, what the commentary must explain, and how to prove the touched scope is readable after implementation.
+
+For `00-overview.md`, annotation requirements must appear in `Architecture Alignment`, `Plan of Work`, and `Validation and Acceptance` whenever the work changes behavior or interpretation. The overview must name the durable workflow, side-effect boundary, state owner, validation rule, projection assumption, geologic meaning, or sequencing constraint that future maintainers must understand.
+
+For each numbered phase file, annotation is a phase-local deliverable. Phase instructions must require the executor to:
+
+- identify every materially changed production, editor, test, debug, or documentation file before editing;
+- preserve and improve existing XML doc comments, method summaries, numbered breadcrumbs, and local explanations near the touched flow;
+- add or refresh commentary that explains ownership, ordering, units, tangent frame, geologic assumption, serialization rule, undo/redo behavior, cache invalidation, persistence path, projection assumption, visualization remapping, or validation rationale when those concerns are present;
+- avoid comments that only narrate obvious syntax;
+- re-read the touched scope before marking the phase complete and ask whether the next maintainer can understand the changed flow without the conversation, commit history, or call graph.
+
+Plans must not allow a phase to be marked `complete` while annotation work remains open. If implementation reveals that a touched file needs commentary not anticipated by the plan, update the phase file, `00-overview.md` if the requirement affects the broader design, and `walkthrough.md` before claiming completion.
 
 ### Geological Doctrine In Plans
 
@@ -274,8 +291,15 @@ Every numbered phase file must include a local orientation section that makes th
 Every numbered phase file must also include phase-local doctrine checks:
 
 - which repository docs must be re-read before editing;
+- which touched flows require annotation under `AGENTS.md`, and what that annotation must explain;
 - which geological, Unity, topology, or layering rules are most relevant to the phase;
 - what concrete signs would indicate the phase is drifting into a forbidden direction.
+
+Every numbered phase file must include annotation-specific completion checks when it changes code, tests, editor tools, debug utilities, or durable docs:
+
+- `Annotation Targets`, naming the files, classes, methods, UI controls, validation fixtures, or local blocks whose comments or XML docs must be added, preserved, or refreshed;
+- `Annotation Acceptance`, stating how the executor will verify that each materially changed flow explains the relevant ownership, sequencing, units, tangent frame, geologic meaning, side effects, cache refresh, projection rule, persistence rule, or manual validation rationale;
+- a rule that phase completion is forbidden if any touched behavioral flow remains understandable only from the plan, walkthrough, conversation, commit history, or call graph.
 
 When deciding whether to split a phase further, use these heuristics:
 
@@ -288,6 +312,7 @@ It is acceptable, and often preferred, for a plan to have many small numbered ph
 
 Examples of forbidden direction in this repository include:
 
+- changing behavior while leaving the touched flow without the commentary required by `AGENTS.md`;
 - introducing a resolution-relative default without recording its physical meaning;
 - adding new serialized fields without describing asset compatibility or migration impact;
 - choosing a shortest-path boundary approximation where ordered perimeter walking is the required behavior;
@@ -443,7 +468,7 @@ Do not invent a temporary compatibility layer during implementation and then qui
 
     ## Architecture Alignment
 
-    List the exact repository doctrine and reference files reviewed for this plan, such as `AGENTS.md`, `CLAUDE.md`, `MEMORY.md`, and the relevant spec or guide docs. Summarize the rules from those documents that materially constrain the design, and explain how the plan obeys them.
+    List the exact repository doctrine and reference files reviewed for this plan, such as `AGENTS.md`, `CLAUDE.md`, `MEMORY.md`, and the relevant spec or guide docs. Summarize the rules from those documents that materially constrain the design, and explain how the plan obeys them. Include a specific annotation paragraph naming the touched workflows that must receive or preserve commentary under `AGENTS.md`.
 
     ## Geological Semantics and Units
 
@@ -455,11 +480,11 @@ Do not invent a temporary compatibility layer during implementation and then qui
 
     ## Plan of Work
 
-    Describe, in prose, the sequence of edits and additions. For each edit, name the file and location and what to insert or change. Keep it concrete.
+    Describe, in prose, the sequence of edits and additions. For each edit, name the file and location and what to insert or change. Keep it concrete. Include the annotation work alongside the behavioral work, so comments, XML docs, tooltips, assumptions panels, and validation breadcrumbs are implemented as part of the change rather than as optional cleanup.
 
     ## Validation and Acceptance
 
-    Describe how to exercise the system and what to observe. Phrase acceptance as behavior, with specific inputs and outputs.
+    Describe how to exercise the system and what to observe. Phrase acceptance as behavior, with specific inputs and outputs. Include a documentation/commentary review confirming that materially changed flows are understandable locally and that user-facing controls or scientific constants carry the explanations required by `AGENTS.md`.
 
     ## Idempotence and Recovery
 
@@ -475,7 +500,9 @@ Before marking a plan ready for implementation, verify that:
 - the interview answers were summarized in `User Interview Summary`;
 - the relevant repository doctrine and reference files were read during planning;
 - the `Architecture Alignment` section names them explicitly;
+- the plan turns `AGENTS.md` annotation doctrine into concrete work items, not a generic reminder;
 - each phase file tells the implementer which docs to re-read before editing;
+- each phase file names `Annotation Targets` and `Annotation Acceptance` whenever the phase changes behavior, editor tools, tests, debug utilities, durable docs, UI controls, scientific constants, visualization, persistence, projection, serialization, undo/redo, cache invalidation, spherical math, or geologic assumptions;
 - the plan captures geologic meaning and unit choices whenever numbers or defaults matter;
 - the plan calls out serialization, cache, topology, or editor-state hazards whenever those areas are touched;
 - migration or refactor plans include `Legacy Surface Inventory` and `Removal and Cutover Rules`;

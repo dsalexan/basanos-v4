@@ -1657,8 +1657,10 @@ namespace Basanos.Runtime.Planet {
             PlanetMeshSettings.CellColorMode requestedColorMode = ResolveRequestedCellColorMode(includeTransientOverride: false);
             PlanetMeshSettings.CellColorMode resolvedRequestedColorMode =
                 GridColorModeCatalog.ResolveRuntimeBaseMode(requestedColorMode, out string requestedModeWarning);
-            PlanetMeshSettings.CellColorMode effectiveColorMode =
-                AnalysisVisualizationColorModeState.ResolveBaseColorMode(resolvedRequestedColorMode);
+            // Feature-local surfaces use the same authored-base-plus-runtime-provider contract as the
+            // shared planet surface. Analysis overlays are applied after this base color is resolved,
+            // not by unwrapping or preserving an analysis-specific CellColorMode.
+            PlanetMeshSettings.CellColorMode effectiveColorMode = resolvedRequestedColorMode;
             GridColorSurfaceState surfaceState = new(
                 resolution,
                 requestedColorMode,
@@ -1685,8 +1687,6 @@ namespace Basanos.Runtime.Planet {
                     ResolveRequestedCellColorMode(includeTransientOverride: true),
                     out string transientModeWarning,
                     allowInternalOnly: true);
-                PlanetMeshSettings.CellColorMode transientEffectiveColorMode =
-                    AnalysisVisualizationColorModeState.ResolveBaseColorMode(transientRequestedColorMode);
                 if (!string.IsNullOrWhiteSpace(transientModeWarning)) {
                     surfaceState.AddDiagnosticWarning(transientModeWarning);
                 }
@@ -1694,7 +1694,7 @@ namespace Basanos.Runtime.Planet {
                     surfaceState,
                     dual,
                     resolution,
-                    transientEffectiveColorMode,
+                    transientRequestedColorMode,
                     GridColorOverlayLayer.FeatureLocalOverlay,
                     _transientCellFillColors);
             }

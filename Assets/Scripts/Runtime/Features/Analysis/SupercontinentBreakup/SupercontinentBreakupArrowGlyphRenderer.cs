@@ -637,37 +637,57 @@ namespace Basanos.Runtime.Features.Analysis.SupercontinentBreakup {
             return color;
         }
 
-        private static void BuildArrow(
+        /// <summary>
+        /// Appends a projected tangential surface arrow into an existing mesh buffer. Cluster direction
+        /// markers and dense transmitted-motion field glyphs share this path so both obey the same
+        /// sphere/Mollweide polyline splitting, map-side convention, and double-sided ribbon winding.
+        /// The supplied direction must be a tangent vector owned by the supplied anchor's tangent plane.
+        /// </summary>
+        public static void AppendSurfaceArrow(
             MeshIndices indices,
             List<Color> colors,
             VisualizationContext visualization,
-            ArrowGlyphSample sample,
-            SupercontinentBreakupVisualizationOptions options,
-            int resolution) {
-            double displayScale = ResolveDisplayScale(
-                sample.SpeedCmPerYear,
-                sample.UseNormalizedDisplayLength,
-                options);
-            double displayAngleRadians = ResolveDisplayAngleRadians(options, displayScale, resolution);
+            Double3 anchor,
+            Double3 tangentDirection,
+            double displayAngleRadians,
+            float lineWidth,
+            Color color) {
+            if (indices.Vertices == null ||
+                indices.Triangles == null ||
+                indices.Normals == null ||
+                colors == null ||
+                displayAngleRadians <= 1e-9d ||
+                lineWidth <= Mathf.Epsilon) {
+                return;
+            }
+
+            Double3 safeAnchor = anchor.sqrMagnitude > Double3.kEpsilon
+                ? anchor.normalized
+                : Double3.forward;
+            Double3 safeDirection = Rotation.ProjectOntoTangent(tangentDirection, safeAnchor);
+            if (safeDirection.sqrMagnitude <= Double3.kEpsilon) {
+                return;
+            }
+
+            safeDirection = safeDirection.normalized;
+            Double3 axis = Double3.Cross(safeAnchor, safeDirection);
             if (displayAngleRadians <= 1e-9d) {
                 return;
             }
 
-            Double3 axis = Double3.Cross(sample.Anchor, sample.TangentDirection);
             if (axis.sqrMagnitude <= Double3.kEpsilon) {
                 return;
             }
 
             axis = axis.normalized;
             int pathSegmentCount = ResolvePathSegmentCount(displayAngleRadians, visualization.IsMollweide);
-            List<Double3> path = BuildArrowPath(sample.Anchor, axis, displayAngleRadians, pathSegmentCount);
+            List<Double3> path = BuildArrowPath(safeAnchor, axis, displayAngleRadians, pathSegmentCount);
             ProjectedPolyline projected = VisualizationService.ProjectPolyline(
                 visualization,
                 path,
                 new ProjectedShapeOptions(VisualizationLayer.Analysis));
 
             float arrowWorldLength = (float)(displayAngleRadians * visualization.SphereRadius);
-            float lineWidth = ResolveLineWidth(visualization.SphereRadius, arrowWorldLength);
             bool hasLastDrawnSegment = false;
             Vector3 lastDrawnStart = default;
             Vector3 lastDrawnEnd = default;
@@ -680,7 +700,7 @@ namespace Basanos.Runtime.Features.Analysis.SupercontinentBreakup {
                         continue;
                     }
 
-                    BuildRibbonSegment(indices, colors, start, end, lineWidth, visualization.IsMollweide, sample.Color);
+                    BuildRibbonSegment(indices, colors, start, end, lineWidth, visualization.IsMollweide, color);
                     hasLastDrawnSegment = true;
                     lastDrawnStart = start;
                     lastDrawnEnd = end;
@@ -695,9 +715,34 @@ namespace Basanos.Runtime.Features.Analysis.SupercontinentBreakup {
                     lastDrawnEnd,
                     lineWidth,
                     visualization.IsMollweide,
-                    sample.Color,
+                    color,
                     arrowWorldLength);
             }
+        }
+
+        private static void BuildArrow(
+            MeshIndices indices,
+            List<Color> colors,
+            VisualizationContext visualization,
+            ArrowGlyphSample sample,
+            SupercontinentBreakupVisualizationOptions options,
+            int resolution) {
+            double displayScale = ResolveDisplayScale(
+                sample.SpeedCmPerYear,
+                sample.UseNormalizedDisplayLength,
+                options);
+            double displayAngleRadians = ResolveDisplayAngleRadians(options, displayScale, resolution);
+            float arrowWorldLength = (float)(displayAngleRadians * visualization.SphereRadius);
+            float lineWidth = ResolveLineWidth(visualization.SphereRadius, arrowWorldLength);
+            AppendSurfaceArrow(
+                indices,
+                colors,
+                visualization,
+                sample.Anchor,
+                sample.TangentDirection,
+                displayAngleRadians,
+                lineWidth,
+                sample.Color);
         }
 
         private static bool ShouldDrawProjectedSegment(Vector3 start, Vector3 end, VisualizationContext visualization) {

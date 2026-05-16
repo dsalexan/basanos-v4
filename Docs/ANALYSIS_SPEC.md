@@ -481,16 +481,16 @@ The analysis must have a clear answer for:
 - how it is identified;
 - how it avoids leaving behind stale scene output.
 
-When an analysis temporarily takes over the shared planet color surface, that takeover must be an explicit transient overlay producer feeding the canonical runtime surface state rather than a second hidden buffer owner. The overlay layer and its priority relative to selection/debug emphasis must be discoverable in runtime code.
+When an analysis temporarily paints the shared planet color surface, that paint must be an explicit transient overlay provider feeding the canonical runtime surface state rather than a second hidden buffer owner or an authored color mode. The overlay layer and its priority relative to selection/debug emphasis must be discoverable in runtime code.
 
-Any analysis that uses shared cell colouring as part of its visualization must define its own dedicated authored/selectable `CellColorMode` and keep that mode active in the runtime shared-surface refresh path while the visualization is active. It must not piggyback on a generic authored mode such as `Features`, `Basement`, or `CellIndex` and hope the overlay is inferred indirectly. That runtime activation must not require overwriting the user's currently selected authored shared `Cell Color Mode`.
+Any analysis that uses shared cell colouring as part of its visualization must register a runtime grid color overlay provider and keep the user's authored shared `Cell Color Mode` as the base surface underneath. It must not add an analysis-specific authored/selectable `CellColorMode`, hijack a generic mode such as `Features`, `Basement`, or `CellIndex`, or overwrite the user's selected base mode while the visualization is active.
 
 Minimum rule for shared cell-colouring analyses:
 
-- create a dedicated authored/selectable analysis `CellColorMode`;
-- keep that mode active automatically in the runtime shared-surface refresh path while the analysis visualization is shown or refreshed;
-- preserve the user's current authored shared color mode as the transient base beneath the analysis overlay so diagnostics and restore behavior stay truthful without seizing authored selection; and
-- clear that analysis-owned runtime overlay request when the visualization is hidden, invalidated, or the window closes.
+- register a runtime grid color overlay provider while the analysis visualization is shown or refreshed;
+- compute authored base cell fills from the user's current shared color mode before provider paint is applied;
+- keep analysis-specific cell fills, directed border bands, legends, diagnostics, resolution ownership, and clear behavior inside the provider or analysis-owned surface state; and
+- clear the active provider and its topology-addressed overlay state when the visualization is hidden, invalidated, or the window closes.
 
 ### 10.4 Clarity Over Noise
 
@@ -715,7 +715,7 @@ Every new analysis spec or implementation plan should explicitly define:
 - the result type;
 - the interpretation/conclusion layer;
 - the visualization path;
-- whether the visualization needs a dedicated analysis-owned `CellColorMode` takeover on the shared planet surface;
+- whether the visualization needs a runtime grid color overlay provider on the shared planet surface;
 - whether the output is spatial;
 - what persists across reloads and what does not;
 - how invalid targets are handled;

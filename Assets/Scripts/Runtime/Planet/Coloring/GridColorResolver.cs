@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 
-using Basanos.Runtime.Features.Analysis.SupercontinentBreakup;
 using Basanos.Runtime.Visualization;
 using Basanos.Topology.Runtime.DualSubdividedIcosahedron;
 
@@ -22,8 +21,7 @@ namespace Basanos.Runtime.Planet.Coloring {
 
             PlanetMeshSettings.CellColorMode resolvedRequestedColorMode =
                 GridColorModeCatalog.ResolveRuntimeBaseMode(requestedColorMode, out string modeWarning);
-            PlanetMeshSettings.CellColorMode effectiveColorMode =
-                AnalysisVisualizationColorModeState.ResolveBaseColorMode(resolvedRequestedColorMode);
+            PlanetMeshSettings.CellColorMode effectiveColorMode = resolvedRequestedColorMode;
             GridColorSurfaceState surfaceState = new(
                 resolution,
                 requestedColorMode,
@@ -48,6 +46,9 @@ namespace Basanos.Runtime.Planet.Coloring {
                 surfaceState.AddDiagnosticWarning(warning);
             }
 
+            // Shared surface ordering is intentional: authored base cell fills and their diagnostics
+            // are complete first, the active analysis overlay provider may then claim transient paint,
+            // and selection emphasis remains last so selected cells stay readable above analysis fills.
             ApplyAnalysisSurface(surfaceState);
             ApplySelectionOverlay(surfaceState, effectiveColorMode, selectedRegionCells);
             return surfaceState;
@@ -58,7 +59,7 @@ namespace Basanos.Runtime.Planet.Coloring {
                 return;
             }
 
-            SupercontinentBreakupSurfaceState.ApplyOverlay(surfaceState);
+            GridColorOverlayProviderRegistry.ApplyActiveOverlay(surfaceState);
         }
 
         static void ApplySelectionOverlay(

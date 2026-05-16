@@ -623,7 +623,19 @@ When projection state changes:
 For the `Central Meridian (deg)` slider specifically, the editor window should debounce drag-time preview commits to reduce editor hitching, but it must still guarantee one final immediate commit and persistence pass when the drag ends.
 6. hit-test consumers immediately begin using the new projection behavior.
 
-### 9.3 Resolution Change Flow
+### 9.3 Shared Planet Surface Paint Flow
+
+The shared planet surface is ordered so each layer has one clear owner:
+
+1. authored base cell fill from the selected user-facing `CellColorMode`;
+2. active runtime analysis overlay provider, if one is registered;
+3. selection overlay and other interaction emphasis that must remain readable above analysis overlay paint.
+
+The authored base layer comes from persistent planet, feature, or debug data. Runtime analysis overlay providers own transient analysis overlay cell fills, border bands, legend rows, diagnostics, active-resolution checks, and clear behavior. Selection overlay priority stays above both so selected cells remain visible when an analysis overlay is active.
+
+Future analyses that need shared-surface paint must register a runtime grid color overlay provider instead of adding a dedicated analysis `CellColorMode` or taking over the user's selected base mode. Provider paint is still rendered through the canonical `GridColorSurfaceState`, so 3D sphere and `Mollweide` share the same surface order and projection-depth rules.
+
+### 9.4 Resolution Change Flow
 
 When physical planet resolution changes:
 
@@ -631,12 +643,13 @@ When physical planet resolution changes:
 2. The user clicks `Apply Resolution`; only this commit writes `PlanetSettings.Resolution`.
 3. `PlanetSettings.OnResolutionChanged` notifies resolution-dependent caches and feature systems.
 4. `VisualizationContext` reflects the new resolution.
-5. resolution-dependent projected caches are invalidated.
-6. visualization consumers rebuild through the subsystem.
+5. the active runtime analysis overlay provider is cleared if its topology-addressed overlay state belongs to the old resolution.
+6. resolution-dependent projected caches are invalidated.
+7. visualization consumers rebuild through the subsystem.
 
 The resolution draft exists because mesh resolution has exponential cell-count cost. Editing the field must not regenerate topology, invalidate feature caches, or persist a dangerous high resolution until the explicit apply button is clicked.
 
-### 9.4 Domain Data Changes
+### 9.5 Domain Data Changes
 
 Feature edits, topology changes, and analysis reruns do not change the projection authority. They only request fresh projected geometry from the subsystem.
 

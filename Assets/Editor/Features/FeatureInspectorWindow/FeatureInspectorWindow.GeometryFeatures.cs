@@ -79,23 +79,39 @@ namespace Basanos.Editor.Features {
                     EditorGUILayout.Space(10);
                     DrawSelectedDriverControls();
                 } else if (isGeometry) {
+                    DrawFeatureMoveControls(SelectedFeature);
+
+                    EditorGUILayout.Space(10);
+
                     // Growth controls
-                    State.GrowthRandomness = EditorGUILayout.Slider(new GUIContent("Growth Randomness", "0 = perfect circle, 1 = random walk up to radius"), State.GrowthRandomness, 0f, 1f);
+                    State.GrowthRandomness = EditorGUILayout.Slider(
+                        new GUIContent(
+                            "Growth Randomness",
+                            "Controls how much the ring-based grow/shrink operations wander along the current cell footprint. 0 follows the most regular ring; 1 allows a random walk across eligible cell rings."),
+                        State.GrowthRandomness,
+                        0f,
+                        1f);
 
                     EditorGUILayout.Space(10);
 
                     // Boundary Operations
                     EditorGUILayout.LabelField("Boundary Operations", EditorStyles.boldLabel);
-                    State.BoundaryRadius = EditorGUILayout.IntSlider("Radius", State.BoundaryRadius, 1, 25);
+                    State.BoundaryRadius = EditorGUILayout.IntSlider(
+                        new GUIContent(
+                            "Radius (cell rings)",
+                            "Adds or removes this many rings around the selected feature's current cell footprint. This pass keeps the existing ring-based behavior; it does not move authored polygon vertices directly."),
+                        State.BoundaryRadius,
+                        1,
+                        25);
                     EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) {
+                    if (GUILayout.Button(new GUIContent("Shrink", "Remove eligible cell rings from the selected direct geometry feature and rebuild its normalized spherical polygon footprint."), GUILayout.ExpandWidth(true))) {
                         if (FeatureOperations.ShrinkFeatureRing(SelectedFeature, State.BoundaryRadius, State.GrowthRandomness, _planetSettings)) {
                             State.StatsCache.MarkDirty();
                             ApplyChangesIfAuto();
                             SceneView.RepaintAll();
                         }
                     }
-                    if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) {
+                    if (GUILayout.Button(new GUIContent("Grow", "Add eligible cell rings to the selected direct geometry feature and rebuild its normalized spherical polygon footprint."), GUILayout.ExpandWidth(true))) {
                         if (FeatureOperations.GrowFeatureRing(SelectedFeature, State.BoundaryRadius, State.GrowthRandomness, _planetSettings)) {
                             State.StatsCache.MarkDirty();
                             ApplyChangesIfAuto();
@@ -110,16 +126,22 @@ namespace Basanos.Editor.Features {
                     EditorGUILayout.LabelField("Selection Operations", EditorStyles.boldLabel);
                     bool hasSelection = _currentSelectionCells != null && _currentSelectionCells.Count > 0;
                     EditorGUI.BeginDisabledGroup(!hasSelection);
-                    State.SelectionRadius = EditorGUILayout.IntSlider("Radius", State.SelectionRadius, 1, 25);
+                    State.SelectionRadius = EditorGUILayout.IntSlider(
+                        new GUIContent(
+                            "Radius (cell rings)",
+                            "Adds or removes the current selected-region cells plus this many neighboring rings from the selected feature footprint."),
+                        State.SelectionRadius,
+                        1,
+                        25);
                     EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Shrink", GUILayout.ExpandWidth(true))) {
+                    if (GUILayout.Button(new GUIContent("Shrink", "Remove the selected-region cells and neighboring rings from the selected feature footprint."), GUILayout.ExpandWidth(true))) {
                         if (FeatureOperations.ShrinkFromSelection(SelectedFeature, _currentSelectionCells, State.SelectionRadius, State.GrowthRandomness, _planetSettings)) {
                             State.StatsCache.MarkDirty();
                             ApplyChangesIfAuto();
                             SceneView.RepaintAll();
                         }
                     }
-                    if (GUILayout.Button("Grow", GUILayout.ExpandWidth(true))) {
+                    if (GUILayout.Button(new GUIContent("Grow", "Add the selected-region cells and neighboring rings to the selected feature footprint."), GUILayout.ExpandWidth(true))) {
                         if (FeatureOperations.GrowFromSelection(SelectedFeature, _currentSelectionCells, State.SelectionRadius, State.GrowthRandomness, _planetSettings)) {
                             State.StatsCache.MarkDirty();
                             ApplyChangesIfAuto();

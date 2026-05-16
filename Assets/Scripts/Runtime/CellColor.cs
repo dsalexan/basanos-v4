@@ -13,6 +13,8 @@ namespace Basanos.Runtime.Planet {
     /// <summary>
     /// Legacy semantic color helper used by the grid-color resolver while the cutover
     /// migrates shared planet coloring into the canonical topology-addressed surface state.
+    /// This helper computes authored base colors only; runtime analysis paint is applied later
+    /// through grid color overlay providers.
     /// </summary>
     public static class CellColor {
         #region Types
@@ -409,9 +411,6 @@ namespace Basanos.Runtime.Planet {
                 case PlanetMeshSettings.CellColorMode.CrustType:
                     return ComputeCrustType(cellIndex, options.Resolution);
 
-                case PlanetMeshSettings.CellColorMode.SupercontinentBreakup:
-                    return ComputeSupercontinentBreakup(cellIndex);
-
                 case PlanetMeshSettings.CellColorMode.GeothermalGradient:
                     return ComputeGeothermalGradient(cellIndex, options.Resolution);
 
@@ -678,15 +677,6 @@ namespace Basanos.Runtime.Planet {
             } catch {
                 return ReportNeutralFallback("Crust type coloring could not read MaterialData", cellIndex, resolution);
             }
-        }
-
-        private static Color ComputeSupercontinentBreakup(int cellIndex) {
-            // Supercontinent Breakup is owned by the transient shared analysis overlay.
-            // The active overlay may paint cluster fills, black internal cluster boundaries,
-            // or resolved oceanic crust, depending on the active analysis visualization mode.
-            // A direct color lookup here is only a neutral fallback for callers outside the
-            // shared overlay pipeline.
-            return new Color(0.86f, 0.86f, 0.86f, 1f);
         }
 
         private static Color ComputeNormalStiffness(int cellIndex, int resolution) {

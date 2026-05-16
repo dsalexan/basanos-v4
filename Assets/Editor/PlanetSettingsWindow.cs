@@ -476,24 +476,19 @@ namespace Basanos.Editor {
         }
 
         /// <summary>
-        /// Draws a color legend for the current cell color mode.
+        /// Draws the authored base color legend, then appends any active analysis overlay legend rows.
+        /// Overlay providers own the scientific legend copy and colors; Planet Settings only renders
+        /// the generic row contract so analysis-specific terminology stays with the analysis.
         /// </summary>
         void DrawColorLegend(PlanetMeshSettings.CellColorMode colorMode) {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("Color Legend", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField("Authored Base Color Legend", EditorStyles.miniLabel);
 
             switch (colorMode) {
                 case PlanetMeshSettings.CellColorMode.CrustType:
                     DrawLegendEntry(new Color(0.2f, 0.4f, 0.8f), "Oceanic");
                     DrawLegendEntry(new Color(0.6f, 0.5f, 0.3f), "Continental");
                     DrawLegendEntry(new Color(0.8f, 0.2f, 0.2f), "Craton");
-                    break;
-
-                case PlanetMeshSettings.CellColorMode.SupercontinentBreakup:
-                    DrawLegendEntry(new Color(0.18f, 0.50f, 0.86f), "Resolved oceanic crust cell fill");
-                    DrawLegendEntry(Color.black, "Black internal cluster boundary border band");
-                    DrawLegendEntry(new Color(0.86f, 0.86f, 0.86f), "Neutral fallback without active analysis overlay");
-                    EditorGUILayout.LabelField("  Supercontinent Breakup is an analysis-owned shared surface mode. When the breakup cluster overlay is visible, it layers cluster fills and black internal cluster boundaries on top of the currently selected shared Cell Color Mode instead of taking ownership of that selection. If you explicitly choose this mode here, the shared surface shows the neutral fallback unless an active breakup overlay is also painting on top of it. These analysis-owned shared surfaces encode cluster overlays only, and the current cut does not create separate Supercontinent Breakup arrow meshes.", EditorStyles.miniLabel);
                     break;
 
                 case PlanetMeshSettings.CellColorMode.Basement:
@@ -562,14 +557,44 @@ namespace Basanos.Editor {
                     break;
             }
 
+            DrawActiveAnalysisOverlayLegend();
             EditorGUILayout.EndVertical();
         }
 
         /// <summary>
-        /// Draws a single color legend entry with a color swatch and label.
+        /// Renders provider-owned analysis legend metadata without importing analysis namespaces.
+        /// The active provider decides which rows are relevant for the current cached surface state;
+        /// this editor window only explains that those rows are transient overlay paint layered above
+        /// the authored base color mode.
         /// </summary>
-        void DrawLegendEntry(Color color, string label) {
-            EditorGUILayout.BeginHorizontal(GUILayout.Height(16));
+        void DrawActiveAnalysisOverlayLegend() {
+            IReadOnlyList<GridColorOverlayLegendRow> rows = GridColorOverlayProviderRegistry.GetActiveLegendRows();
+            if (rows == null || rows.Count == 0) {
+                return;
+            }
+
+            GridColorOverlayProviderRegistry.TryGetActiveMetadata(out _, out string displayName);
+            if (string.IsNullOrWhiteSpace(displayName)) {
+                displayName = "Active analysis overlay";
+            }
+
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField($"Active Analysis Overlay: {displayName}", EditorStyles.miniBoldLabel);
+            EditorGUILayout.LabelField(
+                "Transient analysis overlay rows are layered above the authored base cell colors. They explain the active overlay and do not change the selected Cell Color Mode.",
+                EditorStyles.wordWrappedMiniLabel);
+
+            for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++) {
+                DrawLegendEntry(rows[rowIndex].Color, rows[rowIndex].Label, rows[rowIndex].Description);
+            }
+        }
+
+        /// <summary>
+        /// Draws a single color legend entry with a color swatch, label, and optional provider-owned
+        /// description for analysis overlay rows.
+        /// </summary>
+        void DrawLegendEntry(Color color, string label, string description = null) {
+            EditorGUILayout.BeginHorizontal();
             GUILayout.Space(4);
             
             // Get rect that matches line height
@@ -585,8 +610,12 @@ namespace Basanos.Editor {
             EditorGUI.DrawRect(new Rect(colorRect.xMax - 1, colorRect.y, 1, colorRect.height), Color.black);
             
             GUILayout.Space(6);
-            GUILayout.Label(label, EditorStyles.miniLabel);
-            GUILayout.FlexibleSpace();
+            EditorGUILayout.BeginVertical();
+            EditorGUILayout.LabelField(label, EditorStyles.wordWrappedMiniLabel);
+            if (!string.IsNullOrWhiteSpace(description)) {
+                EditorGUILayout.LabelField(description, EditorStyles.wordWrappedMiniLabel);
+            }
+            EditorGUILayout.EndVertical();
             EditorGUILayout.EndHorizontal();
         }
 

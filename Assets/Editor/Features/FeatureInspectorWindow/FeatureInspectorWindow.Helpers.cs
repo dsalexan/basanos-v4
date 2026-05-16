@@ -61,7 +61,13 @@ namespace Basanos.Editor.Features {
             _interactionController.SelectedFeatureChanged -= HandleFeatureChanged;
         }
 
-        void HandleFeatureChanged(Feature feature) => Repaint();
+        void HandleFeatureChanged(Feature feature) {
+            if (_isFeatureMoveModeEnabled && feature?.ID != _featureMoveFeatureId) {
+                ExitFeatureMoveMode(cancelActiveDrag: true);
+            }
+
+            Repaint();
+        }
         #endregion
     }
 }
