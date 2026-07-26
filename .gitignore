@@ -11,6 +11,10 @@
 [Ll]ogs/
 [Uu]ser[Ss]ettings/
 
+# Regenerated planet mesh; it exceeds GitHub's 100 MB object limit.
+/Assets/Generated/Planet/Icosphere.asset
+/Assets/Generated/Planet/Icosphere.asset.meta
+
 # MemoryCaptures can get excessive in size.
 [Mm]emoryCaptures/
 
@@ -108,5 +112,4 @@ $RECYCLE.BIN/
 
 # Windows shortcuts
 *.lnk
-
 
